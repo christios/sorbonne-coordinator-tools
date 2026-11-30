@@ -298,14 +298,17 @@ export function CourseHours({
   };
   const showing = sets.find((each) => each.course.id === crnsOf) ?? null;
   return (
-    <div>
+    // As tall as the column it is in, so its box ends where the course's beside it does.
+    <div className="flex flex-1 flex-col">
       <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">Hours and session length</p>
-      <div className={`${grid} px-3 pb-1 text-[11px] font-semibold text-[#98a2b3]`}>
-        <span>Set</span>
-        <span>Hours</span>
-        <span>Session (h)</span>
-      </div>
-      <div className="divide-y divide-[#eef1f5] rounded-md border border-[#e4e8ef]">
+      <div className="flex flex-1 flex-col rounded-md border border-[#e4e8ef]">
+        {/* The column headings inside the box, so it starts on the same line as the course's. */}
+        <div className={`${grid} border-b border-[#eef1f5] px-3 py-1.5 text-[11px] font-semibold text-[#98a2b3]`}>
+          <span>Set</span>
+          <span>Hours</span>
+          <span>Session (h)</span>
+        </div>
+        <div className="flex-1 divide-y divide-[#eef1f5]">
         {sets.map((each) => {
           const component = componentOf({ component: each.course.component || each.scope.code });
           const read = plan && component ? plan.components[component] : null;
@@ -385,17 +388,19 @@ export function CourseHours({
             </div>
           );
         })}
-      </div>
-      {save.error ? <p role="alert" className="mt-1 text-sm text-[#a6292f]">{(save.error as Error).message}</p> : null}
-      <div className="mt-2 flex justify-end">
-        <button
-          type="button"
-          disabled={!changed.length || save.isPending}
-          onClick={() => save.mutate()}
-          className="rounded-md bg-[#1f4e79] px-3 py-1.5 text-sm font-semibold text-white disabled:bg-[#9ba8b5]"
-        >
-          {save.isPending ? "Saving…" : "Save the hours"}
-        </button>
+        </div>
+        {/* Saved from the box's own foot. */}
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#eef1f5] px-3 py-2">
+          {save.error ? <p role="alert" className="mr-auto text-sm text-[#a6292f]">{(save.error as Error).message}</p> : null}
+          <button
+            type="button"
+            disabled={!changed.length || save.isPending}
+            onClick={() => save.mutate()}
+            className="rounded-md bg-[#1f4e79] px-3 py-1.5 text-sm font-semibold text-white disabled:bg-[#9ba8b5]"
+          >
+            {save.isPending ? "Saving…" : "Save the hours"}
+          </button>
+        </div>
       </div>
       {showing ? (
         <CrnFiguresDialog

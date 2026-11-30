@@ -196,40 +196,40 @@ export function CourseRecord({
               * length (user, 30 Nov 2026): the table needs no more than half the record.
               */}
             <div className="grid gap-4 lg:grid-cols-2">
-              <div className="space-y-4">
-                <div>
-                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">The course</p>
-                  {/* Boxed as the hours beside it are (user, 30 Nov 2026). */}
-                  <div className="rounded-md border border-[#e4e8ef] px-3 py-2.5">
-                    {course ? (
-                      <CourseFacts
-                        key={course.id}
-                        inline
-                        course={course}
-                        onSaved={() => {
-                          client.invalidateQueries({ queryKey: ["active-courses"] });
-                          client.invalidateQueries({ queryKey: ["active-crns"] });
-                        }}
-                      />
-                    ) : (
-                      <Empty>Not in the register, so there is nothing to say about it yet.</Empty>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">Course lead</p>
-                  {/* Labelled as the course's fields are, so its menu sits on their line. */}
-                  <p className="text-xs font-semibold text-[#344054]">Lead this semester</p>
-                  <div className="mt-1">
-                    {plan ? (
-                      <CourseLeadPicker term={planTerm} plan={plan} semesterName={planSemester} />
-                    ) : (
-                      <Empty>Not active in {planSemester || "this semester"}, so it has no plan here.</Empty>
-                    )}
+              {/*
+                * The course's facts and its lead in one box (user, 30 Nov 2026), as tall as the
+                * hours' box beside it: the two start and end on the same lines.
+                */}
+              <div className="flex flex-col">
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">The course</p>
+                <div className="flex-1 space-y-3 rounded-md border border-[#e4e8ef] px-3 py-2.5">
+                  {course ? (
+                    <CourseFacts
+                      key={course.id}
+                      inline
+                      course={course}
+                      onSaved={() => {
+                        client.invalidateQueries({ queryKey: ["active-courses"] });
+                        client.invalidateQueries({ queryKey: ["active-crns"] });
+                      }}
+                    />
+                  ) : (
+                    <Empty>Not in the register, so there is nothing to say about it yet.</Empty>
+                  )}
+                  <div>
+                    {/* Labelled as the course's fields are, so it reads as one of them. */}
+                    <p className="text-xs font-semibold text-[#344054]">Lead this semester</p>
+                    <div className="mt-1">
+                      {plan ? (
+                        <CourseLeadPicker term={planTerm} plan={plan} semesterName={planSemester} />
+                      ) : (
+                        <Empty>Not active in {planSemester || "this semester"}, so it has no plan here.</Empty>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
-              <div>
+              <div className="flex flex-col">
                 {inSemester.length ? (
                   <CourseHours
                     // Drawn afresh when the course's figures change, so the boxes show what was saved.
