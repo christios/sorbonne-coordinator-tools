@@ -13,6 +13,7 @@ import {
   Timer,
   UserRound,
   Wand2,
+  createLucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -32,6 +33,25 @@ import type { MissingFrom } from "@/services/publicationView";
 import { ALL_COHORTS, EMPTY_PART, partsOf, type Cohort, type SectionPart } from "@/services/studentDatabase";
 
 const chip = "rounded-full px-2 py-0.5 text-xs font-semibold";
+
+/**
+ * The course's record, by its name: a page of three lines with a pen (user, 30 Nov 2026).
+ * The plain pen read as "rename it"; this one says "the course's own sheet, to fill in".
+ * Drawn like the icon set's own, its pen the same as its page-and-pen icons.
+ */
+const CourseSheet = createLucideIcon("course-sheet", [
+  ["path", { d: "M20 8.5V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2.5", key: "page" }],
+  ["path", { d: "M8 8h8", key: "line-1" }],
+  ["path", { d: "M8 12h5", key: "line-2" }],
+  ["path", { d: "M8 16h2", key: "line-3" }],
+  [
+    "path",
+    {
+      d: "M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z",
+      key: "pen",
+    },
+  ],
+]);
 
 /**
  * A row's facts as pills (user, 25 Nov 2026): its hours, session length, sessions a week and
@@ -173,9 +193,17 @@ function said(key: keyof Asked, value: string): string {
  *
  * Laid out as a card (user, 25 Nov 2026): the group, its CRN in a box, the teacher, and the
  * seats on the first line; the figures as pills under the CRN; the note in a box of its own.
+ *
+ * One set of columns for the whole course, not one per set (user, 30 Nov 2026): the CM's CRNs,
+ * teachers, hours and seats sit straight above the TD's. Each set sized its own columns before,
+ * so "LANG A0-F3" pushed one set's CRNs further right than the next set's "TD 1" did. The sets'
+ * boxes and their rows are subgrids of this one grid, so the widest name of any set sets the
+ * column for all of them.
  */
-const ROW_COLUMNS =
-  "flex flex-col @lg:grid @lg:grid-cols-[max-content_max-content_minmax(6rem,1fr)_max-content_max-content_max-content_max-content] @lg:gap-x-3";
+const COURSE_COLUMNS =
+  "flex flex-col gap-4 @lg:grid @lg:grid-cols-[max-content_max-content_minmax(6rem,1fr)_max-content_max-content_max-content_max-content] @lg:gap-x-3 @lg:gap-y-4";
+/** A set's box, or a list inside it, taking the course's columns where there are columns. */
+const SHARED_COLUMNS = "@lg:col-span-full @lg:grid @lg:grid-cols-subgrid";
 
 /**
  * Each kind of figure its own look and place (user, 25 Nov 2026): hours a solid pill and the
@@ -593,11 +621,11 @@ function SectionRows({
   );
 }
 
-/** A set's sections, one row each, in columns the rows share, inside the set's box. */
+/** A set's sections, one row each, in the columns every set of the course shares. */
 function SectionList({ children, faded = false }: { children: ReactNode; faded?: boolean }) {
   return (
-    <div className={`@container ${faded ? "border-t border-dashed border-[#e4e8ef] bg-[#fcfcfd]" : ""}`}>
-      <div className={ROW_COLUMNS}>{children}</div>
+    <div className={`flex flex-col ${SHARED_COLUMNS} ${faded ? "border-t border-dashed border-[#e4e8ef] bg-[#fcfcfd]" : ""}`}>
+      {children}
     </div>
   );
 }
@@ -684,7 +712,7 @@ export function CourseDetail({
   const [filling, setFilling] = useState<CardSet | null>(null);
   // Which set's course line is being written, if any: one per set, as the hours differ.
   /*
-   * The course's record, opened with the pen by its name (23 Nov 2026): its facts (UE,
+   * The course's record, opened with the sheet by its name (23 Nov 2026): its facts (UE,
    * coefficient, mutualized), what each set asks of it, its lead and its weeks — set there,
    * so the sets below show their sections and nothing else.
    */
@@ -707,13 +735,13 @@ export function CourseDetail({
           title="The course: its UE, coefficient and mutualized, what each set asks, its lead and its weeks"
           className="self-center rounded-md p-1 text-[#475467] hover:bg-[#eef4fa] hover:text-[#1f4e79] focus-visible:outline-2 focus-visible:outline-[#1f4e79]"
         >
-          <Pencil size={15} aria-hidden="true" />
+          <CourseSheet size={16} aria-hidden="true" />
         </button>
         <p className="text-[#344054]">{card.name || <span className="text-[#98a2b3]">untitled</span>}</p>
         {card.ue ? <span className="text-xs tabular-nums text-[#98a2b3]">{card.ue}</span> : null}
         {card.active?.mutualized ? (
           <span
-            title="Set on the course's own record: press the pen by its name"
+            title="Set on the course's own record: press the sheet by its name"
             className={`${chip} ${card.active.mutualized === "yes" ? "bg-[#e8edf3] text-[#1f4e79]" : "bg-[#f2f4f7] text-[#667085]"}`}
           >
             {MUTUALIZED_WORDS[card.active.mutualized]}
@@ -735,7 +763,8 @@ export function CourseDetail({
         </span>
       </header>
 
-      <div className="relative space-y-4 px-5 py-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-none">
+      <div className="@container relative px-5 py-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-none">
+        <div className={COURSE_COLUMNS}>
         {card.sets.map((set) => {
           const missingByCohort = (unassigned[set.scope.code] ?? []).filter((each) => each.ids.length);
           const left = missingByCohort.reduce((sum, each) => sum + each.ids.length, 0);
@@ -776,8 +805,8 @@ export function CourseDetail({
              * The "not taught to" and "add a section in" lines floated between one set and the
              * next before, and read as belonging to either.
              */
-            <div key={set.scope.id} className="overflow-hidden rounded-xl border border-[#d9dee7] bg-white">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-[#eef1f5] bg-[#f8fafc] px-3 py-2 text-sm">
+            <div key={set.scope.id} className={`overflow-hidden rounded-xl border border-[#d9dee7] bg-white ${SHARED_COLUMNS} @lg:content-start`}>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-[#eef1f5] bg-[#f8fafc] px-3 py-2 text-sm @lg:col-span-full">
                 <span className="rounded-md bg-[#e8eef6] px-2 py-0.5 font-semibold text-[#1f4e79]">{set.scope.code}</span>
                 {set.scope.name && set.scope.name !== set.scope.code ? (
                   <span className="font-medium text-[#475467]">{set.scope.name}</span>
@@ -896,7 +925,7 @@ export function CourseDetail({
                   ))}
                 </SectionList>
               ) : (
-                <p className="px-3 py-2.5 text-xs text-[#98a2b3]">
+                <p className="px-3 py-2.5 text-xs text-[#98a2b3] @lg:col-span-full">
                   No section of {card.code} in {set.scope.code} yet{spare.length ? ": add one below." : "."}
                 </p>
               )}
@@ -911,7 +940,7 @@ export function CourseDetail({
 
               {/* The set's footer: its retired sections, folded away, and the groups it has no section in. */}
               {retired.length || untaught.length || spare.length ? (
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[#eef1f5] bg-[#f8fafc] px-3 py-2 text-xs text-[#667085]">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[#eef1f5] bg-[#f8fafc] px-3 py-2 text-xs text-[#667085] @lg:col-span-full">
                   {retired.length ? (
                     <button
                       type="button"
@@ -980,6 +1009,7 @@ export function CourseDetail({
             </div>
           );
         })}
+        </div>
       </div>
 
       {filling && cohort ? (
