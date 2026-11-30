@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { CourseLeadPicker, CoursePlanEditor } from "@/components/CoursePlanDialog";
-import { CourseHours, CourseRequestDialog, CourseRequestLine } from "@/components/CourseRequest";
+import { CourseHours, CourseRequestDialog } from "@/components/CourseRequest";
 import { CrnRecord } from "@/components/CrnRecord";
 import { InfoTip } from "@/components/InfoTip";
 import { Modal } from "@/components/Modal";
@@ -191,70 +191,66 @@ export function CourseRecord({
           className="lg:col-span-2"
         >
           <div className="space-y-4">
-            {/* The course's facts and its lead first, side by side, as wide as each other. */}
+            {/*
+              * The course's facts with its lead under them, beside each set's hours and session
+              * length (user, 30 Nov 2026): the table needs no more than half the record.
+              */}
             <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-4">
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">The course</p>
+                  {/* Boxed as the hours beside it are (user, 30 Nov 2026). */}
+                  <div className="rounded-md border border-[#e4e8ef] px-3 py-2.5">
+                    {course ? (
+                      <CourseFacts
+                        key={course.id}
+                        inline
+                        course={course}
+                        onSaved={() => {
+                          client.invalidateQueries({ queryKey: ["active-courses"] });
+                          client.invalidateQueries({ queryKey: ["active-crns"] });
+                        }}
+                      />
+                    ) : (
+                      <Empty>Not in the register, so there is nothing to say about it yet.</Empty>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">Course lead</p>
+                  {/* Labelled as the course's fields are, so its menu sits on their line. */}
+                  <p className="text-xs font-semibold text-[#344054]">Lead this semester</p>
+                  <div className="mt-1">
+                    {plan ? (
+                      <CourseLeadPicker term={planTerm} plan={plan} semesterName={planSemester} />
+                    ) : (
+                      <Empty>Not active in {planSemester || "this semester"}, so it has no plan here.</Empty>
+                    )}
+                  </div>
+                </div>
+              </div>
               <div>
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">The course</p>
-                {course ? (
-                  <CourseFacts
-                    key={course.id}
-                    inline
-                    course={course}
-                    onSaved={() => {
-                      client.invalidateQueries({ queryKey: ["active-courses"] });
-                      client.invalidateQueries({ queryKey: ["active-crns"] });
+                {inSemester.length ? (
+                  <CourseHours
+                    // Drawn afresh when the course's figures change, so the boxes show what was saved.
+                    key={inSemester.flatMap((card) => card.sets.map((set) => `${set.course.id}:${set.course.request.hours}:${set.course.request.duration}`)).join("|")}
+                    sets={inSemester.flatMap((card) => card.sets)}
+                    labelOf={(set) => {
+                      const card = inSemester.find((each) => each.sets.includes(set));
+                      return several && card ? `${card.cohortName} · ${set.scope.code}` : set.scope.code;
+                    }}
+                    plan={plan}
+                    onSaved={refreshPlan}
+                    onAsk={(set) => {
+                      const card = inSemester.find((each) => each.sets.includes(set));
+                      if (card) setAsking({ card, set });
                     }}
                   />
                 ) : (
-                  <Empty>Not in the register, so there is nothing to say about it yet.</Empty>
+                  <Empty>On no set in Groups &amp; CRNs for {planSemester || "this semester"}: its hours are set on its sets there.</Empty>
                 )}
               </div>
-              <div>
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">Course lead</p>
-                {/* Labelled as the course's fields are, so its menu sits on their line. */}
-                <p className="text-xs font-semibold text-[#344054]">Lead this semester</p>
-                <div className="mt-1">
-                  {plan ? (
-                    <CourseLeadPicker term={planTerm} plan={plan} semesterName={planSemester} />
-                  ) : (
-                    <Empty>Not active in {planSemester || "this semester"}, so it has no plan here.</Empty>
-                  )}
-                </div>
-              </div>
             </div>
-            {inSemester.length ? (
-              <>
-                <CourseHours
-                  key={inSemester.flatMap((card) => card.sets.map((set) => `${set.course.id}:${set.course.request.hours}:${set.course.request.duration}`)).join("|")}
-                  sets={inSemester.flatMap((card) => card.sets)}
-                  labelOf={(set) => {
-                    const card = inSemester.find((each) => each.sets.includes(set));
-                    return several && card ? `${card.cohortName} · ${set.scope.code}` : set.scope.code;
-                  }}
-                  plan={plan}
-                  onSaved={refreshPlan}
-                />
-                <div className="space-y-1">
-                  <p className="pb-0.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">What else each set asks</p>
-                  {inSemester.map((card) => (
-                    <div key={card.key} className="space-y-1">
-                      {several ? <p className="text-xs font-semibold text-[#475467]">{card.cohortName}</p> : null}
-                      {card.sets.map((set) => (
-                        // The hours and session length are in the table above: the line says the rest.
-                        <CourseRequestLine
-                          key={set.scope.id}
-                          request={{ ...set.course.request, hours: "", duration: "" }}
-                          scopeCode={set.scope.code}
-                          onEdit={() => setAsking({ card, set })}
-                        />
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <Empty>On no set in Groups &amp; CRNs for {planSemester || "this semester"}: its hours are set on its sets there.</Empty>
-            )}
             {plan?.active ? (
               <CoursePlanEditor
                 term={planTerm}

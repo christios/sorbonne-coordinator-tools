@@ -1,15 +1,15 @@
 import { useMutation } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Rows3, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 
 import { InfoTip, TipButton, TipDo, TipPill, TipPoint, TipUsage } from "@/components/InfoTip";
 import { Modal } from "@/components/Modal";
 import { SelectMenu } from "@/components/SelectMenu";
 import { COMPONENT_WORDS, componentOf, figure, type CoursePlan } from "@/services/coursePlans";
-import type { CardSet } from "@/services/courseCards";
+import { rowsPerPart, teaches, type CardSet, type SectionRow } from "@/services/courseCards";
 import { isSilent, preferences, spread } from "@/services/courseRequest";
 import type { ActiveTeacher } from "@/services/portalLists";
-import { EMPTY_REQUEST, updateCourseRequest, type Request } from "@/services/studentDatabase";
+import { EMPTY_REQUEST, updateCourseRequest, updateSection, type Request, type SectionPart } from "@/services/studentDatabase";
 
 const field = "mt-1 block w-full rounded-md border border-[#cbd5e1] px-3 py-2 text-sm font-normal";
 const fieldLabel = "block text-xs font-semibold text-[#344054]";
@@ -211,28 +211,68 @@ function Pill({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** A section's hours and session length as typed, or as the course's line has them. */
+type Figures = { hours: string; duration: string };
+
+/** One section of a set, or one part of a section handed over, under the course's line. */
+type HeldSection = { key: string; row: SectionRow; section: SectionPart; label: string; crn: string };
+
+/** The sections a set teaches, a part each, as the plan reads them: none not taught or retired. */
+function sectionsOf(set: CardSet): HeldSection[] {
+  return set.rows
+    .filter((row) => row.section && teaches(row))
+    .flatMap((row) => rowsPerPart(row))
+    .flatMap((row) => {
+      const section = row.section;
+      if (!section || section.retired) return [];
+      const group = row.group.label.trim();
+      const named = group.toUpperCase().startsWith(set.scope.code.toUpperCase()) ? group : `${set.scope.code} ${group}`;
+      const label = (row.parts ?? 1) > 1 ? `${named} · part ${section.part || 1}` : named;
+      return [{ key: `${row.group.id}:${row.course.id}:${section.majorId}:${section.part || 1}`, row, section, label, crn: section.crn.trim() }];
+    });
+}
+
+/** Everything a section asks, as it stands, for writing it back with one or two figures changed. */
+function requestOf(section: SectionPart): Request {
+  return Object.fromEntries(Object.keys(EMPTY_REQUEST).map((key) => [key, section[key as keyof Request]])) as Request;
+}
+
+/** Two figures as numbers when both are, so "45" and "45.0" are the same. */
+function same(one: string, other: string): boolean {
+  const a = Number(one.trim());
+  const b = Number(other.trim());
+  return one.trim() === other.trim() || (one.trim() !== "" && other.trim() !== "" && Number.isFinite(a) && a === b);
+}
+
 /**
  * The course's hours and session length, set at its level for each set it is in (user, 23 Nov
  * 2026: "take the hours out of the hidden 'the course asks'"): typed in the open, at the top
- * of the course's plan. A section's card may still say its own, which the plan lists as an
- * exception. Under each, how the plan reads them: from here, from the sections when nothing is
- * said here, what stands in the way, and the sections that say otherwise.
+ * of the course's plan. Beside each set (user, 30 Nov 2026), two buttons: its CRNs, each of
+ * which may say its own hours and length, in a dialog of their own; and what else the set
+ * asks — weeks, rooms, days — which was a list of its own under the table. Under each set, how
+ * the plan reads its figures: from here, from the sections when nothing is said here, what
+ * stands in the way, and the sections that say otherwise.
  */
 export function CourseHours({
   sets,
   plan,
   onSaved,
+  onAsk,
   labelOf = (each) => each.scope.code,
 }: {
   sets: CardSet[];
   plan: CoursePlan | null | undefined;
   onSaved: () => void;
+  /** What else a set asks of the timetable: its weeks, rooms and days, in the course's dialog. */
+  onAsk?: (set: CardSet) => void;
   /** How a set is named in the table: its code, with its cohort when the course is in several. */
   labelOf?: (set: CardSet) => string;
 }) {
-  const [draft, setDraft] = useState<Record<string, { hours: string; duration: string }>>(() =>
+  const [draft, setDraft] = useState<Record<string, Figures>>(() =>
     Object.fromEntries(sets.map((each) => [each.course.id, { hours: each.course.request.hours, duration: each.course.request.duration }])),
   );
+  // The set whose CRNs are open, by its course line; read afresh from the cards each time.
+  const [crnsOf, setCrnsOf] = useState("");
   const changed = sets.filter(
     (each) => draft[each.course.id] && (draft[each.course.id].hours.trim() !== each.course.request.hours || draft[each.course.id].duration.trim() !== each.course.request.duration),
   );
@@ -250,8 +290,13 @@ export function CourseHours({
     onSuccess: onSaved,
   });
   const small = "block w-full rounded-md border border-[#cbd5e1] px-2 py-1.5 text-sm tabular-nums";
-  // Columns: the set, its hours, its session length, and how the plan reads them.
-  const grid = "grid grid-cols-[minmax(0,9rem)_5.5rem_5.5rem_minmax(0,1fr)] items-center gap-x-3";
+  // Columns: the set, its hours, its session length; the buttons and the plan's reading under them.
+  const grid = "grid grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] items-center gap-x-2";
+  const nameOf = (each: CardSet) => {
+    const component = componentOf({ component: each.course.component || each.scope.code });
+    return `${labelOf(each)}${component && component !== each.scope.code ? ` · ${component}` : ""}`;
+  };
+  const showing = sets.find((each) => each.course.id === crnsOf) ?? null;
   return (
     <div>
       <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">Hours and session length</p>
@@ -259,50 +304,84 @@ export function CourseHours({
         <span>Set</span>
         <span>Hours</span>
         <span>Session (h)</span>
-        <span />
       </div>
       <div className="divide-y divide-[#eef1f5] rounded-md border border-[#e4e8ef]">
         {sets.map((each) => {
           const component = componentOf({ component: each.course.component || each.scope.code });
-          const held = plan && component ? plan.components[component] : null;
-          const name = `${labelOf(each)}${component && component !== each.scope.code ? ` · ${component}` : ""}`;
+          const read = plan && component ? plan.components[component] : null;
+          const name = nameOf(each);
           const value = draft[each.course.id] ?? { hours: "", duration: "" };
+          const sections = sectionsOf(each);
+          const own = sections.filter((entry) => entry.section.hours.trim() || entry.section.duration.trim()).length;
+          // What else it asks, the hours and length being in the boxes: its weeks, rooms, days.
+          const request = each.course.request;
+          const elseAsked = [spread({ ...request, duration: "" }), preferences(request)].filter(Boolean).join(" · ");
+          const notes = [
+            read?.source === "sections" && !value.hours ? (
+              <span key="from" className="text-[#667085]">From its sections, which agree: type it to set it here.</span>
+            ) : null,
+            read?.issue ? (
+              <span key="issue" className="inline-flex items-start gap-1 font-semibold text-[#8a6116]">
+                <AlertTriangle size={11} className="mt-0.5 shrink-0" aria-hidden="true" /> {read.issue}
+              </span>
+            ) : null,
+            read?.exceptions?.length ? (
+              <span key="own" className="font-semibold text-[#8a6116]">Own figure: {read.exceptions.join(" · ")}</span>
+            ) : null,
+          ].filter(Boolean);
           return (
-            <div key={each.course.id} className={`${grid} px-3 py-1.5`}>
-              <span className="min-w-0 truncate text-sm text-[#344054]">
-                <b className="font-semibold text-[#1f4e79]">{name}</b>
-                {component ? <span className="ml-1.5 text-xs text-[#667085]">{COMPONENT_WORDS[component].replace(` (${component})`, "")}</span> : null}
-              </span>
-              <input
-                aria-label={`Hours for ${name}`}
-                inputMode="decimal"
-                value={value.hours}
-                onChange={(event) => setDraft((current) => ({ ...current, [each.course.id]: { ...value, hours: event.target.value } }))}
-                placeholder={held?.source === "sections" && held.hours ? figure(held.hours) : "—"}
-                className={small}
-              />
-              <input
-                aria-label={`Session length for ${name}`}
-                inputMode="decimal"
-                value={value.duration}
-                onChange={(event) => setDraft((current) => ({ ...current, [each.course.id]: { ...value, duration: event.target.value } }))}
-                placeholder={held?.source === "sections" && held.length ? figure(held.length) : "1.5"}
-                className={small}
-              />
-              {/* How the plan reads them, beside the figures rather than under them. */}
-              <span className="min-w-0 text-xs leading-snug">
-                {held?.source === "sections" && !value.hours ? (
-                  <span className="block text-[#667085]">From its sections, which agree: type it to set it here.</span>
+            <div key={each.course.id} className="space-y-1 px-3 py-1.5">
+              <div className={grid}>
+                <span className="min-w-0 truncate text-sm text-[#344054]" title={name}>
+                  <b className="font-semibold text-[#1f4e79]">{name}</b>
+                  {component ? <span className="ml-1.5 text-xs text-[#667085]">{COMPONENT_WORDS[component].replace(` (${component})`, "")}</span> : null}
+                </span>
+                <input
+                  aria-label={`Hours for ${name}`}
+                  inputMode="decimal"
+                  value={value.hours}
+                  onChange={(event) => setDraft((current) => ({ ...current, [each.course.id]: { ...value, hours: event.target.value } }))}
+                  placeholder={read?.source === "sections" && read.hours ? figure(read.hours) : "—"}
+                  className={small}
+                />
+                <input
+                  aria-label={`Session length for ${name}`}
+                  inputMode="decimal"
+                  value={value.duration}
+                  onChange={(event) => setDraft((current) => ({ ...current, [each.course.id]: { ...value, duration: event.target.value } }))}
+                  placeholder={read?.source === "sections" && read.length ? figure(read.length) : "1.5"}
+                  className={small}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {sections.length ? (
+                  // The set's CRNs, each with its own figures: a solid pill.
+                  <button
+                    type="button"
+                    aria-label={`The CRNs of ${name}`}
+                    onClick={() => setCrnsOf(each.course.id)}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#cfe0ee] bg-[#eef4fa] px-2 py-0.5 text-[11px] font-semibold text-[#1f4e79] hover:border-[#1f4e79]"
+                  >
+                    <Rows3 size={11} aria-hidden="true" />
+                    {sections.length} CRN{sections.length === 1 ? "" : "s"}
+                    {own ? <span className="font-semibold text-[#8a6116]">· {own} own</span> : null}
+                  </button>
                 ) : null}
-                {held?.issue ? (
-                  <span className="flex items-start gap-1 font-semibold text-[#8a6116]">
-                    <AlertTriangle size={11} className="mt-0.5 shrink-0" aria-hidden="true" /> {held.issue}
-                  </span>
+                {onAsk ? (
+                  // What else the set asks: the same pill, dashed, as it is said once for the set.
+                  <button
+                    type="button"
+                    aria-label={`What else ${name} asks`}
+                    onClick={() => onAsk(each)}
+                    title={elseAsked || undefined}
+                    className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-[#98a2b3] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#475467] hover:border-[#1f4e79] hover:text-[#1f4e79]"
+                  >
+                    <SlidersHorizontal size={11} className="shrink-0" aria-hidden="true" />
+                    <span className="truncate">{elseAsked ? `Also asks: ${elseAsked}` : "Weeks, room, days…"}</span>
+                  </button>
                 ) : null}
-                {held?.exceptions?.length ? (
-                  <span className="block font-semibold text-[#8a6116]">Own figure: {held.exceptions.join(" · ")}</span>
-                ) : null}
-              </span>
+                {notes.length ? <span className="min-w-0 text-xs leading-snug">{notes}</span> : null}
+              </div>
             </div>
           );
         })}
@@ -318,6 +397,143 @@ export function CourseHours({
           {save.isPending ? "Saving…" : "Save the hours"}
         </button>
       </div>
+      {showing ? (
+        <CrnFiguresDialog
+          key={showing.course.id}
+          name={nameOf(showing)}
+          sections={sectionsOf(showing)}
+          course={{ hours: showing.course.request.hours.trim(), duration: showing.course.request.duration.trim() }}
+          onClose={() => setCrnsOf("")}
+          onSaved={() => {
+            setCrnsOf("");
+            onSaved();
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * One set's CRNs, each with its own hours and session length (user, 30 Nov 2026), in a dialog
+ * over the course's record. A box left empty follows the course, whose figure it shows.
+ */
+function CrnFiguresDialog({
+  name,
+  sections,
+  course,
+  onClose,
+  onSaved,
+}: {
+  name: string;
+  sections: HeldSection[];
+  /** The course's own figures for the set, as saved: what an empty box follows. */
+  course: Figures;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [draft, setDraft] = useState<Record<string, Figures>>(() =>
+    Object.fromEntries(sections.map((entry) => [entry.key, { hours: entry.section.hours, duration: entry.section.duration }])),
+  );
+  const changed = sections.filter(
+    (entry) => draft[entry.key] && (draft[entry.key].hours.trim() !== entry.section.hours || draft[entry.key].duration.trim() !== entry.section.duration),
+  );
+  const save = useMutation({
+    mutationFn: () =>
+      Promise.all(
+        changed.map((entry) =>
+          updateSection(entry.row.group.id, entry.row.course.id, {
+            ...requestOf(entry.section),
+            retired: entry.section.retired,
+            part: entry.section.part || 1,
+            majorId: entry.section.majorId,
+            hours: draft[entry.key].hours.trim(),
+            duration: draft[entry.key].duration.trim(),
+          }),
+        ),
+      ),
+    onSuccess: onSaved,
+  });
+  const small = "block w-full rounded-md border border-[#cbd5e1] px-2 py-1.5 text-sm tabular-nums";
+  const grid = "grid grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_minmax(0,11rem)] items-center gap-x-3";
+  const follows = [course.hours && `${course.hours} h`, course.duration && `sessions of ${course.duration} h`].filter(Boolean).join(", ");
+  return (
+    <Modal
+      open
+      title={`CRNs of ${name}`}
+      description={`Each CRN's own hours and session length. A box left empty follows the course${follows ? `: ${follows}` : ", which says none yet"}.`}
+      onClose={onClose}
+      footer={
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {save.error ? <p role="alert" className="mr-auto text-sm text-[#a6292f]">{(save.error as Error).message}</p> : null}
+          <button type="button" onClick={onClose} className="rounded-md border border-[#cbd5e1] px-3 py-1.5 text-sm font-semibold text-[#344054]">
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!changed.length || save.isPending}
+            onClick={() => save.mutate()}
+            className="rounded-md bg-[#1f4e79] px-3 py-1.5 text-sm font-semibold text-white disabled:bg-[#9ba8b5]"
+          >
+            {save.isPending ? "Saving…" : "Save the CRNs"}
+          </button>
+        </div>
+      }
+    >
+      <div className={`${grid} px-1 pb-1 text-[11px] font-semibold text-[#98a2b3]`}>
+        <span>CRN</span>
+        <span>Hours</span>
+        <span>Session (h)</span>
+        <span />
+      </div>
+      <div className="space-y-1.5">
+        {sections.map((entry) => {
+          const typed = draft[entry.key] ?? { hours: "", duration: "" };
+          const label = `${entry.label}${entry.crn ? ` · CRN ${entry.crn}` : ""}`;
+          const differs =
+            (typed.hours.trim() && course.hours && !same(typed.hours, course.hours)) ||
+            (typed.duration.trim() && course.duration && !same(typed.duration, course.duration));
+          const repeats =
+            !differs &&
+            ((typed.hours.trim() && course.hours && same(typed.hours, course.hours)) ||
+              (typed.duration.trim() && course.duration && same(typed.duration, course.duration)));
+          return (
+            <div key={entry.key} className={`${grid} px-1`}>
+              <span className="min-w-0 truncate text-sm text-[#344054]" title={label}>
+                {entry.label}
+                {entry.crn ? <span className="ml-1.5 tabular-nums text-[#667085]">{entry.crn}</span> : null}
+              </span>
+              <input
+                aria-label={`Hours for ${label}`}
+                inputMode="decimal"
+                value={typed.hours}
+                onChange={(event) => setDraft((current) => ({ ...current, [entry.key]: { ...typed, hours: event.target.value } }))}
+                placeholder={course.hours || "—"}
+                className={small}
+              />
+              <input
+                aria-label={`Session length for ${label}`}
+                inputMode="decimal"
+                value={typed.duration}
+                onChange={(event) => setDraft((current) => ({ ...current, [entry.key]: { ...typed, duration: event.target.value } }))}
+                placeholder={course.duration || "—"}
+                className={small}
+              />
+              <span className="min-w-0 text-xs leading-snug">
+                {differs ? (
+                  <span className="font-semibold text-[#8a6116]">Its own figure</span>
+                ) : repeats ? (
+                  <span className="text-[#667085]">Same as the course: clear it to follow it</span>
+                ) : typed.hours.trim() || typed.duration.trim() ? (
+                  <span className="text-[#667085]">Its own figure</span>
+                ) : (
+                  <span className="text-[#98a2b3]">Follows the course</span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </Modal>
   );
 }

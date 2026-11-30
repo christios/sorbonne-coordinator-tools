@@ -271,7 +271,9 @@ describe("the one course record, wherever it is opened (23 Nov 2026)", () => {
     expect(await screen.findByRole("combobox", { name: "Lead of MATH-351" })).toBeTruthy();
     // The CM set's hours, typed here; its sections' 30 h offered until they are.
     expect(((await screen.findByRole("textbox", { name: "Hours for CM" })) as HTMLInputElement).placeholder).toBe("30");
-    expect(screen.getByText("What else each set asks")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Say what CM asks for/ })).toBeTruthy();
+    // Beside each set, its CRNs and what else it asks, each opening a dialog of its own (30 Nov 2026).
+    expect(screen.getByRole("button", { name: "The CRNs of CM" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "What else CM asks" }));
+    expect(await screen.findByRole("heading", { name: "MATH-351 · CM" })).toBeTruthy();
   });
 });
