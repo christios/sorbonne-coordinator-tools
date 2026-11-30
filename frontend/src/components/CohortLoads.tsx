@@ -217,6 +217,9 @@ export function CohortLoads({
   programs = NO_COURSE_PROGRAMS,
   owed = NO_OWED,
   onOpenTeacher,
+  onOpenCourse,
+  crnOpenable,
+  onOpenCrn,
 }: {
   cards: Card[];
   /** The semesters of the academic year, in order. */
@@ -228,6 +231,11 @@ export function CohortLoads({
   /** Teaching owed by each full-timer, shown beside their year's hours on the department. */
   owed?: TeachingOwed;
   onOpenTeacher?: (teacher: TeacherRef) => void;
+  /** The course's record, from its name on a course line, for the semester that line is in. */
+  onOpenCourse?: (courseCode: string, termId: string) => void;
+  /** Whether a section's CRN has a record: the register holds it, in that semester. */
+  crnOpenable?: (crn: string, termId: string) => boolean;
+  onOpenCrn?: (crn: string, termId: string) => void;
 }) {
   const [chosen, setChosen] = usePageState<string>("teaching-loads:cohort", DEPARTMENT);
   /*
@@ -439,6 +447,9 @@ export function CohortLoads({
           narrowed={narrowed}
           programName={programName}
           onOpenTeacher={onOpenTeacher}
+          onOpenCourse={onOpenCourse}
+          crnOpenable={crnOpenable}
+          onOpenCrn={onOpenCrn}
         />
       ) : (
         <DepartmentBlock
@@ -715,6 +726,9 @@ function CohortBlock({
   narrowed,
   programName,
   onOpenTeacher,
+  onOpenCourse,
+  crnOpenable,
+  onOpenCrn,
 }: {
   cohort: CohortLoad;
   /** Every cohort's courses together, as All cohorts shows them: each course says whose it is. */
@@ -726,6 +740,9 @@ function CohortBlock({
   narrowed: boolean;
   programName: string;
   onOpenTeacher?: (teacher: TeacherRef) => void;
+  onOpenCourse?: (courseCode: string, termId: string) => void;
+  crnOpenable?: (crn: string, termId: string) => boolean;
+  onOpenCrn?: (crn: string, termId: string) => void;
 }) {
   const whose = every ? "every cohort’s" : `${cohort.cohortName}’s`;
   const kinds = LOAD_KINDS.filter((kind) => kind !== "OTHER" || cohort.kinds.OTHER > 0);
@@ -783,7 +800,17 @@ function CohortBlock({
                 <tbody key={course.card.key}>
                   <tr>
                     <td colSpan={3} className={`${courseCell} left-0 z-[15]`}>
-                      <span>{course.card.name || course.card.code}</span>
+                      {onOpenCourse ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenCourse(course.card.code, semester.termId)}
+                          className="text-left font-semibold text-[#1f4e79] hover:underline"
+                        >
+                          {course.card.name || course.card.code}
+                        </button>
+                      ) : (
+                        <span>{course.card.name || course.card.code}</span>
+                      )}
                       <span className="ml-2 font-normal text-[#475467]">{course.card.code}</span>
                       {every ? (
                         <span className="ml-2 inline-block rounded-full bg-[#e8eef6] px-2 text-xs font-semibold text-[#1f4e79]">
@@ -795,7 +822,7 @@ function CohortBlock({
                           Coeff. {course.coefficient}
                         </span>
                       ) : (
-                        <span className="ml-2 text-xs font-normal text-[#667085]" title="Set on the course's record, from Active courses">
+                        <span className="ml-2 text-xs font-normal text-[#667085]" title={onOpenCourse ? "Set on the course's record: its name opens it" : "Set on the course's record, from Active courses"}>
                           No coefficient
                         </span>
                       )}
@@ -811,7 +838,21 @@ function CohortBlock({
                   {course.sections.map((section) => (
                     <tr key={section.key} className="group">
                       <td className={`${cell} sticky left-0 z-[5] bg-white pl-6 text-[#344054]`}>{section.label}</td>
-                      <td className={`${cell} text-left text-[#344054]`}>{section.crn || <span className="text-[#667085]">–</span>}</td>
+                      <td className={`${cell} text-left text-[#344054]`}>
+                        {!section.crn ? (
+                          <span className="text-[#667085]">–</span>
+                        ) : onOpenCrn && crnOpenable?.(section.crn, section.termId) ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenCrn(section.crn, section.termId)}
+                            className="text-left font-medium text-[#1f4e79] hover:underline"
+                          >
+                            {section.crn}
+                          </button>
+                        ) : (
+                          section.crn
+                        )}
+                      </td>
                       <td className={`${cell} text-left`}>
                         {section.teacher ? (
                           <>

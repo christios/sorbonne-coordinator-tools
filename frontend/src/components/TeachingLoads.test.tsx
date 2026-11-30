@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TeachingLoads } from "@/components/TeachingLoads";
@@ -7,7 +7,8 @@ import * as coursePrograms from "@/services/coursePrograms";
 import * as reductions from "@/services/hourReductions";
 import type { ReductionYear } from "@/services/hourReductions";
 import * as lists from "@/services/portalLists";
-import type { ActiveTeacher } from "@/services/portalLists";
+import type { ActiveCrn, ActiveTeacher } from "@/services/portalLists";
+import * as sessionChanges from "@/services/sessionChanges";
 import * as database from "@/services/studentDatabase";
 import { EMPTY_REQUEST, EMPTY_SECTION, type CohortCatalogue } from "@/services/studentDatabase";
 import * as timetables from "@/services/timetables";
@@ -56,6 +57,7 @@ beforeEach(() => {
       { teacherId: "act-1", name: "Bilal Maaz", fullTime: true, head: false, year: "2026-2027", service: 192, items: [], total: 92, owed: 100, declaredAt: "", declaredBy: "", note: "" },
     ],
   } as ReductionYear);
+  vi.spyOn(lists, "fetchActiveCrns").mockResolvedValue([]);
   // The semester chosen in the header.
   window.localStorage.setItem("scen-remembered:schema-term", "s2");
 });
@@ -80,5 +82,36 @@ describe("Teaching loads", () => {
     const teachers = (await screen.findByText("Each teacher in the department")).closest("section") as HTMLElement;
     // 100 h planned over the year, 100 h owed after his reductions.
     expect((await within(teachers).findByText(/owes 100/)).textContent).toContain("as owed");
+  });
+
+  it("opens a course's record from its name, and a section's from its CRN (user, 30 Nov 2026)", async () => {
+    const row = (termCode: string, crn: string) =>
+      ({
+        id: `r-${termCode}-${crn}`, termCode, crn, courseCode: "MATH-001", parentCrn: "", courseTitle: "Pre-calculus",
+        ue: "", mutualized: "unknown", portalTitle: "", teacherName: "", registered: 0, portalStatus: "in_portal",
+        sequence: "", partOfTerm: "", credits: "", contactHours: "", parentTitle: "",
+      }) as unknown as ActiveCrn;
+    // S1's CRN is in the register; S2's number is too, but only as last year's section.
+    vi.spyOn(lists, "fetchActiveCrns").mockResolvedValue([row("262710", "22151"), row("252610", "24100")]);
+    vi.spyOn(lists, "fetchTermCrns").mockResolvedValue({ termCode: "262710", crns: [] } as never);
+    vi.spyOn(lists, "fetchRegisterCheck").mockResolvedValue({ courses: [], crns: [], issues: [] } as never);
+    vi.spyOn(lists, "fetchCrnStudents").mockResolvedValue([]);
+    vi.spyOn(lists, "fetchChangeHistory").mockResolvedValue([]);
+    vi.spyOn(lists, "fetchFacilitySections").mockResolvedValue({ termCode: "262710", sections: [], pulledAt: "" });
+    vi.spyOn(sessionChanges, "fetchSessionChanges").mockResolvedValue([]);
+    show();
+
+    fireEvent.click(within(await screen.findByRole("group", { name: "Cohort" })).getByRole("button", { name: "Foundation Year" }));
+    // Last year's section of the same number is not this one, so S2's CRN stays plain text.
+    expect(await screen.findByRole("button", { name: "22151" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "24100" })).toBeNull();
+    expect(screen.getByText("24100")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "22151" }));
+    expect(await screen.findByRole("heading", { name: "CRN 22151" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /close/i }));
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Pre-calculus" })[0]);
+    expect(await screen.findByRole("heading", { name: "MATH-001" })).toBeTruthy();
   });
 });

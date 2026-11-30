@@ -1,14 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
 
 import { CohortLoads, type TeachingOwed } from "@/components/CohortLoads";
+import { CourseRecord } from "@/components/CourseRecord";
+import { CrnRecord } from "@/components/CrnRecord";
 import { ScreenLoading } from "@/components/ScreenLoading";
 import type { TeacherRef } from "@/components/TeacherRecord";
 import { useCoursePrograms } from "@/components/useCoursePrograms";
 import { useRemembered } from "@/components/useRemembered";
 import { buildCards } from "@/services/courseCards";
 import { fetchReductionYear } from "@/services/hourReductions";
-import { fetchActiveCourses, fetchActiveTeachers, fetchTermLinks } from "@/services/portalLists";
+import { fetchActiveCourses, fetchActiveCrns, fetchActiveTeachers, fetchTermLinks, type ActiveCrn } from "@/services/portalLists";
 import { SCHEMA_TERM } from "@/services/remembered";
 import { useSemesterShown } from "@/services/semesterYears";
 import { fetchCourseCards } from "@/services/studentDatabase";
@@ -37,6 +39,12 @@ export function TeachingLoads({
   const courses = useQuery({ queryKey: ["active-courses"], queryFn: () => fetchActiveCourses() });
   const teachers = useQuery({ queryKey: ["active-teachers"], queryFn: () => fetchActiveTeachers() });
   const links = useQuery({ queryKey: ["term-links"], queryFn: fetchTermLinks, retry: false });
+  // The register, every semester's, so a section's CRN opens its record.
+  const crns = useQuery({ queryKey: ["active-crns"], queryFn: () => fetchActiveCrns(), retry: false });
+  const client = useQueryClient();
+  // The course record opened from a course line, with the semester that line is in.
+  const [showingCourse, setShowingCourse] = useState<{ code: string; termId: string } | null>(null);
+  const [showingCrn, setShowingCrn] = useState<ActiveCrn | null>(null);
   // The department's programmes and which courses count as each (Settings → Programmes).
   const programs = useCoursePrograms();
   const shownOf = useSemesterShown();
@@ -44,6 +52,16 @@ export function TeachingLoads({
   const [termId] = useRemembered(SCHEMA_TERM);
 
   const termName = (id: string) => (terms.data ?? []).find((term) => term.id === id)?.name ?? "";
+  // A semester as the portal numbers it: linked, or a plan's own ("plan:262720"); "" when neither.
+  const portalOf = (id: string) => links.data?.[id] ?? (id.startsWith("plan:") ? id.slice(5) : "");
+  /*
+   * A section is its semester and its CRN: the same number can come back another year, so
+   * the register's row is the one in the section's semester — any, while that is unknown.
+   */
+  const inRegister = (crn: string, termId: string) => {
+    const portal = portalOf(termId);
+    return (crns.data ?? []).find((row) => row.crn === crn && (!portal || row.termCode === portal)) ?? null;
+  };
   const cards = useMemo(
     () => buildCards(catalogues.data ?? [], termName, courses.data ?? []),
     [catalogues.data, terms.data, courses.data], // eslint-disable-line react-hooks/exhaustive-deps
@@ -118,7 +136,34 @@ export function TeachingLoads({
         programs={programs}
         owed={owed}
         onOpenTeacher={onOpenTeacher}
+        onOpenCourse={(code, termId) => setShowingCourse({ code, termId })}
+        crnOpenable={(crn, termId) => Boolean(inRegister(crn, termId))}
+        onOpenCrn={(crn, termId) => setShowingCrn(inRegister(crn, termId))}
       />
+
+      {showingCourse ? (
+        <CourseRecord
+          open
+          courseCode={showingCourse.code}
+          planTerm={portalOf(showingCourse.termId) || undefined}
+          planSemesterName={termName(showingCourse.termId) || undefined}
+          onClose={() => setShowingCourse(null)}
+        />
+      ) : null}
+      {showingCrn ? (
+        <CrnRecord
+          open
+          row={showingCrn}
+          siblings={(crns.data ?? []).filter((row) => row.courseCode === showingCrn.courseCode && row.termCode === showingCrn.termCode)}
+          onClose={() => setShowingCrn(null)}
+          onSaved={() => void client.invalidateQueries({ queryKey: ["active-crns"] })}
+          onShowCourse={(code) => {
+            const termId = Object.keys(links.data ?? {}).find((id) => links.data?.[id] === showingCrn.termCode) ?? "";
+            setShowingCrn(null);
+            setShowingCourse({ code, termId });
+          }}
+        />
+      ) : null}
     </section>
   );
 }
