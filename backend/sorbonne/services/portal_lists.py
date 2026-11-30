@@ -1609,6 +1609,9 @@ class PortalListStore:
         cannot resolve it, falls back to the name typed on the row — which may be a year old
         and is normally invisible — and goes on showing a teacher who was deliberately
         removed. That is how PHYS-105 kept saying Mai El Sawy after she was taken off.
+        The typed name goes with the link (user, 30 Nov 2026): kept, it still showed her,
+        as "Mai El Sawy not confirmed". Taking somebody off leaves nobody, as unchoosing
+        them on the section does.
 
         A foreign key would be the better guarantee and cannot be had: the column is NOT
         NULL and uses the empty string for "nobody chosen", which is not a row of any table
@@ -1635,7 +1638,7 @@ class PortalListStore:
                     {"id": active_id, "t": term},
                 )
                 loosened = connection.execute(
-                    text("""UPDATE group_crns gc SET teacher_id = ''
+                    text("""UPDATE group_crns gc SET teacher_id = '', teacher = ''
                             WHERE gc.teacher_id = :id AND EXISTS (
                                 SELECT 1 FROM scope_courses c
                                 JOIN cohort_scopes s ON s.id = c.scope_id
@@ -1653,7 +1656,7 @@ class PortalListStore:
                     connection.execute(text("DELETE FROM active_teachers WHERE id = :id"), {"id": active_id})
                 return loosened
             loosened = connection.execute(
-                text("UPDATE group_crns SET teacher_id = '' WHERE teacher_id = :id"), {"id": active_id}
+                text("UPDATE group_crns SET teacher_id = '', teacher = '' WHERE teacher_id = :id"), {"id": active_id}
             ).rowcount
             removed = connection.execute(
                 text("DELETE FROM active_teachers WHERE id = :id"), {"id": active_id}

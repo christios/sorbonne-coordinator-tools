@@ -806,6 +806,33 @@ def test_a_section_carries_the_timetable_request_beyond_its_crn(client: TestClie
     assert section["retired"] is False
 
 
+def test_unchoosing_the_teacher_leaves_nobody_not_the_workbooks_name(client: TestClient, cohort_id: str):
+    """The name the workbook typed came back as "not confirmed" once the teacher was unchosen (30 Nov 2026)."""
+    scope_id, group_id = block_with_a_group(client, cohort_id)
+    course = client.post(
+        f"/api/v1/student-database/scopes/{scope_id}/courses",
+        json={"code": "MATH-001", "name": "Pre-calculus 1", "component": "TD"},
+    ).json()
+    at = f"/api/v1/student-database/groups/{group_id}/courses/{course['id']}"
+
+    def section() -> dict:
+        return scope_of(catalogue(client, cohort_id), "TD")["groups"][0]["crns"][course["id"]]
+
+    client.put(at, json={"crn": "23223", "teacher": "Mai El Sawy"})
+    # Saved with nobody chosen yet: the name is the only hint of who teaches it, and it stays.
+    client.patch(at, json={"hours": "36"})
+    assert (section()["teacher"], section()["teacherId"]) == ("Mai El Sawy", "")
+
+    client.patch(at, json={"teacherId": "act-1", "hours": "36"})
+    assert (section()["teacher"], section()["teacherId"]) == ("Mai El Sawy", "act-1")
+    # Kept on, with the teacher still chosen.
+    client.patch(at, json={"teacherId": "act-1", "hours": "40"})
+    assert section()["teacher"] == "Mai El Sawy"
+
+    assert client.patch(at, json={"teacherId": "", "hours": "40"}).status_code == status.HTTP_200_OK
+    assert (section()["teacher"], section()["teacherId"], section()["hours"]) == ("", "", "40")
+
+
 def test_a_course_asks_for_things_of_its_own_and_the_sections_are_left_as_they_were(
     client: TestClient, cohort_id: str
 ):

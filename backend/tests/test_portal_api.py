@@ -3019,9 +3019,9 @@ def test_removing_a_teacher_lets_go_of_the_sections_that_chose_them(client: Test
         held = (
             connection.execute(text("SELECT teacher_id, teacher FROM group_crns WHERE crn = '24075'")).mappings().one()
         )
-    # The link is let go; the typed name is not touched, because nobody asked for that.
+    # The link is let go, and the typed name with it: kept, it read "Mai El Sawy not confirmed".
     assert held["teacher_id"] == ""
-    assert held["teacher"] == "Mai El Sawy"
+    assert held["teacher"] == ""
 
 
 def test_removing_a_teacher_leaves_everybody_elses_sections_alone(client: TestClient, database: StudentDatabase):

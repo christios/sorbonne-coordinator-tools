@@ -3012,6 +3012,11 @@ class StudentDatabase:
 
         The CRN itself is `set_cell`'s. A section may exist without one — the portal has
         not made it yet — so this creates the row when it is missing rather than refusing.
+
+        Unchoosing the teacher leaves nobody (user, 30 Nov 2026): the name the workbook
+        typed on the row goes with them. Kept, it came back as "<name> not confirmed" the
+        moment the chosen teacher was taken off, so a section could not be emptied at all.
+        A row whose name was never confirmed keeps it: saving its hours unchooses nobody.
         """
         values = {name: _text(fields.get(name, "")) for name in SECTION_FIELDS}
         values["anticipated"] = max(0, int(fields.get("anticipated", 0) or 0))
@@ -3027,7 +3032,14 @@ class StudentDatabase:
             ).scalar()
             if course is None:
                 raise CourseNotFound(course_id)
-            assignments = ", ".join(f"{name} = :{name}" for name in (*SECTION_FIELDS, "anticipated", "retired"))
+            assignments = ", ".join(
+                [
+                    # Read against the row as it was: every SET of one UPDATE sees the old values.
+                    "teacher = CASE WHEN :teacher_id = '' AND group_crns.teacher_id <> '' THEN '' "
+                    "ELSE group_crns.teacher END",
+                    *(f"{name} = :{name}" for name in (*SECTION_FIELDS, "anticipated", "retired")),
+                ]
+            )
             connection.execute(
                 text(f"""INSERT INTO group_crns
                              (group_id, course_id, part, major_id, crn, teacher, {", ".join(values)})

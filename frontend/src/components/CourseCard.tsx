@@ -677,7 +677,12 @@ export function SectionDialog({
           </div>
           <span className="mt-1 block text-[11px] text-[#98a2b3]">
             From Active teachers.{portalTeacher ? ` The portal lists ${portalTeacher} for this CRN.` : ""}
-            {!draft.teacherId && held.teacher ? ` The row named ${held.teacher} before anyone was chosen.` : ""}
+            {/* Unchoosing leaves nobody: the workbook's name goes too (user, 30 Nov 2026). */}
+            {!draft.teacherId && held.teacherId
+              ? " Saving leaves nobody teaching it."
+              : !draft.teacherId && held.teacher
+                ? ` The row named ${held.teacher} before anyone was chosen.`
+                : ""}
           </span>
         </div>
       </div>
