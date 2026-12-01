@@ -146,8 +146,9 @@ const OWN_COLUMNS: StudentColumn[] = [
   {
     id: "cohortName",
     displayName: "Cohort",
-    // One per semester, so a student rolled over reads "L1-S1 · L1-S2", and a filter on
-    // L1-S2 finds them though they are still in L1-S1.
+    // The semester on screen's cohort only, as the Cohorts page counts it: someone in FYS
+    // for Semester 2 alone reads "—" in Semester 1, and a filter on FYS finds the FYS list.
+    // Kept a list so saved "include any of" filters still read the same (1 Dec 2026).
     type: "multiOption",
     accessor: (row) => row.cohortNames,
     display: (row) => (row.cohortNames.length ? row.cohortNames.join(" · ") : "—"),

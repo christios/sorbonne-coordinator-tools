@@ -32,7 +32,10 @@ export type StudentRow = {
   cohortName: string;
   /** When they were placed in that cohort; empty for a placement made before this was kept. */
   cohortSince: string;
-  /** Their cohort in every semester; and the cohorts' names, once each: "L1", or "L1 · L2". */
+  /**
+   * Their cohort in every semester (the record lists the others); and the Cohort column's
+   * value, which is only the semester on screen's: "FYS", or nothing.
+   */
   cohorts: StudentCohort[];
   cohortNames: string[];
   /** When we first held this student, and when the portal last returned them. */
@@ -190,11 +193,6 @@ export function groupSignature(
   return groupLabels(ordered, termNames).join(" · ");
 }
 
-/** Their cohorts by name, once each, in the order they joined: "L1", or "L1 · L2" across semesters. */
-function cohortNamesOf(cohorts: StudentCohort[]): string[] {
-  return [...new Set([...cohorts].sort((left, right) => left.since.localeCompare(right.since)).map((held) => held.name))];
-}
-
 export function studentRows(
   students: Student[],
   portal: RosterRow[],
@@ -236,7 +234,13 @@ export function studentRows(
       cohortName: student.cohortName,
       cohortSince: student.cohortSince,
       cohorts: student.cohorts,
-      cohortNames: cohortNamesOf(student.cohorts),
+      /*
+       * The cohort they are read as in (the semester on screen's, see `inSemester`), and no
+       * other. Every semester's used to be listed unlabelled, so a student taken out of FYS
+       * for Semester 1 still read "FYS" there while the Cohorts page rightly left them out
+       * (user, 1 Dec 2026).
+       */
+      cohortNames: student.cohortName ? [student.cohortName] : [],
       groups: groupLabels(student.groups ?? [], termNames),
       signature: groupSignature(student.groups ?? [], termNames),
       sets: setTokens(student.groups ?? [], termNames),

@@ -15,7 +15,7 @@ import {
   type StudentRow,
 } from "@/services/rosterView";
 import type { RosterRow } from "@/services/scenRosters";
-import type { Student } from "@/services/studentDatabase";
+import { inSemester, type Student } from "@/services/studentDatabase";
 
 const portalRow = (id: string, name: string, year = "FY", major = "Mathematics"): RosterRow => ({
   SPRIDEN_ID: id,
@@ -68,6 +68,20 @@ describe("reading the record against the latest pull", () => {
       status: "in_portal",
       cohortName: "Foundation Year",
     });
+  });
+
+  it("names in the Cohort column only the semester on screen's cohort, as the Cohorts page does", () => {
+    // In FYS for Semester 2 alone: taken out of it for Semester 1, as on 20 Nov 2026.
+    const fys = { id: "fys", name: "FYS", since: SYNCED };
+    const leftS1 = student("A001", { cohorts: [{ ...fys, termId: "plan:262720" }] });
+    const both = student("A002", { cohorts: [{ ...fys, termId: "plan:262710" }, { ...fys, termId: "plan:262720" }] });
+    const names = (termId: string) =>
+      Object.fromEntries(studentRows(inSemester([leftS1, both], termId), PULL).map((row) => [row.studentId, row.cohortNames]));
+
+    expect(names("plan:262710")).toEqual({ A001: [], A002: ["FYS"] });
+    expect(names("plan:262720")).toEqual({ A001: ["FYS"], A002: ["FYS"] });
+    // The record still knows every semester's.
+    expect(studentRows(inSemester([leftS1], "plan:262710"), PULL)[0].cohorts).toHaveLength(1);
   });
 
   it("carries the courses outside the cohort's groups, and nothing where none were asked for", () => {
