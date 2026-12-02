@@ -50,6 +50,13 @@ class Holiday(BaseModel):
     label: str = Field(default="", max_length=160)
 
 
+class PeriodTeacher(BaseModel):
+    """A teacher a period is not for: their Active teachers record, and the name shown."""
+
+    id: str = Field(default="", max_length=160)
+    name: str = Field(max_length=160)
+
+
 class Period(BaseModel):
     """Ramadan, 18 Feb to 19 Mar, for everybody: any of its four rules, each optional."""
 
@@ -63,6 +70,8 @@ class Period(BaseModel):
     blockFrom: str = Field(default="", max_length=5)
     blockTo: str = Field(default="", max_length=5)
     dailyMax: int | None = None
+    # The department meeting is not for the French teachers whose groups meet then (2 Dec 2026).
+    notFor: list[PeriodTeacher] = Field(default_factory=list, max_length=200)
 
 
 class SettingsInput(BaseModel):

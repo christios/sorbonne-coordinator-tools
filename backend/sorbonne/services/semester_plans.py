@@ -478,6 +478,10 @@ def _period(entry: dict[str, Any]) -> dict[str, Any]:
         blockFrom   no classes between the two ("12:15"-"12:45", the prayer);
         blockTo     a period from before the rules were four has only this one
         dailyMax    no teacher teaches more in a day, in minutes (240)
+
+    And, kept only when given, the teachers it is not for: ``notFor``, each ``{id, name}``,
+    whose classes it does not check. The department meeting binds the full-time teachers,
+    not the French teachers whose groups meet at that hour (user, 2 Dec 2026).
     """
     label = _short(entry.get("label"), "period's name")
     if not label:
@@ -510,7 +514,7 @@ def _period(entry: dict[str, Any]) -> dict[str, Any]:
     daily_max = minutes("dailyMax", "a teacher's most hours in a day")
     if not (ends_by or block_from or longest or daily_max):
         raise InvalidPlan(f"{label}: choose at least one rule, such as classes ending by 15:00.")
-    return {
+    kept = {
         "label": label,
         "from": start.isoformat(),
         "to": end.isoformat(),
@@ -521,6 +525,39 @@ def _period(entry: dict[str, Any]) -> dict[str, Any]:
         "blockTo": block_to,
         "dailyMax": daily_max,
     }
+    not_for = _not_for(entry.get("notFor"), label)
+    if not_for:
+        kept["notFor"] = not_for
+    return kept
+
+
+#: A period is not for a handful of teachers, the French teachers of a day: never the department.
+MOST_NOT_FOR = 200
+
+
+def _not_for(given: object, label: str) -> list[dict[str, str]]:
+    """The teachers a period is not for, each once: by their record's id, with the name shown."""
+    if given in (None, ""):
+        return []
+    if not isinstance(given, list):
+        raise InvalidPlan(f"{label}: list the teachers it is not for.")
+    if len(given) > MOST_NOT_FOR:
+        raise InvalidPlan(f"{label}: it can leave out {MOST_NOT_FOR} teachers at the most.")
+    teachers: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for each in given:
+        if not isinstance(each, dict):
+            raise InvalidPlan(f"{label}: list the teachers it is not for.")
+        name = _short(each.get("name"), "teacher's name")
+        teacher_id = _short(each.get("id"), "teacher's id")
+        if not name:
+            raise InvalidPlan(f"{label}: each teacher it is not for has a name.")
+        key = teacher_id or name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        teachers.append({"id": teacher_id, "name": name})
+    return teachers
 
 
 class PlanStore:

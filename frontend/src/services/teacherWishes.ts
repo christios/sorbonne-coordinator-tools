@@ -554,25 +554,52 @@ export function periodRules(period: Period): string[] {
   ].filter(Boolean);
 }
 
+/** "not for Sara Zaki, Hani Sayes": the teachers a period leaves out, or "" when it is for everybody. */
+export function notForWords(period: Pick<Period, "notFor">): string {
+  const names = (period.notFor ?? []).map((teacher) => teacher.name).filter(Boolean);
+  return names.length ? `not for ${names.join(", ")}` : "";
+}
+
+/**
+ * Whether a period binds whoever teaches a class: everybody, but the teachers it is not for. A
+ * section that chose an Active teachers record is known by it; a name typed on the row, by name.
+ */
+export function periodBinds(period: Pick<Period, "notFor">, teacher: { teacherId?: string; teacherName?: string } | undefined): boolean {
+  const notFor = period.notFor ?? [];
+  if (!notFor.length || !teacher) return true;
+  if (teacher.teacherId) return !notFor.some((each) => each.id === teacher.teacherId);
+  const name = (teacher.teacherName ?? "").trim().toLowerCase();
+  return !name || !notFor.some((each) => !each.id && each.name.trim().toLowerCase() === name);
+}
+
 /** "Ramadan, 8 Feb–9 Mar: classes end by 15:00 · longest class 1h30, Mon–Fri". */
 export function periodWords(period: Period): string {
   // The weekdays only when the period skips some, rather than the whole week said.
   const days = period.days.length < 7 ? ` on ${period.days.map((day) => DAY_SHORT[day]).join(", ")}` : "";
-  return `${period.label}, ${dateWords(period.from, period.to)}: ${periodRules(period).join(" · ")}${days}`;
+  const notFor = notForWords(period);
+  return `${period.label}, ${dateWords(period.from, period.to)}: ${periodRules(period).join(" · ")}${days}${notFor ? `, ${notFor}` : ""}`;
 }
 
 /**
  * What a period shades of a day it covers: the hours with no classes, and the hours after the
  * day ends. The longest class and a teacher's hours in a day have no hours to shade; they
- * only flag.
+ * only flag. With a teacher's week in view, nothing for a period that is not for them.
  */
-export function periodShades(period: Period, date: string, weekday: number): { from: string; to: string; title: string }[] {
+export function periodShades(
+  period: Period,
+  date: string,
+  weekday: number,
+  teacherId = "",
+): { from: string; to: string; title: string }[] {
   if (date < period.from || date > period.to || !period.days.includes(weekday)) return [];
+  if (teacherId && !periodBinds(period, { teacherId })) return [];
+  const notFor = notForWords(period);
+  const but = notFor ? ` (${notFor})` : "";
   return [
     ...(period.blockFrom && period.blockTo
-      ? [{ from: period.blockFrom, to: period.blockTo, title: `${period.label}: no classes ${period.blockFrom}–${period.blockTo}` }]
+      ? [{ from: period.blockFrom, to: period.blockTo, title: `${period.label}: no classes ${period.blockFrom}–${period.blockTo}${but}` }]
       : []),
-    ...(period.endsBy ? [{ from: period.endsBy, to: "23:59", title: `${period.label}: classes end by ${period.endsBy}` }] : []),
+    ...(period.endsBy ? [{ from: period.endsBy, to: "23:59", title: `${period.label}: classes end by ${period.endsBy}${but}` }] : []),
   ];
 }
 
@@ -787,11 +814,16 @@ export function checkWishes(plan: Pick<Plan, "classes" | "sections" | "periods">
   /*
    * The semester's periods bind everybody, answered or not: a class inside Ramadan that
    * breaks one of its rules breaks it whoever teaches it. Said as a Must, being the
-   * department's rule, and each class flagged says why: "this one is 3h".
+   * department's rule, and each class flagged says why: "this one is 3h". Everybody but the
+   * teachers a period is not for: their classes it leaves alone.
    */
   for (const period of plan.periods ?? []) {
     const inside = plan.classes.filter(
-      (entry) => entry.meetsOn >= period.from && entry.meetsOn <= period.to && period.days.includes(entry.weekday),
+      (entry) =>
+        entry.meetsOn >= period.from &&
+        entry.meetsOn <= period.to &&
+        period.days.includes(entry.weekday) &&
+        periodBinds(period, sections.get(entry.sectionId) ?? { teacherName: entry.teacherName }),
     );
     const breakRule = (rule: string, wish: string, entry: PlanClass, why: string) => {
       const key = `period:${period.label}:${period.from}:${rule}`;

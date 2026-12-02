@@ -7,6 +7,8 @@ import {
   clashes,
   describeBlock,
   isoPlus,
+  periodShades,
+  periodWords,
   recurringConstraintHours,
   shadingFor,
   summaryEntries,
@@ -334,6 +336,32 @@ describe("a plan read against the teachers' wishes", () => {
         "Ramadan: at most 4h a day per teacher",
       ]),
     );
+  });
+});
+
+describe("a period not for some teachers", () => {
+  // The department meeting binds the full-time teachers, not the French teachers whose groups
+  // meet at that hour (user, 2 Dec 2026).
+  const meeting = {
+    label: "Department meeting 1", from: "2027-01-26", to: "2027-01-26", days: [2],
+    blockFrom: "15:30", blockTo: "17:00", notFor: [{ id: "samar", name: "Samar Ghantous" }],
+  };
+
+  it("leaves their classes alone and still flags everybody else's", () => {
+    const theirs = at("phys", 2, "16:30", "18:00");
+    const others = at("cm", 2, "16:00", "17:30");
+    const check = checkWishes({ sections: SECTIONS, classes: [theirs, others], periods: [meeting] } as unknown as Plan, []);
+
+    expect(check.flags.get(theirs)).toBeUndefined();
+    expect(check.flags.get(others)?.said).toEqual(["Everybody · Department meeting 1: no classes 15:30–17:00, this one is 16:00–17:30"]);
+  });
+
+  it("is not shaded on their week, and says whom it is not for", () => {
+    expect(periodShades(meeting as never, "2027-01-26", 2, "samar")).toEqual([]);
+    expect(periodShades(meeting as never, "2027-01-26", 2, "bilal")).toEqual([
+      { from: "15:30", to: "17:00", title: "Department meeting 1: no classes 15:30–17:00 (not for Samar Ghantous)" },
+    ]);
+    expect(periodWords(meeting as never)).toBe("Department meeting 1, Jan 26: no classes 15:30–17:00 on Tue, not for Samar Ghantous");
   });
 });
 

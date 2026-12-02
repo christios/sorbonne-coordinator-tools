@@ -526,6 +526,27 @@ def test_a_period_binding_everybody_is_kept_beside_the_holidays(client: TestClie
     assert backwards.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+def test_a_period_keeps_the_teachers_it_is_not_for(client: TestClient):
+    # The department meeting binds the full-time teachers, not the French teachers whose groups
+    # meet at that hour (user, 2 Dec 2026).
+    assert client.post(AT, json={"termCode": TERM, "name": "Semester 2 2026-27"}).status_code == 201
+    meeting = {"label": "Department meeting 1", "from": "2027-01-27", "to": "2027-01-27", "days": [3]}
+    meeting |= {"blockFrom": "15:30", "blockTo": "17:00"}
+    sara, hani = {"id": "t-sara", "name": "Sara Zaki"}, {"id": "t-hani", "name": " Hani  Sayes "}
+
+    def settle(not_for: list[dict[str, str]]):
+        given = {"name": "Semester 2 2026-27", "periods": [{**meeting, "notFor": not_for}]}
+        return client.put(f"{AT}/{TERM}/settings", json=given)
+
+    settled = settle([sara, hani, sara])
+    assert settled.status_code == 200, settled.text
+    kept = settled.json()["periods"][0]
+    assert kept["notFor"] == [sara, {"id": "t-hani", "name": "Hani Sayes"}]
+    # Not for nobody: nothing kept, so a period from before reads as it always did.
+    assert "notFor" not in settle([]).json()["periods"][0]
+    assert settle([{"id": "t-x", "name": " "}]).status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 def test_a_semester_keeps_plenty_of_periods_and_a_holiday_of_many_days(client: TestClient):
     assert client.post(AT, json={"termCode": TERM, "name": "Semester 2 2026-27"}).status_code == 201
     exam_days = [

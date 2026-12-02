@@ -234,6 +234,41 @@ export function PlanSettingsPage({
     ? periods.filter(({ period }) => period.label.toLowerCase().includes(search.trim().toLowerCase()))
     : periods;
 
+  /*
+   * The teachers a period may be not for: everyone teaching a class of this semester, with
+   * what they teach to tell them apart ("SCEN-101"), and anyone a period already names who no
+   * longer does, so they can still be taken off.
+   */
+  const teacherOptions = useMemo(() => {
+    const courses = new Map<string, { name: string; codes: Set<string> }>();
+    // A plan read in full has its classes; anything less (a count), none to pick from.
+    for (const section of Array.isArray(plan.sections) ? plan.sections : []) {
+      if (!section.teacherId || !section.teacherName.trim()) continue;
+      const held = courses.get(section.teacherId) ?? { name: section.teacherName.trim(), codes: new Set<string>() };
+      if (section.courseCode) held.codes.add(section.courseCode);
+      courses.set(section.teacherId, held);
+    }
+    for (const { period } of periods) {
+      for (const teacher of period.notFor ?? []) {
+        if (teacher.id && !courses.has(teacher.id)) courses.set(teacher.id, { name: teacher.name, codes: new Set() });
+      }
+    }
+    return [...courses.entries()]
+      .map(([id, { name, codes }]) => {
+        const taught = [...codes].sort().join(", ");
+        // Found by what they teach too: "SCEN-101" lists the French teachers.
+        return { value: id, label: name, detail: taught || "No class this semester", searchText: taught };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [plan.sections, periods]);
+  const namesById = new Map(teacherOptions.map((option) => [option.value, option.label]));
+  const setNotFor = (key: number, joined: string) => {
+    const ids = joined.split("\n").filter(Boolean);
+    const notFor = ids.map((id) => ({ id, name: namesById.get(id) ?? id }));
+    // None left: the period is for everybody again, and reads as it did before.
+    setPeriod(key, { notFor: notFor.length ? notFor : undefined });
+  };
+
   return (
     <section aria-labelledby={headingId} className="rounded-lg border border-[#d9dee7] bg-[#f8fafc]">
       {/* The page's bar: back to the list, what this is, and Save — kept in sight while scrolling. */}
@@ -434,8 +469,9 @@ export function PlanSettingsPage({
           }
         >
           <span className="text-xs text-[#667085]">
-            Ramadan, an exam week: rules for everyone, checked for the classes inside the period. The hours with no classes and the
-            hours after the day ends are shaded on the plan; a class that breaks any rule is flagged.
+            Ramadan, an exam week: rules for everyone, or everyone but the teachers you name, checked for the classes inside the
+            period. The hours with no classes and the hours after the day ends are shaded on the plan; a class that breaks any rule
+            is flagged.
           </span>
           {periods.length > 6 ? (
             <label className="relative block">
@@ -548,6 +584,22 @@ export function PlanSettingsPage({
                             </div>
                           );
                         })}
+                      </div>
+                      {/* Whom it leaves out: the French teachers whose groups meet during the department meeting. */}
+                      <div className="grid gap-1 sm:max-w-md">
+                        <span className="text-sm font-medium text-[#344054]">Not for these teachers</span>
+                        <SelectMenu
+                          label="Not for these teachers"
+                          value={(period.notFor ?? []).map((teacher) => teacher.id).join("\n")}
+                          onChange={(joined) => setNotFor(key, joined)}
+                          options={teacherOptions}
+                          multiple
+                          searchable
+                          itemNoun="teacher"
+                          searchPlaceholder="Search teachers"
+                          placeholder="Everybody"
+                        />
+                        <span className="text-xs text-[#667085]">Their classes aren't checked against this period, and it isn't shaded on their week.</span>
                       </div>
                       {problem ? <p className="text-xs text-[#a6292f]">{problem}</p> : null}
                       <button type="button" onClick={() => fold(key, false)} className="w-fit text-xs font-semibold text-[#1f4e79] hover:underline">

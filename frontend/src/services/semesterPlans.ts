@@ -36,8 +36,13 @@ export type Holiday = { date: string; label: string };
  *   blockFrom, blockTo   no classes between them ("12:15"–"12:45", the prayer); "" when off
  *   dailyMax             no teacher teaches more in a day, in minutes (240)
  *
+ * and it may name teachers it is not for (`notFor`).
+ *
  * A period from before there were four has only the hours with no classes.
  */
+/** A teacher a period is not for: their Active teachers record, and their name as shown. */
+export type PeriodTeacher = { id: string; name: string };
+
 export type Period = {
   label: string;
   from: string;
@@ -48,6 +53,12 @@ export type Period = {
   blockFrom: string;
   blockTo: string;
   dailyMax?: number | null;
+  /**
+   * The teachers it is not for, whose classes it does not check: the department meeting binds
+   * the full-time teachers, not the French teachers whose groups meet then (user, 2 Dec 2026).
+   * Absent when it is for everybody.
+   */
+  notFor?: PeriodTeacher[];
 };
 
 /** Where a class sits on Groups & CRNs: a group of a set of a cohort. */

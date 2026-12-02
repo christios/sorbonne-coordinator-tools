@@ -193,6 +193,18 @@ describe("the timetabling brief", () => {
     expect(weeks).toHaveLength(15);
   });
 
+  it("says a period of one day by its date, and the teachers it is not for", () => {
+    const meeting = {
+      label: "Department meeting 1", from: "2027-01-27", to: "2027-01-27", days: [3], endsBy: "", longest: null,
+      blockFrom: "15:30", blockTo: "17:00", dailyMax: null, notFor: [{ id: "t1", name: "Sara Zaki" }, { id: "t2", name: "Hani Sayes" }],
+    };
+    const plan = { ...PLAN_SETTINGS, periods: [meeting] } as unknown as Plan;
+    const { periods } = briefOf({ sheets: sheets(), semester: "Semester 2 2026-27", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan, made: new Date("2026-11-27T08:00:00Z") });
+    expect(periods.map((period) => period.words)).toEqual([
+      "Department meeting 1, 27 Jan: no classes 15:30–17:00, Wed, not for Sara Zaki, Hani Sayes",
+    ]);
+  });
+
   it("says a week's sessions with their lengths", () => {
     expect(cellWords([1.5, 1.5])).toBe("2×1.5h");
     expect(cellWords([1.5])).toBe("1×1.5h");

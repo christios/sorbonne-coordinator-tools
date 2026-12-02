@@ -120,13 +120,18 @@ export function daysWords(days: number[]): string {
   return sorted.map((day) => DAY_SHORT[day]).join(", ");
 }
 
-/** A period's rules, short, for its one-line row: "ends 15:00 · ≤ 1h30 · none 12:15–12:45 · teacher ≤ 4h". */
+/**
+ * A period's rules, short, for its one-line row: "ends 15:00 · ≤ 1h30 · none 12:15–12:45 ·
+ * teacher ≤ 4h", and whom it is not for: "not for Sara Zaki", "not for 9 teachers".
+ */
 export function rulesShort(period: Period): string {
+  const notFor = period.notFor ?? [];
   return [
     period.endsBy ? `ends ${period.endsBy}` : "",
     period.longest ? `classes ≤ ${lengthWords(period.longest)}` : "",
     period.blockFrom && period.blockTo ? `none ${period.blockFrom}–${period.blockTo}` : "",
     period.dailyMax ? `teacher ≤ ${lengthWords(period.dailyMax)}/day` : "",
+    notFor.length > 2 ? `not for ${notFor.length} teachers` : notFor.length ? `not for ${notFor.map((each) => each.name).join(", ")}` : "",
   ]
     .filter(Boolean)
     .join(" · ");

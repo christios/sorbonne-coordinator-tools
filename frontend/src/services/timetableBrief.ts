@@ -31,7 +31,8 @@ import {
 } from "@/services/coursePlans";
 import type { Mutualized } from "@/services/portalLists";
 import type { Period, Plan } from "@/services/semesterPlans";
-import { DAY_SHORT, clockOf, isoPlus, isoWeekday, periodRules, teachingWeeks, type WishSemester } from "@/services/teacherWishes";
+import { periodDates } from "@/services/semesterSettings";
+import { DAY_SHORT, clockOf, isoPlus, isoWeekday, notForWords, periodRules, teachingWeeks, type WishSemester } from "@/services/teacherWishes";
 import { answerWords, rowKeyOf, teacherWords, type TeacherWords } from "@/services/timetableConstraints";
 import type { RequestSheet } from "@/services/timetableExport";
 import { formatDayAndMonth } from "@/services/weekSchedule";
@@ -158,15 +159,19 @@ function briefWeeks(plan: Plan | null, plans: CoursePlanSemester | null, wishes:
   );
 }
 
-/** "Ramadan, 8 Feb – 9 Mar: classes end by 15:00 · longest class 1h30, Mon–Fri". */
+/**
+ * "Ramadan, 8 Feb – 9 Mar: classes end by 15:00 · longest class 1h30, Mon–Fri"; one date for a
+ * period of a day, and the teachers it is not for: "…, Wed, not for Sara Zaki, Hani Sayes".
+ */
 function periodOf(period: Period): BriefPeriod {
   const days = period.days.length && period.days.length < 7 ? `, ${daysWords(period.days)}` : "";
   const rules = periodRules(period);
+  const notFor = notForWords(period);
   return {
     label: period.label,
     from: period.from,
     to: period.to,
-    words: `${period.label}, ${formatDayAndMonth(period.from)} – ${formatDayAndMonth(period.to)}${rules.length ? `: ${rules.join(" · ")}` : ""}${days}`,
+    words: `${period.label}, ${periodDates(period)}${rules.length ? `: ${rules.join(" · ")}` : ""}${days}${notFor ? `, ${notFor}` : ""}`,
   };
 }
 

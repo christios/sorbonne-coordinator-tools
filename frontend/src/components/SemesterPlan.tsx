@@ -566,9 +566,10 @@ export function SemesterPlan({
     const weekday = weekdayOf(date);
     const shades: Shade[] = [];
     // The semester's periods bind everybody, so they are always there in their weeks: the
-    // hours with no classes, and the hours after the day ends.
+    // hours with no classes, and the hours after the day ends. With a teacher in view, not
+    // the periods that are not for them.
     for (const period of data.periods ?? []) {
-      for (const stretch of periodShades(period, date, weekday)) shades.push({ ...stretch, tone: "period" });
+      for (const stretch of periodShades(period, date, weekday, focusId)) shades.push({ ...stretch, tone: "period" });
     }
     if (focusRow?.wishes) {
       // The teacher's blocks as they stand that week: every week's, and the week's own on top.
