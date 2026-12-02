@@ -280,14 +280,14 @@ export function teacherHours(sheets: RequestSheet[]): { teacher: string; bySheet
  * grey rule around every cell — so what this writes can be opened beside last year's and
  * not look like a different document.
  */
-const TITLE_FILL = "FF1F3864";
-const BAND_FILL = "FF305496";
+export const TITLE_FILL = "FF1F3864";
+export const BAND_FILL = "FF305496";
 /** The Teacher Hours sheet's own title and heading blues, a shade off the others. Theirs, not a slip of ours. */
 const HOURS_FILL = "FF1F4E78";
 const HOURS_HEADER_FILL = "FF4472C4";
-const GRID = "FFC4CAD3";
-const WHITE = "FFFFFFFF";
-const BODY_FONT = { name: "Arial", size: 10 };
+export const GRID = "FFC4CAD3";
+export const WHITE = "FFFFFFFF";
+export const BODY_FONT = { name: "Arial", size: 10 };
 
 /** How each column of a request sheet is set, in the order of REQUEST_COLUMNS. */
 const COLUMN_STYLE: { width?: number; align: "left" | "center"; wrap?: boolean }[] = [
@@ -330,7 +330,7 @@ export function asNumber(value: string | number): string | number {
 }
 
 /** The thin grey rule the request sheets draw around every cell. */
-function ruled(argb = GRID) {
+export function ruled(argb = GRID) {
   return (["top", "left", "bottom", "right"] as const).reduce(
     (edges, side) => ({ ...edges, [side]: { style: "thin" as const, color: { argb } } }),
     {},

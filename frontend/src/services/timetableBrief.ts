@@ -31,8 +31,22 @@ import {
 } from "@/services/coursePlans";
 import type { Mutualized } from "@/services/portalLists";
 import type { Period, Plan } from "@/services/semesterPlans";
-import { periodDates } from "@/services/semesterSettings";
-import { DAY_SHORT, clockOf, isoPlus, isoWeekday, notForWords, periodRules, teachingWeeks, type WishSemester } from "@/services/teacherWishes";
+import { holidayRanges, periodDates, rangeDays } from "@/services/semesterSettings";
+import {
+  DAY_SHORT,
+  answerLines,
+  clockOf,
+  describeLine,
+  isoPlus,
+  isoWeekday,
+  lengthWords,
+  notForWords,
+  periodRules,
+  teachingWeeks,
+  type WishBlock,
+  type WishSemester,
+  type WishTeacher,
+} from "@/services/teacherWishes";
 import { answerWords, rowKeyOf, teacherWords, type TeacherWords } from "@/services/timetableConstraints";
 import type { RequestSheet } from "@/services/timetableExport";
 import { formatDayAndMonth } from "@/services/weekSchedule";
@@ -52,10 +66,14 @@ export type BriefClass = {
   students: number | "";
   /** What Groups & CRNs says of it, typed there: room, time and day, constraints, comments. */
   notes: string;
+  /** The row of its course's weeks it follows ("CM:1", "TD"), "" without a course plan. */
+  rowKey: string;
 };
 
 /** A row of a course's week strip: a component or a part of one, and its sessions week by week. */
 export type BriefStrip = {
+  /** The course plan's row: "CM", "CM:2". */
+  key: string;
   label: string;
   hours: string;
   /**
@@ -78,10 +96,46 @@ export type BriefCourse = {
   strip: BriefStrip[];
   /** Exams, the order asked for — or, not laid out, what was typed. */
   lines: string[];
+  /** The same apart, for the Excel brief: each exam, the order, and the weeks as typed when not laid out. */
+  exams: string[];
+  order: string;
+  laidOut: boolean;
+  typed: string[];
 };
 
 /** A period binding everybody (Ramadan), in words, with its dates to find the weeks it touches. */
 export type BriefPeriod = { label: string; from: string; to: string; words: string };
+
+/**
+ * A holiday or a period for everybody, a row of the Excel brief's Dates sheet: a holiday of
+ * several days is one row, and a period's rules are a column each, "" where it has none.
+ */
+export type BriefDate = {
+  kind: "Holiday" | "Period";
+  name: string;
+  from: string;
+  to: string;
+  days: string;
+  endsBy: string;
+  longest: string;
+  between: string;
+  dailyMax: string;
+  /** The teachers a period is not for, by name: "Sara Zaki, Hani Sayes"; "" when it binds everybody. */
+  notFor: string;
+};
+
+/**
+ * A line of a teacher's answer with its parts apart, for the Excel brief's Teachers sheet: a
+ * block a row per day, so a filter on Tuesday finds it. Reasons are never kept.
+ */
+export type BriefTeacherRow = {
+  kind: "Hard" | "Soft" | "Hard limit" | "Soft limit" | "Needs" | "Note" | "Nothing asked" | "No answer yet";
+  day: string;
+  from: string;
+  to: string;
+  weeks: string;
+  details: string;
+};
 
 export type BriefCohort = { name: string; courses: BriefCourse[] };
 
@@ -95,6 +149,7 @@ export type BriefTeacher = {
   classes: string[];
   words: TeacherWords | null;
   blocks: BriefBlock[];
+  rows: BriefTeacherRow[];
 };
 
 export type Brief = {
@@ -108,6 +163,8 @@ export type Brief = {
   periods: BriefPeriod[];
   /** Every holiday of the semester, a line each: "Wed 31 Mar 2027 — Eid al-Fitr". */
   holidays: string[];
+  /** The holidays and the periods, earliest first, for the Excel brief. */
+  dates: BriefDate[];
   grid: { days: number[]; firstHour: number; lastHour: number };
   cohorts: BriefCohort[];
   teachers: BriefTeacher[];
@@ -202,7 +259,10 @@ function ordinal(place: number): string {
  * sessions with their lengths, and the lines under it — each exam's week, session and length,
  * and the order asked for.
  */
-function planOf(plan: CoursePlan | undefined, typed: string[]): { strip: BriefStrip[]; lines: string[] } {
+function planOf(
+  plan: CoursePlan | undefined,
+  typed: string[],
+): { strip: BriefStrip[]; lines: string[]; exams: string[]; order: string; laidOut: boolean; typed: string[] } {
   const strip: BriefStrip[] = [];
   const exams: string[] = [];
   for (const row of plan ? rowsOf(plan) : []) {
@@ -212,6 +272,7 @@ function planOf(plan: CoursePlan | undefined, typed: string[]): { strip: BriefSt
     const own = plan!.lengths?.[row.key] ?? {};
     const usual = row.held.length ?? 0;
     strip.push({
+      key: row.key,
       label: rowWords(row.key),
       hours: hoursWords(row.component, row.held),
       cells: Object.fromEntries(
@@ -240,10 +301,96 @@ function planOf(plan: CoursePlan | undefined, typed: string[]): { strip: BriefSt
     return {
       strip,
       lines: said.length ? said.map((each) => `Weeks as typed on Groups & CRNs: ${each}`) : ["Weeks not laid out by the course lead yet."],
+      exams: [],
+      order: "",
+      laidOut: false,
+      typed: said,
     };
   }
-  const order = orderWords(plan);
-  return { strip, lines: [...exams, order.length ? `In a week with both: ${order.join("; ")}` : ""].filter(Boolean) };
+  const asked = orderWords(plan);
+  const order = asked.length ? `In a week with both: ${asked.join("; ")}` : "";
+  return { strip, lines: [...exams, order].filter(Boolean), exams, order, laidOut: true, typed: [] };
+}
+
+const NO_ANSWER: BriefTeacherRow[] = [{ kind: "No answer yet", day: "", from: "", to: "", weeks: "", details: "" }];
+
+/** "Week 5 only (Tue 23 Feb)", "From week 5 (22 Feb)", "Whole semester": which weeks a block holds for. */
+function blockWeeks(block: Pick<WishBlock, "repeat" | "week">, day: number, numberOf: Map<string, number>): string {
+  if (block.repeat === "all") return "Whole semester";
+  const number = numberOf.get(block.week);
+  if (block.repeat === "from") return number ? `From week ${number} (${formatDayAndMonth(block.week)})` : `From ${formatDayAndMonth(block.week)}`;
+  const date = block.week ? dayWords(isoPlus(block.week, day - 1)) : "";
+  return [number ? `Week ${number} only` : "That week only", date && `(${date})`].filter(Boolean).join(" ");
+}
+
+/**
+ * A teacher's answer as the Teachers sheet's rows: their blocks a row per day, hard before soft
+ * and by day and hour; then their limits, needs and note. Never their reasons.
+ */
+function teacherRows(teacher: WishTeacher, numberOf: Map<string, number>): BriefTeacherRow[] {
+  const wishes = teacher.wishes;
+  if (!wishes) return NO_ANSWER;
+  const blocks: { row: BriefTeacherRow; order: number[] }[] = (wishes.blocks ?? []).flatMap((block) =>
+    [...block.days]
+      .sort((a, b) => a - b)
+      .map((day) => ({
+        row: {
+          kind: block.kind === "constraint" ? ("Hard" as const) : ("Soft" as const),
+          day: DAY_SHORT[day],
+          from: clockOf(block.from),
+          to: clockOf(block.to),
+          weeks: blockWeeks(block, day, numberOf),
+          details: "",
+        },
+        order: [block.kind === "constraint" ? 0 : 1, block.repeat === "once" ? 1 : 0, day, block.from],
+      })),
+  );
+  blocks.sort((left, right) => {
+    for (let at = 0; at < left.order.length; at += 1) if (left.order[at] !== right.order[at]) return left.order[at] - right.order[at];
+    return 0;
+  });
+  const limits = answerLines([], wishes.limits ?? {}, wishes.limitKinds ?? {}).map((line) => ({
+    kind: line.level === "must" ? ("Hard limit" as const) : ("Soft limit" as const),
+    day: "",
+    from: "",
+    to: "",
+    weeks: "Whole semester",
+    details: describeLine(line),
+  }));
+  const said = (kind: "Needs" | "Note", text: string | undefined) =>
+    text?.trim() ? [{ kind, day: "", from: "", to: "", weeks: "", details: text.trim() }] : [];
+  const rows: BriefTeacherRow[] = [
+    ...blocks.map(({ row }) => row),
+    ...limits,
+    ...said("Needs", wishes.needs),
+    ...said("Note", wishes.note),
+  ];
+  return rows.length ? rows : [{ kind: "Nothing asked", day: "", from: "", to: "", weeks: "", details: "" }];
+}
+
+/** The Semester plan's holidays, those of one name on following days as one, and its periods: earliest first. */
+function datesOf(plan: Plan | null): BriefDate[] {
+  if (!plan) return [];
+  const none = { endsBy: "", longest: "", between: "", dailyMax: "", notFor: "" };
+  const holidays: BriefDate[] = holidayRanges(plan.holidays ?? []).map((range) => {
+    const count = rangeDays(range);
+    return { kind: "Holiday", name: range.label, from: range.from, to: range.to, days: `${count} day${count === 1 ? "" : "s"}`, ...none };
+  });
+  const periods: BriefDate[] = (plan.periods ?? [])
+    .filter((period) => period.from && period.to)
+    .map((period) => ({
+      kind: "Period",
+      name: period.label,
+      from: period.from,
+      to: period.to,
+      days: period.days.length ? (period.days.length === 7 ? "every day" : daysWords(period.days)) : "",
+      endsBy: period.endsBy ?? "",
+      longest: period.longest ? lengthWords(period.longest) : "",
+      between: period.blockFrom && period.blockTo ? `${period.blockFrom}–${period.blockTo}` : "",
+      dailyMax: period.dailyMax ? lengthWords(period.dailyMax) : "",
+      notFor: (period.notFor ?? []).map((teacher) => teacher.name).join(", "),
+    }));
+  return [...holidays, ...periods].sort((left, right) => left.from.localeCompare(right.from) || left.kind.localeCompare(right.kind));
 }
 
 /**
@@ -281,12 +428,15 @@ export function briefOf(input: {
       const code = row.courseCode || `${row.subject}-${row.courseNumber}`;
       const held = courses.get(code) ?? { title: row.courseTitle || row.courseName, mutualized: row.mutualized ?? "", classes: [], typed: [] };
       const label = [row.type, row.group].filter(Boolean).join(" ");
+      const coursePlan = byCourse.get(code.toUpperCase());
+      const component = row.type.trim().toUpperCase() as Component;
       held.classes.push({
+        rowKey: coursePlan && (COMPONENTS as readonly string[]).includes(component) ? rowKeyOf(coursePlan, component, row.crn) : "",
         label,
         crn: row.crn,
         teacher: row.teacher,
         hours: row.hours,
-        length: lengthOf(row.duration, byCourse.get(code.toUpperCase()), row.type, row.crn),
+        length: lengthOf(row.duration, coursePlan, row.type, row.crn),
         students: row.anticipated,
         notes: [
           row.roomPref && `Room: ${row.roomPref}`,
@@ -322,6 +472,10 @@ export function briefOf(input: {
           classes: held.classes,
           strip: laid.strip,
           lines: laid.lines,
+          exams: laid.exams,
+          order: laid.order,
+          laidOut: laid.laidOut,
+          typed: laid.typed,
         };
       }),
     });
@@ -347,6 +501,7 @@ export function briefOf(input: {
           }))
           // Every week's first, so a block starting later is drawn over them, as the form layers them.
           .sort((left, right) => Number(left.fromWeek !== null) - Number(right.fromWeek !== null)),
+        rows: answered ? teacherRows(answered, numberOf) : NO_ANSWER,
       };
     })
     .sort((left, right) => left.name.localeCompare(right.name));
@@ -370,6 +525,7 @@ export function briefOf(input: {
     holidays: [...(plan?.holidays ?? [])]
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((holiday) => `${dayWords(holiday.date, true)} — ${holiday.label}`),
+    dates: datesOf(plan),
     grid,
     cohorts,
     teachers,

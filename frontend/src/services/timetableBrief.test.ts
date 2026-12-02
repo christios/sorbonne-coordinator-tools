@@ -9,6 +9,7 @@ import { EMPTY_REQUEST, EMPTY_SECTION, type CohortCatalogue } from "@/services/s
 import type { WishSemester, Wishes } from "@/services/teacherWishes";
 import type { Plan } from "@/services/semesterPlans";
 import { briefOf, buildBriefPdf, cellWords, printable } from "@/services/timetableBrief";
+import { buildBriefWorkbook } from "@/services/timetableBriefWorkbook";
 import { requestSheets } from "@/services/timetableExport";
 
 const answer = (over: Partial<Wishes> = {}): Wishes => ({
@@ -199,9 +200,13 @@ describe("the timetabling brief", () => {
       blockFrom: "15:30", blockTo: "17:00", dailyMax: null, notFor: [{ id: "t1", name: "Sara Zaki" }, { id: "t2", name: "Hani Sayes" }],
     };
     const plan = { ...PLAN_SETTINGS, periods: [meeting] } as unknown as Plan;
-    const { periods } = briefOf({ sheets: sheets(), semester: "Semester 2 2026-27", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan, made: new Date("2026-11-27T08:00:00Z") });
+    const { periods, dates } = briefOf({ sheets: sheets(), semester: "Semester 2 2026-27", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan, made: new Date("2026-11-27T08:00:00Z") });
     expect(periods.map((period) => period.words)).toEqual([
       "Department meeting 1, 27 Jan: no classes 15:30–17:00, Wed, not for Sara Zaki, Hani Sayes",
+    ]);
+    // The Excel brief's Dates sheet: a column of whom it is not for.
+    expect(dates.filter((date) => date.kind === "Period").map((date) => [date.name, date.between, date.notFor])).toEqual([
+      ["Department meeting 1", "15:30–17:00", "Sara Zaki, Hani Sayes"],
     ]);
   });
 
@@ -228,6 +233,93 @@ describe("the timetabling brief", () => {
     }
     expect(printed).not.toMatch(/school run|Hospital|far away/);
     if (process.env.BRIEF_OUT) writeFileSync(process.env.BRIEF_OUT, new Uint8Array(pdf));
+  });
+
+  it("keeps apart, for the Excel brief, each class's row of weeks, the exams and order, the dates and each line of an answer", () => {
+    const made = brief();
+    const [algebra, waves] = made.cohorts[0].courses;
+    expect(algebra.classes.map((entry) => [entry.label, entry.rowKey])).toEqual([
+      ["CM A", "CM:1"],
+      ["TD 1", "TD"],
+      ["TD 2", "TD"],
+    ]);
+    expect([algebra.exams, algebra.order, algebra.laidOut]).toEqual([["TD exam in week 8 (2nd session, 3 h)"], "In a week with both: CM before TD", true]);
+    expect([waves.laidOut, waves.typed]).toEqual([false, ["1 session - weeks 2 to 10"]]);
+    expect(made.dates).toEqual([
+      { kind: "Period", name: "Ramadan", from: "2027-02-08", to: "2027-03-09", days: "Mon–Fri", endsBy: "15:00", longest: "1h30", between: "", dailyMax: "", notFor: "" },
+      { kind: "Holiday", name: "Eid al-Fitr", from: "2027-03-31", to: "2027-03-31", days: "1 day", endsBy: "", longest: "", between: "", dailyMax: "", notFor: "" },
+    ]);
+    const [nadia, omar] = made.teachers;
+    expect(nadia.rows.map((row) => row.kind)).toEqual(["No answer yet"]);
+    expect(omar.rows.map((row) => [row.kind, row.day, row.from, row.to, row.weeks, row.details])).toEqual([
+      ["Hard", "Mon", "08:00", "10:00", "Whole semester", ""],
+      ["Hard", "Wed", "14:00", "16:00", "From week 5 (22 Feb)", ""],
+      ["Hard", "Tue", "08:00", "18:00", "Week 6 only (Tue 2 Mar)", ""],
+      ["Soft", "Fri", "08:00", "18:00", "Whole semester", ""],
+      ["Hard limit", "", "", "", "Whole semester", omar.rows[4].details],
+      ["Soft limit", "", "", "", "Whole semester", omar.rows[5].details],
+      ["Needs", "", "", "", "", "PC room"],
+      ["Note", "", "", "", "", "Happy to teach late."],
+    ]);
+    expect(JSON.stringify(made.teachers)).not.toMatch(/school run|Hospital|far away/);
+  });
+
+  it("is an Excel file of six tables: weeks, dates, classes week by week, courses, teachers, and every teacher's week", async () => {
+    const ExcelJS = await import("exceljs");
+    const buffer = await buildBriefWorkbook(brief());
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(buffer);
+    expect(book.worksheets.map((sheet) => sheet.name)).toEqual(["Weeks", "Dates", "Classes", "Courses", "Teachers", "Teacher week"]);
+
+    const weeks = book.getWorksheet("Weeks")!;
+    expect(weeks.getCell("A1").value).toBe("Weeks — Semester 2 2026-27 · L2-S4");
+    expect([1, 2, 3].map((column) => weeks.getRow(4).getCell(column).value)).toEqual([1, new Date(Date.UTC(2027, 0, 25)), new Date(Date.UTC(2027, 0, 29))]);
+    // Week 10 holds Eid; the row after it is the break.
+    expect(weeks.getCell("D13").value).toBe("Eid al-Fitr (Wed 31 Mar)");
+    expect(weeks.getCell("A14").value).toBe("Break");
+    expect(weeks.getCell("E6").value).toBe("Ramadan (Mon 8 Feb – Tue 9 Mar)");
+
+    const dates = book.getWorksheet("Dates")!;
+    expect([4, 5].map((row) => dates.getRow(row).getCell(1).value)).toEqual(["Period", "Holiday"]);
+    expect(dates.getCell("F4").value).toBe("15:00");
+    expect(dates.getCell("J3").value).toBe("Not for");
+
+    const classes = book.getWorksheet("Classes")!;
+    const heads = (classes.getRow(3).values as unknown[]).slice(1);
+    expect(heads.slice(0, 9)).toEqual(["Cohort", "Course", "Title", "Class", "CRN", "Teacher", "Hours", "Session (h)", "Students"]);
+    expect(heads[9]).toBe("W1\n25 Jan");
+    expect(heads[19]).toBe("Break\n5 Apr");
+    const td1 = classes.getRow(5);
+    expect([td1.getCell(4).value, td1.getCell(5).value]).toEqual(["TD 1", 31010]);
+    // Week 8 is the tenth column on from Cohort's: its TD has the exam.
+    expect(td1.getCell(17).value).toBe("1.5+3h E");
+    expect(classes.getRow(4).getCell(10).value).toBe("2×1.5h");
+    const waves = classes.getRow(7);
+    expect(waves.getCell(2).value).toBe("PHYS-222");
+    expect(waves.getCell(heads.indexOf("Lead's weeks") + 1).value).toBe("Not laid out. Typed: 1 session - weeks 2 to 10");
+
+    const courses = book.getWorksheet("Courses")!;
+    expect(courses.getRow(4).getCell(8).value).toBe("CM before TD");
+    expect(courses.getRow(4).getCell(10).value).toBe("Week 8 holds the midterm.");
+
+    const teachers = book.getWorksheet("Teachers")!;
+    expect(teachers.getRow(4).getCell(4).value).toBe("No answer yet");
+    expect([5, 6].map((row) => teachers.getRow(row).getCell(4).value)).toEqual(["Hard", "Hard"]);
+
+    // Omar's Monday 8–10 is hard red, his Friday soft yellow, his Wednesday 14–16 lighter (from week 5).
+    const week = book.getWorksheet("Teacher week")!;
+    const omar = week.getRow(6);
+    expect(omar.getCell(1).value).toBe("Omar El Dakkak");
+    const fill = (column: number) => (omar.getCell(column).fill as { fgColor?: { argb?: string } })?.fgColor?.argb;
+    const slotsADay = 20;
+    expect([fill(3), fill(6), fill(7)]).toEqual(["FFD9646A", "FFD9646A", undefined]);
+    expect(fill(3 + 4 * slotsADay)).toBe("FFE9BD3A");
+    expect(fill(3 + 2 * slotsADay + 12)).toBe("FFECB2B5");
+    expect(omar.getCell(3).note).toBe("Hard Mon 08:00–10:00, whole semester");
+
+    const text = JSON.stringify(book.worksheets.map((sheet) => sheet.getSheetValues()));
+    expect(text).not.toMatch(/school run|Hospital|far away/);
+    if (process.env.BRIEF_XLSX_OUT) writeFileSync(process.env.BRIEF_XLSX_OUT, new Uint8Array(buffer));
   });
 
   it("writes characters outside the font as a question mark", () => {
