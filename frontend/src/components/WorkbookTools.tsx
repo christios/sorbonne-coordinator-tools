@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Loader2 } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
+import { Popover } from "radix-ui";
 import { useEffect, useState } from "react";
 
 import { CohortMenu } from "@/components/CohortMenu";
@@ -17,6 +18,7 @@ import type { Card } from "@/services/courseCards";
 import { fetchPlan, type Plan } from "@/services/semesterPlans";
 import { fetchWishSemester, type WishSemester } from "@/services/teacherWishes";
 import { briefOf, downloadBriefPdf } from "@/services/timetableBrief";
+import { downloadBriefWorkbook } from "@/services/timetableBriefWorkbook";
 import { courseWordsOf, teacherWords, weekRows } from "@/services/timetableConstraints";
 import { constraintTeachers, downloadTimetableWorkbook, requestSheets, sheetTitle, semesterLabel, shortSemester, type Told } from "@/services/timetableExport";
 import { downloadWorkbook, labelIn, prefixOf, readingsFor, shortYear } from "@/services/workbookExport";
@@ -321,9 +323,12 @@ export function WorkbookTools({
   /*
    * The timetabling brief (27 Nov 2026): the same classes as the timetable, as a PDF the
    * timetabling team reads — by course, then each teacher's constraints on a week. The team
-   * agreed to it in place of reading the workbook.
+   * agreed to it in place of reading the workbook. Since 2 Dec 2026 also as an Excel file of
+   * the same brief, to filter and sort: the button asks which.
    */
-  const exportBrief = async () => {
+  const [briefOpen, setBriefOpen] = useState(false);
+  const exportBrief = async (as: "pdf" | "xlsx") => {
+    setBriefOpen(false);
     setExporting("brief");
     setTimetableNote("");
     try {
@@ -343,7 +348,9 @@ export function WorkbookTools({
         plan,
       });
       const whose = everyCohort || !cohort ? "All-cohorts" : cohort.name.replace(/[^A-Za-z0-9]+/g, "-");
-      await downloadBriefPdf(brief, `Timetabling-brief-${[semesterTag, whose].filter(Boolean).join("-")}.pdf`);
+      const name = `Timetabling-brief-${[semesterTag, whose].filter(Boolean).join("-")}`;
+      if (as === "xlsx") await downloadBriefWorkbook(brief, `${name}.xlsx`);
+      else await downloadBriefPdf(brief, `${name}.pdf`);
       setTimetableNote(missing.length ? `Made without the ${missing.join(" or the ")}: none could be read for this semester.` : "");
     } finally {
       setExporting("");
@@ -441,10 +448,40 @@ export function WorkbookTools({
           {exporting === "timetable" ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
           {exporting === "timetable" ? "Building…" : "Timetable"}
         </button>
-        <button type="button" onClick={exportBrief} disabled={!termId || exporting !== "" || timetableCards.length === 0} className={button}>
-          {exporting === "brief" ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
-          {exporting === "brief" ? "Building…" : "Timetabling brief"}
-        </button>
+        <Popover.Root open={briefOpen} onOpenChange={setBriefOpen}>
+          <Popover.Trigger asChild>
+            <button type="button" disabled={!termId || exporting !== "" || timetableCards.length === 0} className={button}>
+              {exporting === "brief" ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
+              {exporting === "brief" ? "Building…" : "Timetabling brief"}
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+          </Popover.Trigger>
+          {/* Not portalled: it stays inside the dialog, whose outside click would close it. */}
+          <Popover.Content
+            align="start"
+            sideOffset={4}
+            aria-label="Timetabling brief as"
+            className="z-[100] w-64 rounded-md border border-[#d9dee7] bg-white p-1 shadow-lg"
+          >
+            {[
+              { as: "pdf" as const, Icon: FileText, label: "PDF", hint: "To read and print: by course, then teachers" },
+              { as: "xlsx" as const, Icon: FileSpreadsheet, label: "Excel", hint: "To filter and sort: classes week by week, teachers' hours" },
+            ].map(({ as, Icon, label, hint }) => (
+              <button
+                key={as}
+                type="button"
+                onClick={() => void exportBrief(as)}
+                className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left hover:bg-[#f2f7fb]"
+              >
+                <Icon size={16} className="mt-0.5 shrink-0 text-[#1f4e79]" aria-hidden="true" />
+                <span>
+                  <span className="block text-sm font-semibold text-[#344054]">{label}</span>
+                  <span className="block text-xs text-[#667085]">{hint}</span>
+                </span>
+              </button>
+            ))}
+          </Popover.Content>
+        </Popover.Root>
         <div role="radiogroup" aria-label="Whose timetable" className="inline-flex rounded-md border border-[#b7bec8] bg-white p-0.5 text-xs font-semibold">
           {[
             { every: false, label: cohort?.name ?? "This cohort" },
@@ -469,7 +506,9 @@ export function WorkbookTools({
           their reasons) and its course lead&apos;s weeks and exams; the Teacher constraints sheet lists every
           teacher&apos;s answer, and Teaching weeks dates the week numbers. The timetabling brief is the same
           classes as a PDF to read: the semester at a glance (weeks, breaks, holidays, periods), each course
-          with its classes and its lead&apos;s weeks, then each teacher&apos;s constraints drawn on a week.
+          with its classes and its lead&apos;s weeks, then each teacher&apos;s constraints drawn on a week. As
+          Excel, the same brief as tables to filter: Weeks, Dates, Classes (each class&apos;s sessions week by week),
+          Courses, Teachers, and Teacher week (every teacher&apos;s hard and soft hours on one grid).
         </InfoTip>
         <span className="text-xs text-[#98a2b3]">
           {termId
