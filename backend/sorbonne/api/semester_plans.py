@@ -57,8 +57,15 @@ class PeriodTeacher(BaseModel):
     name: str = Field(max_length=160)
 
 
+class ShorterSession(BaseModel):
+    """Sessions this long, in minutes, are this much shorter in the period: 90 and 15 (7 Dec 2026)."""
+
+    length: int = Field(ge=0, le=24 * 60)
+    cut: int = Field(ge=0, le=24 * 60)
+
+
 class Period(BaseModel):
-    """Ramadan, 18 Feb to 19 Mar, for everybody: any of its four rules, each optional."""
+    """Ramadan, 18 Feb to 19 Mar, for everybody: any of its rules, each optional."""
 
     model_config = {"populate_by_name": True}
     label: str = Field(max_length=160)
@@ -72,6 +79,8 @@ class Period(BaseModel):
     dailyMax: int | None = None
     # The department meeting is not for the French teachers whose groups meet then (2 Dec 2026).
     notFor: list[PeriodTeacher] = Field(default_factory=list, max_length=200)
+    # Ramadan's sessions a fixed cut shorter, per session length (7 Dec 2026).
+    shorter: list[ShorterSession] = Field(default_factory=list, max_length=20)
 
 
 class SettingsInput(BaseModel):

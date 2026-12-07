@@ -33,14 +33,14 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from sorbonne.services.coordinator_directory import name_for
-from sorbonne.services.semester_plans import teaching_mondays
+from sorbonne.services.semester_plans import shortening_on, teaching_mondays
 
 COMPONENTS = ("CM", "TD", "TP")
 #: A row of a course's weeks: a component ("CM"), or one part of the groups of it taught in parts
@@ -111,10 +111,12 @@ def _words(value: object, most: int) -> str:
 
 def teaching_weeks(connection: Connection, term: str) -> list[dict[str, Any]]:
     """The semester's teaching weeks as the Semester plan numbers them: each week's number, its
-    Monday ("" while Week 1 is not set), and the holidays that fall in it."""
+    Monday ("" while Week 1 is not set), the holidays that fall in it, and — in a period with
+    shorter sessions, such as Ramadan — the period's name and its cut per session length
+    (``shorter``, in hours: ``{"label": "Ramadan", "cuts": [{"length": 1.5, "cut": 0.25}]}``)."""
     plan = (
         connection.execute(
-            text("SELECT week_one, weeks, without, holidays FROM plan_terms WHERE term_code = :term"),
+            text("SELECT week_one, weeks, without, holidays, periods FROM plan_terms WHERE term_code = :term"),
             {"term": term},
         )
         .mappings()
@@ -125,23 +127,73 @@ def teaching_weeks(connection: Connection, term: str) -> list[dict[str, Any]]:
     count = int(plan["weeks"])
     mondays = teaching_mondays(plan["week_one"] or "", json.loads(plan["without"] or "[]"), count)
     holidays = json.loads(plan["holidays"] or "[]")
+    periods = json.loads(plan["periods"] or "[]")
     weeks = []
     for week in range(1, count + 1):
         monday = mondays.get(week)
         start = monday.isoformat() if monday else ""
         end = monday.toordinal() + 6 if monday else 0
-        weeks.append(
-            {
-                "week": week,
-                "monday": start,
-                "holidays": [
-                    {"date": entry["date"], "label": entry.get("label", "")}
-                    for entry in holidays
-                    if monday and monday.toordinal() <= _ordinal(entry.get("date")) <= end
-                ],
-            }
-        )
+        held = [
+            {"date": entry["date"], "label": entry.get("label", "")}
+            for entry in holidays
+            if monday and monday.toordinal() <= _ordinal(entry.get("date")) <= end
+        ]
+        teaching = {"week": week, "monday": start, "holidays": held}
+        shortened = _week_shortened(monday, {entry["date"] for entry in held}, periods) if monday else None
+        if shortened:
+            teaching["shorter"] = shortened
+        weeks.append(teaching)
     return weeks
+
+
+#: The weekdays a week is taught on, for whether a period holds most of it.
+TEACHING_DAYS = 5
+
+
+def _week_shortened(monday: date, holidays: set[str], periods: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The period with shorter sessions a course plan's week is in (7 Dec 2026).
+
+    A course plan counts by the week, not the day: a week is in the period that holds most of its
+    teaching days — more than half of them, its holidays left out — so Ramadan from a Wednesday
+    shortens that week's sessions, and from a Friday only the next week's. The Semester plan,
+    which dates each class, shortens exactly the days the period holds.
+    """
+    days = [monday + timedelta(days=offset) for offset in range(TEACHING_DAYS)]
+    days = [day for day in days if day.isoformat() not in holidays]
+    best, most = None, 0
+    for period in periods:
+        if not period.get("shorter"):
+            continue
+        held = sum(1 for day in days if shortening_on([period], day))
+        if held > most:
+            best, most = period, held
+    if best is None or most * 2 <= len(days):
+        return None
+    return {
+        "label": best["label"],
+        "cuts": [{"length": each["length"] / 60, "cut": each["cut"] / 60} for each in best["shorter"]],
+    }
+
+
+def _shortened_lengths(
+    components: dict[str, dict[str, Any]], parts: dict[str, dict[str, Any]], weeks: list[dict[str, Any]]
+) -> dict[str, dict[str, float]]:
+    """How long a row's usual session lasts in each week a period shortens it: ``{"TD": {"3": 1.25}}``
+    for a 1.5 h TD in Ramadan's week 3. Only the rows whose length the period cuts; a session the
+    lead gave its own length in that week keeps it (`lengths`)."""
+    rows = {**{component: components[component] for component in COMPONENTS}, **parts}
+    shortened: dict[str, dict[str, float]] = {}
+    for key, held in rows.items():
+        length = held.get("length")
+        if not length:
+            continue
+        minutes = round(length * 60)
+        for week in weeks:
+            cuts = (week.get("shorter") or {}).get("cuts", [])
+            cut = next((each["cut"] for each in cuts if round(each["length"] * 60) == minutes), 0)
+            if cut:
+                shortened.setdefault(key, {})[str(week["week"])] = round(length - cut, 4)
+    return shortened
 
 
 _PLAIN = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*h?\s*$", re.IGNORECASE)
@@ -467,8 +519,14 @@ def _parts(
     return shown
 
 
-def _plan(row: Any, names: dict[str, str], figures: dict[str, dict[str, dict[str, Any]]]) -> dict[str, Any]:
-    """A course's plan for a semester, as every page reads it: its hours from Groups & CRNs."""
+def _plan(
+    row: Any,
+    names: dict[str, str],
+    figures: dict[str, dict[str, dict[str, Any]]],
+    weeks: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """A course's plan for a semester, as every page reads it: its hours from Groups & CRNs, and
+    how long its sessions last in the weeks a period shortens them."""
     return {
         "courseCode": row["course_code"],
         "title": row["title"] or "",
@@ -476,7 +534,9 @@ def _plan(row: Any, names: dict[str, str], figures: dict[str, dict[str, dict[str
         # Still on the semester's list of active courses; a plan outlives being taken off it.
         "active": bool(row["active"]),
         "components": (components := _components(row["course_code"], figures)),
-        "parts": _parts(row["course_code"], figures, components, names),
+        "parts": (parts := _parts(row["course_code"], figures, components, names)),
+        # A row's usual session in the weeks a period shortens it (Ramadan, 7 Dec 2026): {"TD": {"3": 1.25}}.
+        "shorter": _shortened_lengths(components, parts, weeks or []),
         "hoursUpdatedAt": row["hours_updated_at"] or "",
         "hoursUpdatedBy": name_for(row["hours_updated_by"]) if row["hours_updated_by"] else "",
         "leadId": row["lead_id"] or "",
@@ -552,7 +612,7 @@ class CoursePlans:
             rows = connection.execute(text(_PLANS + " ORDER BY a.course_code"), {"term": term}).mappings().all()
             weeks = teaching_weeks(connection, term)
             figures = groups_figures(connection, term)
-        return {"termCode": term, "weeks": weeks, "courses": [_plan(row, names, figures) for row in rows]}
+        return {"termCode": term, "weeks": weeks, "courses": [_plan(row, names, figures, weeks) for row in rows]}
 
     def course(self, term_code: str, course_code: str, connection: Connection | None = None) -> dict[str, Any]:
         term, code = _term(term_code), _code(course_code)
@@ -566,7 +626,7 @@ class CoursePlans:
         )
         if row is None:
             raise UnknownCourse(code)
-        return _plan(row, self._names(connection), groups_figures(connection, term))
+        return _plan(row, self._names(connection), groups_figures(connection, term), teaching_weeks(connection, term))
 
     def led_by(self, term_code: str, teacher_id: str) -> dict[str, Any] | None:
         """What a lead's step shows: the courses they lead in the semester and its teaching
@@ -587,7 +647,7 @@ class CoursePlans:
                 return None
             weeks = teaching_weeks(connection, term)
             figures = groups_figures(connection, term)
-        return {"termCode": term, "weeks": weeks, "courses": [_plan(row, names, figures) for row in rows]}
+        return {"termCode": term, "weeks": weeks, "courses": [_plan(row, names, figures, weeks) for row in rows]}
 
     # ------------------------------------------------------------------ writing
 

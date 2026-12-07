@@ -580,3 +580,70 @@ def test_a_period_carries_any_of_four_rules_but_at_least_one(client: TestClient)
         given = {"name": "Semester 2 2026-27", "periods": [{**ramadan, **wrong}]}
         refused = client.put(f"{AT}/{TERM}/settings", json=given)
         assert refused.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, wrong
+
+
+RAMADAN = {"label": "Ramadan", "from": "2027-01-25", "to": "2027-02-05", "days": [1, 2, 3, 4, 5]}
+
+
+def test_a_period_shortens_sessions_a_fixed_cut_per_length(client: TestClient):
+    # A fixed cut per session length (user, 7 Dec 2026): 15 minutes off a 1h30, 30 off a 3h.
+    assert client.post(AT, json={"termCode": TERM, "name": "Semester 2 2026-27"}).status_code == 201
+    shorter = [{"length": 180, "cut": 30}, {"length": 90, "cut": 15}]
+    settled = client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [{**RAMADAN, "shorter": shorter}]})
+    assert settled.status_code == 200, settled.text
+    kept = settled.json()["periods"][0]
+    # A rule on its own: it needs no other.
+    assert kept["shorter"] == [{"length": 90, "cut": 15}, {"length": 180, "cut": 30}]
+    assert (kept["endsBy"], kept["longest"], kept["dailyMax"]) == ("", None, None)
+    # A period without it keeps no such rule, so one from before reads as it always did.
+    plain = client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [{**RAMADAN, "endsBy": "15:00"}]})
+    assert "shorter" not in plain.json()["periods"][0]
+    for wrong in (
+        [{"length": 90, "cut": 7}],  # 5-minute steps
+        [{"length": 92, "cut": 15}],
+        [{"length": 90, "cut": 0}],
+        [{"length": 30, "cut": 20}],  # under 15 minutes left
+        [{"length": 90, "cut": 15}, {"length": 90, "cut": 20}],  # the same length twice
+    ):
+        refused = client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [{**RAMADAN, "shorter": wrong}]})
+        assert refused.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, wrong
+
+
+def test_a_class_in_a_period_with_shorter_sessions_ends_earlier_by_its_lengths_cut(client, section):
+    settled = client.put(
+        f"{AT}/{TERM}/settings",
+        json={
+            "name": "Semester 2 2026-27",
+            "weekOne": "2027-01-13",
+            "weeks": 14,
+            "without": ["2027-02-17"],
+            "holidays": [{"date": "2027-01-19", "label": "A holiday"}],
+            "periods": [{**RAMADAN, "shorter": [{"length": 90, "cut": 15}]}],
+        },
+    )
+    assert settled.status_code == 200, settled.text
+    series = place(client, section, weeks=[1, 3, 4])
+    two_hours = place(client, section, weekday=3, startsAt="13:00", endsAt="15:00", weeks=[3])
+    plan = client.get(f"{AT}/{TERM}").json()
+    drawn = {(entry["meetsOn"], entry["startsAt"]): entry for entry in plan["classes"]}
+    # Week 1 is before Ramadan: as the series has it.
+    assert drawn[("2027-01-12", "08:30")]["endsAt"] == "10:00"
+    assert "shortened" not in drawn[("2027-01-12", "08:30")]
+    # Weeks 3 and 4 are in it: 15 minutes off the end, and when the series has it end.
+    for day in ("2027-01-26", "2027-02-02"):
+        assert drawn[(day, "08:30")]["endsAt"] == "09:45"
+        assert drawn[(day, "08:30")]["shortened"] == {"label": "Ramadan", "minutes": 15, "endsAt": "10:00"}
+    # A length the period doesn't list is not cut.
+    assert drawn[("2027-01-27", "13:00")]["endsAt"] == "15:00"
+    # The series keeps its own times: only the dated classes are shortened.
+    assert client.get(f"{AT}/{TERM}").json()["series"][0]["endsAt"] == "10:00"
+
+    # A class moved on its own is shortened as its own length says: moved to Thursday, still 1h30.
+    moved = client.patch(
+        f"{AT}/{TERM}/series/{series['id']}",
+        json={"scope": "one", "week": 3, "revision": series["revision"], "changes": {"weekday": 4}},
+    )
+    assert moved.status_code == 200, moved.text
+    thursday = next(entry for entry in client.get(f"{AT}/{TERM}").json()["classes"] if entry["meetsOn"] == "2027-01-28")
+    assert (thursday["startsAt"], thursday["endsAt"]) == ("08:30", "09:45")
+    assert two_hours["endsAt"] == "15:00"

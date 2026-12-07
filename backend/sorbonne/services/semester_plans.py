@@ -420,15 +420,46 @@ def _group_ids(raw: object) -> list[str]:
     return [str(each) for each in ids if each] if isinstance(ids, list) else []
 
 
+def _clock_minutes(value: str) -> int:
+    hours, minutes = value.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def _clock(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def shortening_on(periods: list[dict[str, Any]], day: date) -> dict[str, Any] | None:
+    """The period that shortens a day's sessions, if any: the first whose dates and weekdays hold
+    the day and that has sessions shorter (7 Dec 2026). It shortens everybody's, the teachers it
+    is not for too: it changes how long a class is, not a rule a class is checked against."""
+    iso = day.isoformat()
+    for period in periods:
+        if period.get("shorter") and period["from"] <= iso <= period["to"]:
+            if day.isoweekday() in (period.get("days") or range(MONDAY, SUNDAY + 1)):
+                return period
+    return None
+
+
+def cut_of(period: dict[str, Any], minutes: int) -> int:
+    """The minutes a period takes off a session that long: its cut for that length, else none."""
+    return next((int(each["cut"]) for each in period.get("shorter") or [] if int(each["length"]) == minutes), 0)
+
+
 def classes_of(term: dict[str, Any], series: list[dict[str, Any]], sections: dict[str, dict[str, Any]]):
     """The dated classes a plan's series make, and the ones a holiday takes away.
 
     A class lands on the Monday of its teaching week plus its weekday. One that falls on a
     holiday is not a class; it is listed apart, so a coordinator can see what the holiday
     cost and put it back elsewhere.
+
+    A class on a day of a period with shorter sessions (Ramadan) ends earlier by the period's cut
+    for its length; ``shortened`` says by how much and when the series has it end, since a
+    change to the class is said in the series' own times, never the shortened ones.
     """
     mondays = teaching_mondays(term["weekOne"], term["without"], term["weeks"])
     holidays = {entry["date"]: entry.get("label", "") for entry in term["holidays"]}
+    periods = term.get("periods") or []
     classes: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
     for one in series:
@@ -439,7 +470,8 @@ def classes_of(term: dict[str, Any], series: list[dict[str, Any]], sections: dic
             if monday is None:
                 continue
             slot = moved.get(week) or one
-            day = (monday + timedelta(days=slot["weekday"] - 1)).isoformat()
+            meets = monday + timedelta(days=slot["weekday"] - 1)
+            day = meets.isoformat()
             entry = {
                 "seriesId": one["id"],
                 "sectionId": one["sectionId"],
@@ -454,8 +486,15 @@ def classes_of(term: dict[str, Any], series: list[dict[str, Any]], sections: dic
             }
             if day in holidays:
                 skipped.append({**entry, "holiday": holidays[day]})
-            else:
-                classes.append(entry)
+                continue
+            period = shortening_on(periods, meets)
+            if period:
+                starts, ends = _clock_minutes(slot["startsAt"]), _clock_minutes(slot["endsAt"])
+                cut = cut_of(period, ends - starts)
+                if cut:
+                    entry["shortened"] = {"label": period["label"], "minutes": cut, "endsAt": slot["endsAt"]}
+                    entry["endsAt"] = _clock(ends - cut)
+            classes.append(entry)
     classes.sort(key=lambda entry: (entry["meetsOn"], entry["startsAt"], entry["sectionId"]))
     return classes, skipped
 
@@ -482,6 +521,9 @@ def _period(entry: dict[str, Any]) -> dict[str, Any]:
     And, kept only when given, the teachers it is not for: ``notFor``, each ``{id, name}``,
     whose classes it does not check. The department meeting binds the full-time teachers,
     not the French teachers whose groups meet at that hour (user, 2 Dec 2026).
+
+    And, kept only when given, a fifth rule that changes the classes rather than checks them:
+    ``shorter``, the sessions it shortens, each ``{length, cut}`` in minutes (see `_shorter`).
     """
     label = _short(entry.get("label"), "period's name")
     if not label:
@@ -512,7 +554,8 @@ def _period(entry: dict[str, Any]) -> dict[str, Any]:
 
     longest = minutes("longest", "the longest class")
     daily_max = minutes("dailyMax", "a teacher's most hours in a day")
-    if not (ends_by or block_from or longest or daily_max):
+    shorter = _shorter(entry.get("shorter"), label)
+    if not (ends_by or block_from or longest or daily_max or shorter):
         raise InvalidPlan(f"{label}: choose at least one rule, such as classes ending by 15:00.")
     kept = {
         "label": label,
@@ -528,7 +571,58 @@ def _period(entry: dict[str, Any]) -> dict[str, Any]:
     not_for = _not_for(entry.get("notFor"), label)
     if not_for:
         kept["notFor"] = not_for
+    if shorter:
+        kept["shorter"] = shorter
     return kept
+
+
+#: Lengths a period shortens: a handful, those the semester's sessions have.
+MOST_CUTS = 20
+#: A session shortened lasts this long at least; the settings page warns well before (30 minutes).
+SHORTEST_SESSION = 15
+STEP = 5
+
+
+def _length_words(minutes: int) -> str:
+    """ "1h30", "2h", "45 min": a session's length as the settings page says it."""
+    hours, rest = divmod(minutes, 60)
+    if not hours:
+        return f"{rest} min"
+    return f"{hours}h{rest:02d}" if rest else f"{hours}h"
+
+
+def _shorter(given: object, label: str) -> list[dict[str, int]]:
+    """The sessions a period shortens: a fixed cut per session length (user, 7 Dec 2026), each
+    ``{length, cut}`` in minutes, the cut taken off the session's end — Ramadan takes 15 minutes
+    off a 1h30 session, 30 off a 3h one. In 5-minute steps; a length not listed is not cut.
+
+    The cut lasts, in the course plans too: a shortened session counts at its real length, and a
+    course makes the time up in other weeks (user, 7 Dec 2026)."""
+    if given in (None, ""):
+        return []
+    if not isinstance(given, list):
+        raise InvalidPlan(f"{label}: list the session lengths it shortens.")
+    if len(given) > MOST_CUTS:
+        raise InvalidPlan(f"{label}: it shortens {MOST_CUTS} session lengths at the most.")
+    kept: dict[int, int] = {}
+    for each in given:
+        try:
+            length, cut = int(each["length"]), int(each["cut"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise InvalidPlan(f"{label}: say each session length and how much shorter it is.") from exc
+        if not SHORTEST_RULE <= length <= LONGEST_RULE or length % STEP:
+            raise InvalidPlan(f"{label}: a session length is in 5-minute steps, from 15 minutes to 12 hours.")
+        if cut <= 0 or cut % STEP:
+            raise InvalidPlan(f"{label}: a session is shortened by 5, 10, 15 minutes or more, in 5-minute steps.")
+        if length - cut < SHORTEST_SESSION:
+            raise InvalidPlan(
+                f"{label}: a {_length_words(length)} session can't lose {_length_words(cut)}: "
+                f"it would last under {SHORTEST_SESSION} minutes."
+            )
+        if length in kept:
+            raise InvalidPlan(f"{label}: {_length_words(length)} sessions are listed twice.")
+        kept[length] = cut
+    return [{"length": length, "cut": cut} for length, cut in sorted(kept.items())]
 
 
 #: A period is not for a handful of teachers, the French teachers of a day: never the department.
