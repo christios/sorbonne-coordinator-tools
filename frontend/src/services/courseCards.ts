@@ -36,6 +36,13 @@ export type SectionRow = {
    */
   parts?: number;
   /**
+   * Where this row's part comes among its section's parts, from 1: the number a person is
+   * shown, as Groups & CRNs numbers them. Not `section.part`, which is the part's key and
+   * keeps its number when an earlier part is removed: take part 1 off a section of three and
+   * the two left would read "part 2 of 2" and "part 3 of 2" (user, 7 Dec 2026).
+   */
+  partNumber?: number;
+  /**
    * The highest part number the section holds, carried beside `parts` for the same reason.
    *
    * A part's number is the order it was added in, and a part can be taken off: remove
@@ -391,7 +398,14 @@ export function rowsPerPart(row: SectionRow): SectionRow[] {
  */
 export function partRow(row: SectionRow, part: SectionPart | null): SectionRow {
   const parts = partsOf(row.section);
-  return { ...row, section: part, parts: parts.length, lastPart: Math.max(0, ...parts.map((each) => each.part || 1)) };
+  const at = part ? parts.findIndex((each) => (each.part || 1) === (part.part || 1)) : -1;
+  return {
+    ...row,
+    section: part,
+    parts: parts.length,
+    partNumber: at + 1 || 1,
+    lastPart: Math.max(0, ...parts.map((each) => each.part || 1)),
+  };
 }
 
 /** The teachers a card's sections name, for the filter and the collapsed line. */

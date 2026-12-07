@@ -180,7 +180,7 @@ export function loadSections(
         const record = (section.teacherId && byId.get(section.teacherId)) || byName.get(section.teacher.trim().toLowerCase());
         const teacher = (section.teacherId ? byId.get(section.teacherId)?.fullName : "") || section.teacher;
         const group = subRowLabel(row.group.label, row.major?.program ?? "", (row.group.majors ?? []).length);
-        const part = (row.parts ?? 1) > 1 ? ` · part ${section.part}` : "";
+        const part = (row.parts ?? 1) > 1 ? ` · part ${row.partNumber ?? 1}` : "";
         lines.push({
           key: `${card.key}|${set.scope.id}|${row.group.id}|${row.major?.id ?? ""}|${section.part}`,
           termId: card.termId,

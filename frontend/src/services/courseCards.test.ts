@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { anticipatedOf, buildCards, cardColumns, cardSeats, cardSubRows, parentsOf, sectionsOf, teaches, teachersOf } from "@/services/courseCards";
+import { anticipatedOf, buildCards, cardColumns, cardSeats, cardSubRows, parentsOf, rowsPerPart, sectionsOf, teaches, teachersOf } from "@/services/courseCards";
 import type { ActiveCrn } from "@/services/portalLists";
-import { type CatalogueScope, type CohortCatalogue, EMPTY_REQUEST, EMPTY_SECTION } from "@/services/studentDatabase";
+import { type CatalogueScope, type CohortCatalogue, EMPTY_PART, EMPTY_REQUEST, EMPTY_SECTION } from "@/services/studentDatabase";
 
 const section = (crn: string, teacherId = "") => ({ ...EMPTY_SECTION, crn, teacherId });
 
@@ -198,5 +198,46 @@ describe("a section's parent CRN", () => {
     expect(parentOf("hub-old", "23304")).toBe("24001");
     const twice = parentsOf([...register, { termCode: "262720", crn: "23304", parentCrn: "34009" } as ActiveCrn], links);
     expect(twice("hub-old", "23304")).toBe("");
+  });
+});
+
+describe("a section taught in parts", () => {
+  it("numbers its parts in order, whatever they were numbered when added", () => {
+    // Part 1 was taken off, so the two left are saved as parts 2 and 3 (user, 7 Dec 2026:
+    // the course record read "part 2 of 2" and "part 3 of 2").
+    const split: CohortCatalogue = {
+      ...FYS,
+      scopes: [
+        {
+          ...FYS.scopes[0],
+          groups: [
+            {
+              ...FYS.scopes[0].groups[0],
+              crns: {
+                "cm-math": {
+                  ...EMPTY_SECTION,
+                  crn: "23683",
+                  part: 2,
+                  parts: [
+                    { ...EMPTY_PART, part: 2, crn: "23683", teacher: "Stavros Christopoulos", hours: "10" },
+                    { ...EMPTY_PART, part: 3, crn: "", teacher: "Sara Khaled", hours: "5" },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const [card] = buildCards([split], termName);
+    const rows = card.sets[0].rows.flatMap((row) => rowsPerPart(row));
+
+    expect(rows.map((row) => [row.section?.teacher, row.partNumber, row.parts])).toEqual([
+      ["Stavros Christopoulos", 1, 2],
+      ["Sara Khaled", 2, 2],
+    ]);
+    // The saved number stays the part's key, and a new part is still numbered past it.
+    expect(rows.map((row) => row.section?.part)).toEqual([2, 3]);
+    expect(rows[0].lastPart).toBe(3);
   });
 });
