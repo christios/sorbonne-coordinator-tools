@@ -71,6 +71,11 @@ export type TeachingWeek = {
   /** "2027-01-11"; "" while the semester's Week 1 is not set. */
   monday: string;
   holidays: { date: string; label: string }[];
+  /**
+   * The period with shorter sessions the week is in (Ramadan, 7 Dec 2026) — the one holding most
+   * of its teaching days — and its cut per session length, in hours; absent outside one.
+   */
+  shorter?: { label: string; cuts: { length: number; cut: number }[] };
 };
 
 export type CoursePlan = {
@@ -91,6 +96,13 @@ export type CoursePlan = {
   weeks: Layout;
   /** Absent from a server older than week lengths: every session then lasts the usual length. */
   lengths?: Lengths;
+  /**
+   * A row's usual session in the weeks a period shortens it (Ramadan, 7 Dec 2026): `{ TD: { "3":
+   * 1.25 } }`, a 1.5 h TD 15 minutes shorter in week 3. The server works it out from the Semester
+   * settings; it is never saved with the plan. A session at the usual length in such a week lasts
+   * this, and counts so: the course makes the time up in other weeks.
+   */
+  shorter?: Partial<Record<RowKey, Record<string, number>>>;
   note: string;
   /** Why the weeks run unevenly over the semester, as the lead said; absent from an older server. */
   paceReason?: string;
@@ -224,14 +236,45 @@ export function rowsOf(plan: Pick<CoursePlan, "components" | "parts">): PlanRow[
  * 2026): the parts of a group taught in parts are interspersed through the term, each teacher's
  * sessions over every week, rather than one handing over to the next; changed freely after.
  */
-export function spreadRows(plan: Pick<CoursePlan, "components" | "parts">, weeks: number[]): Layout {
+/** The most sessions of one row a week takes, as the server allows. */
+const MOST_A_WEEK = 7;
+
+export function spreadRows(plan: PlanHours, weeks: number[]): Layout {
   const spread: Layout = {};
   for (const row of rowsOf(plan)) {
-    const even = spreadEvenly(row.held.hours ?? 0, row.held.length ?? 0, weeks);
+    const even = spreadMakingUp(plan, row.key, weeks);
     if (Object.keys(even).length) spread[row.key] = even;
   }
   return spread;
 }
+
+/**
+ * A row spread evenly, with the time a period's shorter sessions take made up as far as whole
+ * sessions go (Ramadan, 7 Dec 2026): a session more in a week the period leaves alone while a
+ * whole one still fits under the target — the weeks with fewest sessions first, spread through the
+ * semester. What is left, less than a session, is the lead's to make up as they choose, as the
+ * grid says; never more than the target, which the grid would call too many.
+ */
+export function spreadMakingUp(plan: PlanHours, row: RowKey, weeks: number[]): Record<string, number> {
+  const held = heldOf(plan, row);
+  const target = held?.hours ?? 0;
+  const length = held?.length ?? 0;
+  const spread = spreadEvenly(target, length, weeks);
+  const free = weeks.filter((week) => plan.shorter?.[row]?.[String(week)] === undefined);
+  if (!Object.keys(spread).length || !free.length || free.length === weeks.length) return spread;
+  const hours = () => hoursLaidOut(plan, { [row]: spread }, row);
+  for (let added = 0; target - hours() >= length - 0.001 && added < weeks.length; added += 1) {
+    const fewest = Math.min(...free.map((week) => spread[String(week)] ?? 0));
+    if (fewest >= MOST_A_WEEK) break;
+    const open = free.filter((week) => (spread[String(week)] ?? 0) === fewest);
+    // The middle of the weeks still open, so the extra sessions fall through the semester.
+    const week = open[Math.floor(open.length / 2)];
+    spread[String(week)] = fewest + 1;
+  }
+  return spread;
+}
+
+
 
 export function sessionsOf(byWeek: Record<string, number> | undefined): number {
   return Object.values(byWeek ?? {}).reduce((sum, count) => sum + (count > 0 ? count : 0), 0);
@@ -250,20 +293,63 @@ export function sessionLengths(usual: number, own: number[] | undefined, count: 
   return Array.from({ length: Math.max(0, count) }, (_, index) => own?.[index] ?? usual);
 }
 
+/** What the arithmetic of a course's hours reads: its rows, and how a period shortens them. */
+export type PlanHours = Pick<CoursePlan, "components" | "parts" | "shorter">;
+
+const sameLength = (a: number, b: number) => Math.abs(a - b) < 0.001;
+
+/** A row's usual session in a week: shorter in a period that shortens it (Ramadan), else the usual length. */
+export function usualIn(plan: PlanHours, row: RowKey, week: number | string): number {
+  return plan.shorter?.[row]?.[String(week)] ?? heldOf(plan, row)?.length ?? 0;
+}
+
+/**
+ * How long each of a week's sessions lasts, as it counts: the week's own lengths, and a session
+ * at the usual length shortened where a period shortens it (7 Dec 2026). A length the lead gave a
+ * session that week — a three-hour exam — is kept as given.
+ */
+export function weekLengths(plan: PlanHours, lengths: Lengths, row: RowKey, week: number | string, count: number): number[] {
+  const usual = heldOf(plan, row)?.length ?? 0;
+  const shortened = usualIn(plan, row, week);
+  return sessionLengths(usual, lengths[row]?.[String(week)], count).map((hours) => (sameLength(hours, usual) ? shortened : hours));
+}
+
 /** A week's hours for a row: its sessions' lengths added up. */
-export function weekHours(
-  plan: Pick<CoursePlan, "components" | "parts">,
+export function weekHours(plan: PlanHours, lengths: Lengths, component: RowKey, week: number | string, count: number): number {
+  return weekLengths(plan, lengths, component, week, count).reduce((sum, hours) => sum + hours, 0);
+}
+
+/**
+ * The hours a period's shorter sessions take off a row as laid out (Ramadan, 7 Dec 2026), by the
+ * period: `[{ label: "Ramadan", hours: 1, weeks: [3, 4, 5, 6] }]`. Nothing for a row it doesn't cut.
+ */
+export function shortenedBy(
+  plan: PlanHours,
+  layout: Layout,
+  row: RowKey,
   lengths: Lengths,
-  component: RowKey,
-  week: number | string,
-  count: number,
-): number {
-  return sessionLengths(heldOf(plan, component)?.length ?? 0, lengths[component]?.[String(week)], count).reduce((sum, hours) => sum + hours, 0);
+  weeks: Pick<TeachingWeek, "week" | "shorter">[],
+): { label: string; hours: number; weeks: number[] }[] {
+  const usual = heldOf(plan, row)?.length ?? 0;
+  const by = new Map<string, { label: string; hours: number; weeks: number[] }>();
+  for (const week of weeks) {
+    const shortened = plan.shorter?.[row]?.[String(week.week)];
+    const count = layout[row]?.[String(week.week)] ?? 0;
+    if (shortened === undefined || !count || !week.shorter) continue;
+    const kept = sessionLengths(usual, lengths[row]?.[String(week.week)], count).filter((hours) => sameLength(hours, usual)).length;
+    if (!kept) continue;
+    const label = week.shorter.label;
+    const held = by.get(label) ?? { label, hours: 0, weeks: [] };
+    held.hours += kept * (usual - shortened);
+    held.weeks.push(week.week);
+    by.set(label, held);
+  }
+  return [...by.values()];
 }
 
 /** Hours a row's sessions add up to, week by week. */
 export function hoursLaidOut(
-  plan: Pick<CoursePlan, "components" | "parts">,
+  plan: PlanHours,
   layout: Layout,
   component: RowKey,
   lengths: Lengths = {},
@@ -417,7 +503,7 @@ export type Pace = {
 export const PACE_WEEKS = 2;
 
 export function paceOf(
-  plan: Pick<CoursePlan, "components" | "parts">,
+  plan: PlanHours,
   layout: Layout,
   lengths: Lengths,
   component: RowKey,
@@ -535,7 +621,7 @@ export function withWeeksOff(weeks: TeachingWeek[]): WeekColumn[] {
 }
 
 /** The rows whose weeks run unevenly, for a course as it stands: "TD", "CM part 2". */
-export function unevenComponents(plan: Pick<CoursePlan, "components" | "parts" | "weeks" | "lengths">, weeks: number[]): RowKey[] {
+export function unevenComponents(plan: PlanHours & Pick<CoursePlan, "weeks" | "lengths">, weeks: number[]): RowKey[] {
   return rowsOf(plan)
     .map((row) => row.key)
     .filter((key) => {
@@ -582,6 +668,19 @@ export function planStanding(plan: CoursePlan): { state: "no-lead" | "waiting" |
   return { state: plan.leadId ? "waiting" : "no-lead", offTarget: [] };
 }
 
+/**
+ * Each row a laid-out course misses its hours by, and how much a period's shorter sessions take
+ * (7 Dec 2026): "TD 1 h short (Ramadan takes 1 h)", "CM 1.5 h over". Nothing for a course not laid out.
+ */
+export function offTargetWords(plan: CoursePlan, weeks: Pick<TeachingWeek, "week" | "shorter">[]): string[] {
+  return planStanding(plan).offTarget.map((row) => {
+    const gap = hoursLaidOut(plan, plan.weeks, row, plan.lengths ?? {}) - (heldOf(plan, row)?.hours ?? 0);
+    const taken = gap < 0 ? shortenedBy(plan, plan.weeks, row, plan.lengths ?? {}, weeks) : [];
+    const why = taken.length ? ` (${taken.map((each) => `${each.label} takes ${figure(each.hours)} h`).join(", ")})` : "";
+    return `${rowWords(row)} ${figure(Math.abs(gap))} h ${gap < 0 ? "short" : "over"}${why}`;
+  });
+}
+
 /** Where the lead's weeks stand, in a line: who laid them out and when, or who they wait on. */
 export function answeredWords(plan: CoursePlan): string {
   const on = (value: string) => new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -605,6 +704,8 @@ export type ClassPlan = {
   weeks: Record<string, number>;
   /** The weeks whose sessions last other than `length`, each session's hours. */
   lengths: Record<string, number[]>;
+  /** The weeks a period shortens its usual session, and how long it lasts there: `{ "3": 1.25 }` (Ramadan). */
+  shorter?: Record<string, number>;
   /** The weeks holding an exam, each the exam's place among the week's sessions from 1. */
   exams?: Record<string, number[]>;
   /**
@@ -645,6 +746,7 @@ export function classPlanOf(section: PlanSection, byCode: Map<string, CoursePlan
     length: held.length,
     weeks: plan.weeks[key] ?? {},
     lengths: plan.lengths?.[key] ?? {},
+    shorter: plan.shorter?.[key] ?? {},
     exams: plan.exams?.[key] ?? {},
     ...(teachingWeeks ? { uneven: unevenOf(plan, key, teachingWeeks) } : {}),
   };
@@ -652,7 +754,7 @@ export function classPlanOf(section: PlanSection, byCode: Map<string, CoursePlan
 
 /** A component its lead laid out unevenly: how far off an even pace, and why, as they said. */
 export function unevenOf(
-  plan: Pick<CoursePlan, "components" | "parts" | "weeks" | "lengths" | "paceReason">,
+  plan: PlanHours & Pick<CoursePlan, "weeks" | "lengths" | "paceReason">,
   component: RowKey,
   weeks: number[],
 ): { words: string; reason: string } | null {
@@ -718,12 +820,14 @@ export function coursePlanDrift(plan: Plan, byCode: Map<string, CoursePlan>): Ma
     // Each class against the usual length — but in a week with a length of its own, the week's
     // hours below say it, and once is enough.
     const usualWeek = (week: number) => !(String(week) in classPlan.lengths);
+    // A class a period shortens (Ramadan) is compared as its series has it: the cut is the period's.
+    const uncut = (entry: PlanClass) => hoursOf({ startsAt: entry.startsAt, endsAt: entry.shortened?.endsAt ?? entry.endsAt });
     const lengths = laid
       ? [
           ...new Set(
             plan.classes
               .filter((entry) => entry.sectionId === section.id && usualWeek(entry.week))
-              .map((entry) => Math.round(hoursOf(entry) * 100) / 100),
+              .map((entry) => Math.round(uncut(entry) * 100) / 100),
           ),
         ]
       : [...new Set(series.map((one) => Math.round(hoursOf(one) * 100) / 100))];
@@ -733,19 +837,27 @@ export function coursePlanDrift(plan: Plan, byCode: Map<string, CoursePlan>): Ma
     }
     if (sessionsOf(classPlan.weeks)) {
       const placed = new Map<number, number>();
+      const placedUncut = new Map<number, number>();
       for (const entry of plan.classes) {
-        if (entry.sectionId === section.id) placed.set(entry.week, (placed.get(entry.week) ?? 0) + hoursOf(entry));
+        if (entry.sectionId !== section.id) continue;
+        placed.set(entry.week, (placed.get(entry.week) ?? 0) + hoursOf(entry));
+        placedUncut.set(entry.week, (placedUncut.get(entry.week) ?? 0) + uncut(entry));
       }
       const extra: number[] = [];
       const missing: number[] = [];
       const other: string[] = [];
       for (let week = 1; week <= plan.weeks; week += 1) {
-        const wanted = sessionLengths(classPlan.length, classPlan.lengths[String(week)], classPlan.weeks[String(week)] ?? 0).reduce(
-          (sum, hours) => sum + hours,
-          0,
-        );
+        const each = sessionLengths(classPlan.length, classPlan.lengths[String(week)], classPlan.weeks[String(week)] ?? 0);
+        const shortened = classPlan.shorter?.[String(week)];
+        const wanted = each.reduce((sum, hours) => sum + (shortened !== undefined && sameHours(hours, classPlan.length) ? shortened : hours), 0);
         const held = placed.get(week) ?? 0;
         if (sameHours(wanted, held)) continue;
+        /*
+         * The course plan counts a period by the week, the Semester plan by the day (7 Dec 2026): in
+         * a week Ramadan holds only part of, the two are compared as the series and the lead have them.
+         */
+        const wantedUncut = each.reduce((sum, hours) => sum + hours, 0);
+        if (shortened !== undefined && sameHours(wantedUncut, placedUncut.get(week) ?? 0)) continue;
         if (!wanted) extra.push(week);
         else if (!held) missing.push(week);
         else other.push(`week ${week}: ${figure(held)} h placed, ${figure(wanted)} h planned`);

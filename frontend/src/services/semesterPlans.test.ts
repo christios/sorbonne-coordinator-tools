@@ -7,6 +7,7 @@ import {
   mayShareStudents,
   plannedHours,
   studentsOf,
+  uncutEnd,
   weeksSaid,
   type Place,
   type Plan,
@@ -199,5 +200,19 @@ describe("what a box calls a class's group", () => {
     const french = section("f", { component: "Language", title: "French A0 F4" });
     expect(groupWords(french, true)).toBe("French A0 F4");
     expect(groupWords(section("cm", { component: "CM" }), false)).toBe("CM");
+  });
+});
+
+describe("a class Ramadan shortens, moved on the calendar (7 Dec 2026)", () => {
+  const ramadan = { label: "Ramadan", from: "2027-02-08", to: "2027-03-05", days: [1, 2, 3, 4, 5], blockFrom: "", blockTo: "", shorter: [{ length: 90, cut: 15 }] };
+  const shortened = { meetsOn: "2027-02-09", shortened: { label: "Ramadan", minutes: 15, endsAt: "10:00" } };
+
+  it("is saved at the full length its shorter one comes from", () => {
+    // Drawn 08:30–09:45, dropped at 11:00–12:15: a 1h30 class from 11:00.
+    expect(uncutEnd(shortened, "11:00", "12:15", [ramadan])).toBe("12:30");
+    // Stretched to a length Ramadan makes from none: saved as said.
+    expect(uncutEnd(shortened, "11:00", "12:00", [ramadan])).toBe("12:00");
+    // A class it doesn't shorten: as said.
+    expect(uncutEnd({ meetsOn: "2027-02-09" }, "11:00", "12:15", [ramadan])).toBe("12:15");
   });
 });

@@ -12,6 +12,10 @@ import {
   hoursLaidOut,
   lengthWords,
   layoutWords,
+  offTargetWords,
+  shortenedBy,
+  spreadMakingUp,
+  weekHours,
   planStanding,
   proposedWeeks,
   rowDrift,
@@ -365,5 +369,69 @@ describe("a group taught in parts, each part laid out on its own (25 Nov 2026)",
     const second = classPlanOf(section({ courseCode: "MATH-233", component: "CM", crn: "23905" }), byCode);
     expect(second && { part: second.part, hours: second.hours, weeks: second.weeks }).toEqual({ part: 2, hours: 15, weeks: weeks(11, 14) });
     expect(classPlanOf(section({ courseCode: "MATH-233", component: "CM", crn: "23904" }), byCode)?.part).toBe(1);
+  });
+});
+
+describe("a period with shorter sessions, Ramadan (7 Dec 2026)", () => {
+  // Weeks 3 to 6 are Ramadan's: the CM's 1h30 lasts 1h15 there; the TD's 2h isn't a length it cuts.
+  const RAMADAN = { label: "Ramadan", cuts: [{ length: 1.5, cut: 0.25 }] };
+  const teaching = Array.from({ length: 15 }, (_, index) => ({
+    week: index + 1,
+    ...(index + 1 >= 3 && index + 1 <= 6 ? { shorter: RAMADAN } : {}),
+  }));
+  const shorter = { CM: { "3": 1.25, "4": 1.25, "5": 1.25, "6": 1.25 } };
+  const course: CoursePlan = {
+    ...PLAN,
+    components: { CM: { hours: 24, length: 1.5 }, TD: { hours: 20, length: 2 }, TP: { hours: null, length: null } },
+    shorter,
+    weeks: { CM: weeks(1, 15) },
+  };
+
+  it("counts a usual session in its weeks at the shorter length, and keeps a length the lead gave", () => {
+    expect(weekHours(course, {}, "CM", 3, 2)).toBe(2.5);
+    expect(weekHours(course, {}, "CM", 7, 2)).toBe(3);
+    // A three-hour exam stays three hours; the usual session beside it is still shortened.
+    expect(weekHours(course, { CM: { "4": [1.5, 3] } }, "CM", 4, 2)).toBe(4.25);
+    // 15 sessions of 1h30 are 22.5 h; 4 of them a quarter of an hour shorter take 1 h off.
+    expect(hoursLaidOut(course, course.weeks, "CM", {})).toBe(21.5);
+    expect(shortenedBy(course, course.weeks, "CM", {}, teaching)).toEqual([{ label: "Ramadan", hours: 1, weeks: [3, 4, 5, 6] }]);
+    expect(shortenedBy(course, { TD: weeks(1, 10) }, "TD", {}, teaching)).toEqual([]);
+  });
+
+  it("says by how much a laid-out course is short, and what Ramadan takes of it", () => {
+    // 16 sessions of 1h30, the 24 h set, laid out before Ramadan was: 1 h short now.
+    const answered = { ...course, weeks: { CM: { ...weeks(1, 15), "7": 2 }, TD: weeks(1, 10) }, answeredAt: "2026-12-01" };
+    expect(planStanding(answered).offTarget).toEqual(["CM"]);
+    expect(offTargetWords(answered, teaching)).toEqual(["CM 1 h short (Ramadan takes 1 h)"]);
+  });
+
+  it("spreads a row evenly with the time Ramadan takes made up in other weeks, as far as whole sessions go", () => {
+    const every = teaching.map((week) => week.week);
+    // 48 h of 1h30 is 32 sessions; Ramadan takes 2 h of them: one more session fits, 0.5 h is the lead's.
+    const twice = { ...course, components: { ...course.components, CM: { hours: 48, length: 1.5 } } };
+    const spread = spreadMakingUp(twice, "CM", every);
+    expect(Object.values(spread).reduce((sum, count) => sum + count, 0)).toBe(33);
+    expect([3, 4, 5, 6].map((week) => spread[String(week)])).toEqual([2, 2, 2, 2]);
+    expect(hoursLaidOut(twice, { CM: spread }, "CM")).toBe(47.5);
+    // 24 h: Ramadan takes 1 h, less than a session: nothing added, never more than the 24 h.
+    expect(spreadMakingUp(course, "CM", every)).toEqual(spreadEvenly(24, 1.5, every));
+    // Without Ramadan, the even spread as before.
+    expect(spreadMakingUp({ ...course, shorter: {} }, "CM", teaching.map((week) => week.week))).toEqual(
+      spreadEvenly(24, 1.5, teaching.map((week) => week.week)),
+    );
+  });
+
+  it("flags nothing for a class the Semester plan shortens as the course plan does", () => {
+    const laid = new Map([["MATH-002", { ...PLAN, shorter: { TD: { "3": 1.25 } }, weeks: { TD: weeks(2, 4) } }]]);
+    const plan = planOf([series({ id: "s1", weeks: [2, 3, 4] })]);
+    // Week 3's class, in Ramadan, ends at 11:15 rather than 11:30.
+    plan.classes = plan.classes.map((entry) =>
+      entry.week === 3 ? { ...entry, endsAt: "11:15", shortened: { label: "Ramadan", minutes: 15, endsAt: "11:30" } } : entry,
+    );
+    expect(coursePlanDrift(plan, laid).size).toBe(0);
+    // A week the course plan counts in Ramadan but whose class the Semester plan doesn't shorten
+    // (Ramadan starting on the Wednesday after a Tuesday class): compared as the series has it.
+    const partial = planOf([series({ id: "s1", weeks: [2, 3, 4] })]);
+    expect(coursePlanDrift(partial, laid).size).toBe(0);
   });
 });

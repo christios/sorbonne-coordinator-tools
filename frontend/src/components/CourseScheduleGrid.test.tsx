@@ -76,3 +76,49 @@ describe("a group taught in parts (25 Nov 2026)", () => {
     expect(JSON.parse(screen.getByTestId("weeks").textContent ?? "{}")).toEqual({ "CM:2": { "3": 1 } });
   });
 });
+
+describe("Ramadan's shorter sessions (7 Dec 2026)", () => {
+  // Week 3 is Ramadan's: the CM's 1h30 lasts 1h15 there. 6 h set: four sessions before Ramadan was.
+  const RAMADAN_WEEKS: TeachingWeek[] = [
+    { week: 1, monday: "2027-01-25", holidays: [] },
+    { week: 2, monday: "2027-02-01", holidays: [] },
+    { week: 3, monday: "2027-02-08", holidays: [], shorter: { label: "Ramadan", cuts: [{ length: 1.5, cut: 0.25 }] } },
+  ];
+  const SHORTENED = { ...PLAN, shorter: { CM: { "3": 1.25 } } };
+  function Ramadan({ start }: { start: ScheduleDraft }) {
+    const [value, setValue] = useState(start);
+    return (
+      <>
+        <CourseScheduleGrid plan={SHORTENED} weeks={RAMADAN_WEEKS} value={value} onChange={setValue} />
+        <output data-testid="lengths">{JSON.stringify(value.lengths)}</output>
+      </>
+    );
+  }
+
+  it("counts its week's sessions shorter, says what it takes, and is met again once made up", () => {
+    render(<Ramadan start={{ weeks: { CM: { "1": 1, "2": 1, "3": 2 } }, lengths: {} }} />);
+    expect(screen.getByRole("columnheader", { name: /3/ }).getAttribute("title")).toBe("Ramadan: shorter sessions this week (1h30 → 1h15)");
+    expect(screen.getByRole("button", { name: /Length of the CM sessions in week 3: 1.25 h/ })).toBeTruthy();
+    expect(document.querySelector("[data-total='CM']")?.textContent).toBe("5.5 of 6 h");
+    expect(document.querySelector("[data-shorter]")?.textContent).toBe(
+      "Ramadan takes 0.5 h off the CM: add sessions in other weeks, or lengthen one (0.5 h still to make up).",
+    );
+
+    // Made up with a 2 h session in week 2: met, and nothing more to say.
+    fireEvent.click(screen.getByRole("button", { name: /Length of the CM session in week 2/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Hours the CM session lasts in week 2" }), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(document.querySelector("[data-total='CM']")?.textContent).toBe("6 of 6 h");
+    expect(document.querySelector("[data-shorter]")).toBeNull();
+  });
+
+  it("never saves the shorter length as the lead's own: it stays Ramadan's", () => {
+    render(<Ramadan start={{ weeks: { CM: { "3": 2 } }, lengths: {} }} />);
+    fireEvent.click(screen.getByRole("button", { name: /Length of the CM sessions in week 3/ }));
+    expect(screen.getByText(/Ramadan: 1.25 h each this week/)).toBeTruthy();
+    // Marking an exam leaves the lengths as they were: shortened by Ramadan, kept by nobody.
+    fireEvent.click(screen.getByRole("checkbox", { name: "CM session 2 in week 3 is an exam" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByTestId("lengths").textContent).toBe("{}");
+  });
+});

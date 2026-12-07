@@ -28,6 +28,7 @@ import {
   changeClass,
   clashesOf,
   endOf,
+  uncutEnd,
   fetchPlan,
   fetchPlans,
   groupWords,
@@ -51,6 +52,7 @@ import {
   formatDayAndMonth,
   formatRoom,
   isoToday,
+  minutesOf,
   mondayOf,
   parseIsoDate,
   shiftWeek,
@@ -61,6 +63,7 @@ import {
   type PlacedSession,
 } from "@/services/weekSchedule";
 import { judgeSlot } from "@/services/planJudge";
+
 import {
   classPlanOf,
   coursePlanDrift,
@@ -76,6 +79,9 @@ import {
   type PlanDrift,
 } from "@/services/coursePlans";
 import { checkWishes, describeBlock, fetchWishSemester, mondayOfIso, periodShades, shadingFor } from "@/services/teacherWishes";
+
+/** "09:45", for 585 minutes into the day. */
+const clockAt = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /** A class as the filters read it: the class, and what its cohorts, majors, set and classes are. */
 type PlanRow = {
@@ -519,7 +525,8 @@ export function SemesterPlan({
       termCode: data.termCode,
       date: toIsoDate(day),
       start: moving?.startsAt ?? entry.startsAt,
-      end: moving?.endsAt ?? entry.endsAt,
+      // Moved, a class Ramadan shortens is said at its full length: drawn shortened still, as it will land.
+      end: moving?.endsAt && entry.shortened ? clockAt(minutesOf(moving.endsAt) - entry.shortened.minutes) : (moving?.endsAt ?? entry.endsAt),
       room: moving?.room ?? entry.room,
       tentative: Boolean(moving),
       ...(exams.has(entry) ? { exam: true } : {}),
@@ -643,7 +650,8 @@ export function SemesterPlan({
         sectionId: entry.sectionId,
         weekday: entry.weekday,
         startsAt: entry.startsAt,
-        endsAt: entry.endsAt,
+        // As its series has it: a period's shorter sessions are the period's, never saved into the class (7 Dec 2026).
+        endsAt: entry.shortened?.endsAt ?? entry.endsAt,
         room: entry.room,
         teacherName: "",
         weeks: series.weeks,
@@ -666,8 +674,10 @@ export function SemesterPlan({
     }
     const { entry, series } = dialog;
     const own: SeriesChanges = {};
+    // Compared with the class as its series has it, its full length in Ramadan too.
+    const before = { ...entry, endsAt: entry.shortened?.endsAt ?? entry.endsAt };
     for (const key of ["weekday", "startsAt", "endsAt", "room"] as const) {
-      if (draft[key] !== entry[key]) Object.assign(own, { [key]: draft[key] });
+      if (draft[key] !== before[key]) Object.assign(own, { [key]: draft[key] });
     }
     const weeksChanged = draft.weeks.join() !== series.weeks.join();
     const noteChanged = draft.note !== series.note;
@@ -897,9 +907,11 @@ export function SemesterPlan({
                 if (!entry || !series) return;
                 const changes: SeriesChanges = {};
                 const weekday = weekdayOf(slot.date);
+                // A class Ramadan shortens is moved at its full length: the period cuts it again where it lands (7 Dec 2026).
+                const end = uncutEnd(entry, slot.start, slot.end, data.periods);
                 if (weekday !== entry.weekday) changes.weekday = weekday;
                 if (slot.start !== entry.startsAt) changes.startsAt = slot.start;
-                if (slot.end !== entry.endsAt) changes.endsAt = slot.end;
+                if (end !== (entry.shortened?.endsAt ?? entry.endsAt)) changes.endsAt = end;
                 if (Object.keys(changes).length) changeOne(entry, series, changes);
               },
               dropType: SECTION_DRAG,
@@ -1247,6 +1259,7 @@ export function SemesterPlan({
               ? {
                   week: dialog.entry.week,
                   meetsOn: dialog.entry.meetsOn,
+                  shortened: dialog.entry.shortened ? { ...dialog.entry.shortened, endsOn: dialog.entry.endsAt } : undefined,
                   seriesWeeks: dialog.series.weeks.length,
                   seriesId: dialog.series.id,
                   updatedBy: dialog.series.updatedBy,

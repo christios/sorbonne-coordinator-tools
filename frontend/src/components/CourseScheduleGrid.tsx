@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarX, Check, ListOrdered, Wand2 } from "lucide-react";
+import { AlertTriangle, CalendarX, Check, ListOrdered, MoonStar, Wand2 } from "lucide-react";
 import { Popover } from "radix-ui";
 import { Fragment, useState, type FormEvent, type KeyboardEvent } from "react";
 
@@ -18,8 +18,11 @@ import {
   sessionLengths,
   sessionsWords,
   sessionsOf,
-  spreadEvenly,
+  shortenedBy,
+  spreadMakingUp,
   startsWithoutCm,
+  usualIn,
+  weekLengths,
   withExams,
   withWeeksOff,
   type Component,
@@ -73,6 +76,10 @@ export type ScheduleDraft = { weeks: Layout; lengths: Lengths; exams?: Exams; cm
  * panel as its length, and its week's box then shows an E; under the grid, two tick boxes say
  * whether, in a week holding both, the CM comes before the TD and TP and the TD before the TP;
  * and a course whose first week with sessions has no CM is warned, never stopped.
+ *
+ * In a period with shorter sessions (Ramadan, 7 Dec 2026), the weeks it holds are marked, a session
+ * at the usual length lasts the period's shorter one and counts so, and a row the period leaves
+ * short says by how much, to be made up in other weeks: the total doesn't change.
  */
 export function CourseScheduleGrid({
   plan,
@@ -84,7 +91,7 @@ export function CourseScheduleGrid({
   only,
   spreadable = false,
 }: {
-  plan: Pick<CoursePlan, "courseCode" | "components" | "parts">;
+  plan: Pick<CoursePlan, "courseCode" | "components" | "parts" | "shorter">;
   weeks: TeachingWeek[];
   value: ScheduleDraft;
   /** Absent for the grid to read only. */
@@ -122,6 +129,14 @@ export function CourseScheduleGrid({
   const holidayWeeks = weeks.filter(
     (week) => week.holidays.length && rows.some((row) => (layout[row.key]?.[String(week.week)] ?? 0) > 0),
   );
+  // The rows a period's shorter sessions leave short (Ramadan): how much it takes, and what is still to make up.
+  const shortRows = rows
+    .filter((row) => row.held.length)
+    .flatMap((row) => {
+      const taken = shortenedBy(plan, layout, row.key, lengths, weeks);
+      const left = (row.held.hours ?? 0) - hoursLaidOut(plan, layout, row.key, lengths);
+      return taken.length && left > 0.01 ? [{ row: row.key, taken, left }] : [];
+    });
 
   /**
    * A week's own session lengths for a component, one per session, or back to the usual length
@@ -201,23 +216,26 @@ export function CourseScheduleGrid({
                 }
                 const { week } = column;
                 const holiday = week.holidays.map((day) => `${formatDayAndMonth(day.date)}${day.label ? `: ${day.label}` : ""}`).join("\n");
+                const shorter = week.shorter ? `${week.shorter.label}: shorter sessions this week (${cutsWords(week.shorter.cuts)})` : "";
+                const said = [holiday ? `Holiday in this week — ${holiday}` : "", shorter].filter(Boolean).join("\n");
                 return (
                   <th
                     key={week.week}
                     scope="col"
-                    title={holiday ? `Holiday in this week — ${holiday}` : undefined}
-                    className="border-b border-[#d0d5dd] px-0 py-1.5 text-center font-semibold"
+                    title={said || undefined}
+                    className={`border-b border-[#d0d5dd] px-0 py-1.5 text-center font-semibold ${week.shorter ? "bg-[#e6f4f1]" : ""}`}
                   >
                     <span className="block leading-4 text-[#171717]">{week.week}</span>
                     {week.monday ? (
                       <span className="block whitespace-nowrap text-[10px] font-normal tracking-tight text-[#667085]">{formatDayAndMonth(week.monday)}</span>
                     ) : null}
-                    {/* The dot's line is kept in every week, so a week with a holiday lines up with the rest. */}
-                    {holiday ? (
-                      <span className="mx-auto mt-0.5 block h-1.5 w-1.5 rounded-full bg-[#d99b1c]" aria-label="A holiday falls in this week" />
-                    ) : (
-                      <span aria-hidden="true" className="mt-0.5 block h-1.5" />
-                    )}
+                    {/* The dot's line is kept in every week, so a week with a holiday, or in Ramadan, lines up with the rest. */}
+                    <span className="mt-0.5 flex h-1.5 items-center justify-center gap-0.5">
+                      {holiday ? <span className="block h-1.5 w-1.5 rounded-full bg-[#d99b1c]" aria-label="A holiday falls in this week" /> : null}
+                      {week.shorter ? (
+                        <span className="block h-1 w-3 rounded-full bg-[#2b8a7a]" aria-label={`${week.shorter.label}: shorter sessions this week`} />
+                      ) : null}
+                    </span>
                   </th>
                 );
               })}
@@ -277,8 +295,8 @@ export function CourseScheduleGrid({
                           delete rest[component];
                           const noExams = { ...exams };
                           delete noExams[component];
-                          // A part too over every week: the parts are interspersed through the term.
-                          emit({ weeks: { ...layout, [component]: spreadEvenly(target.hours ?? 0, usual, numbers) }, lengths: rest, exams: noExams });
+                          // A part too over every week: the parts are interspersed through the term. Ramadan's time made up.
+                          emit({ weeks: { ...layout, [component]: spreadMakingUp(plan, component, numbers) }, lengths: rest, exams: noExams });
                         }}
                         className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#1f4e79] hover:underline"
                       >
@@ -290,15 +308,23 @@ export function CourseScheduleGrid({
                     if (column.off !== undefined) return <WeekOff key={`off-${column.off}`} monday={column.off} editable={editable} />;
                     const { week } = column;
                     const count = layout[component]?.[String(week.week)] ?? 0;
-                    const each = sessionLengths(usual, lengths[component]?.[String(week.week)], count);
+                    // Each session as it counts: a usual one shorter where a period shortens it (Ramadan).
+                    const each = weekLengths(plan, lengths, component, week.week, count);
                     const hours = each.reduce((sum, one) => sum + one, 0);
                     const own = String(week.week) in (lengths[component] ?? {});
+                    const weekUsual = usualIn(plan, component, week.week);
+                    const cut = week.shorter && weekUsual < usual - 0.001 ? week.shorter.label : "";
                     // The week's exams, by their place among its sessions: the box shows an E.
                     const examPlaces = exams[component]?.[String(week.week)] ?? [];
                     const exam = count > 0 && examPlaces.length > 0;
                     const examSaid = exam ? ` · exam: ${count === 1 ? "the session" : `session ${examPlaces.join(" and ")}`}` : "";
                     return (
-                      <td key={week.week} className={`border-b border-[#eef1f5] px-0.5 py-1 text-center align-middle ${week.holidays.length ? "bg-[#fdf9ee]" : ""}`}>
+                      <td
+                        key={week.week}
+                        className={`border-b border-[#eef1f5] px-0.5 py-1 text-center align-middle ${
+                          week.holidays.length ? "bg-[#fdf9ee]" : week.shorter ? "bg-[#f1f9f7]" : ""
+                        }`}
+                      >
                         {editable ? (
                           <span className="relative mx-auto block w-full max-w-9">
                           <input
@@ -306,7 +332,7 @@ export function CourseScheduleGrid({
                             title={
                               count
                                 ? `${count} ${words} session${count === 1 ? "" : "s"} in week ${week.week}: ${sessionsWords(each)}${examSaid}`
-                                : `How many ${words} sessions in week ${week.week}: each is ${figure(usual)} h`
+                                : `How many ${words} sessions in week ${week.week}: each is ${figure(weekUsual)} h${cut ? ` (${cut})` : ""}`
                             }
                             inputMode="numeric"
                             value={count ? String(count) : ""}
@@ -344,12 +370,19 @@ export function CourseScheduleGrid({
                             component={words}
                             week={week.week}
                             lengths={each}
-                            usual={usual}
+                            usual={weekUsual}
+                            period={cut}
                             own={own}
                             exams={examPlaces}
                             onChange={(next, places) =>
                               emit({
-                                lengths: withLengths(lengths, component, week.week, next),
+                                // A session left at the period's shorter length is a usual one: the cut stays the period's, never saved.
+                                lengths: withLengths(
+                                  lengths,
+                                  component,
+                                  week.week,
+                                  next && cut ? next.map((one) => (Math.abs(one - weekUsual) < 0.001 ? usual : one)) : next,
+                                ),
                                 exams: withExams(exams, component, week.week, places, count),
                               })
                             }
@@ -357,7 +390,9 @@ export function CourseScheduleGrid({
                         ) : (
                           <span
                             aria-hidden="true"
-                            className={`mt-0.5 block h-3.5 whitespace-nowrap text-[10px] leading-3 tabular-nums ${own ? "font-bold text-[#8a6116]" : "text-[#667085]"}`}
+                            className={`mt-0.5 block h-3.5 whitespace-nowrap text-[10px] leading-3 tabular-nums ${
+                              own ? "font-bold text-[#8a6116]" : cut && count ? "font-semibold text-[#1f6f62]" : "text-[#667085]"
+                            }`}
                           >
                             {count ? `${figure(hours)} h` : ""}
                           </span>
@@ -394,6 +429,22 @@ export function CourseScheduleGrid({
           <div>
             {holidayWeeks.map((week) => (
               <p key={week.week}>{holidayWords(week)}</p>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {shortRows.length ? (
+        // Ramadan's shorter sessions count at their real length (7 Dec 2026): the course makes the time up elsewhere.
+        <div role="status" data-shorter="" className="mt-1.5 flex gap-2 rounded-md border border-[#9ccfc4] bg-[#f1f9f7] px-3 py-2 text-sm text-[#1f6f62]">
+          <MoonStar size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <div>
+            {shortRows.map(({ row, taken, left }) => (
+              <p key={row}>
+                <b className="font-semibold">
+                  {taken.map((each) => `${each.label} takes ${figure(each.hours)} h off the ${rowWords(row)}`).join("; ")}
+                </b>
+                : add sessions in other weeks, or lengthen one ({figure(left)} h still to make up).
+              </p>
             ))}
           </div>
         </div>
@@ -573,6 +624,7 @@ function WeekLength({
   week,
   lengths,
   usual,
+  period = "",
   own,
   exams,
   onChange,
@@ -582,7 +634,10 @@ function WeekLength({
   week: number;
   /** Each session's length this week, as it stands. */
   lengths: number[];
+  /** A session's usual length this week: shorter in a period that shortens it. */
   usual: number;
+  /** The period that shortens this week's sessions, "Ramadan"; "" for none. */
+  period?: string;
   own: boolean;
   /** The week's exams, each its place among the sessions from 1. */
   exams: number[];
@@ -681,7 +736,8 @@ function WeekLength({
               ))}
             </div>
             <p className="mt-1.5 text-xs text-[#667085]">
-              Usually {figure(usual)} h each. An exam counts in the {component.split(" ")[0]} hours, sat in its usual groups.
+              {period ? `${period}: ${figure(usual)} h each this week. ` : `Usually ${figure(usual)} h each. `}
+              An exam counts in the {component.split(" ")[0]} hours, sat in its usual groups.
             </p>
             {problem ? (
               <p role="alert" className="mt-1 text-xs text-[#a6292f]">
@@ -734,4 +790,15 @@ function RowName({ row }: { row: PlanRow }) {
       ) : null}
     </>
   );
+}
+
+/** "1h30 → 1h15, 3h → 2h30": a period's cuts, as the week's hover says them; the lengths in hours. */
+function cutsWords(cuts: { length: number; cut: number }[]): string {
+  const clock = (hours: number) => {
+    const minutes = Math.round(hours * 60);
+    const whole = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return whole ? `${whole}h${rest ? String(rest).padStart(2, "0") : ""}` : `${rest} min`;
+  };
+  return cuts.map((each) => `${clock(each.length)} → ${clock(each.length - each.cut)}`).join(", ");
 }

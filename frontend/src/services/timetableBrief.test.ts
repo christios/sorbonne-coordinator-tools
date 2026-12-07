@@ -246,8 +246,8 @@ describe("the timetabling brief", () => {
     expect([algebra.exams, algebra.order, algebra.laidOut]).toEqual([["TD exam in week 8 (2nd session, 3 h)"], "In a week with both: CM before TD", true]);
     expect([waves.laidOut, waves.typed]).toEqual([false, ["1 session - weeks 2 to 10"]]);
     expect(made.dates).toEqual([
-      { kind: "Period", name: "Ramadan", from: "2027-02-08", to: "2027-03-09", days: "Mon–Fri", endsBy: "15:00", longest: "1h30", between: "", dailyMax: "", notFor: "" },
-      { kind: "Holiday", name: "Eid al-Fitr", from: "2027-03-31", to: "2027-03-31", days: "1 day", endsBy: "", longest: "", between: "", dailyMax: "", notFor: "" },
+      { kind: "Period", name: "Ramadan", from: "2027-02-08", to: "2027-03-09", days: "Mon–Fri", endsBy: "15:00", longest: "1h30", between: "", dailyMax: "", notFor: "", shorter: "" },
+      { kind: "Holiday", name: "Eid al-Fitr", from: "2027-03-31", to: "2027-03-31", days: "1 day", endsBy: "", longest: "", between: "", dailyMax: "", notFor: "", shorter: "" },
     ]);
     const [nadia, omar] = made.teachers;
     expect(nadia.rows.map((row) => row.kind)).toEqual(["No answer yet"]);

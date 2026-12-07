@@ -93,6 +93,14 @@ Important frontend boundaries:
   Active courses page lists them; Groups & CRNs rows are compared with the hours but keep their
   own, which Teaching loads and requisitions go on reading; the Semester plan proposes a series'
   weeks from the layout and flags (never blocks) a class off it. The syllabus link is a later phase.
+- **2026-12-07 — Shorter sessions in a period** (Ramadan): a Semester settings period may carry
+  `shorter`, a fixed cut per session length in minutes (`[{length: 90, cut: 15}]`), off the end.
+  The Semester plan shortens each dated class on the period's days (`shortened` on the class;
+  series and moves keep their full times, and edits on the calendar are saved at full length).
+  A course plan counts by the week: a week is in the period when it holds most of its teaching
+  days, and `CoursePlan.shorter` gives each row's shortened usual length there. A shortened
+  session counts at its real length; the course's total is unchanged, so the lead makes the time
+  up in other weeks (user decision). The cut is never written into a plan's own `lengths`.
 - History controls belong inside the shared field/control layout. Do not manually position an icon beside individual text fields.
 - Legacy syllabus history can require a parent-path fallback for migrated structured data; preserve that compatibility in the store.
 - The teacher database was created by migration `0007`, which intentionally removed legacy requisition and requisition-folder data. Treat later destructive data migrations with the same explicit care.

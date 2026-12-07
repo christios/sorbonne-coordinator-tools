@@ -544,14 +544,23 @@ export function lengthWords(minutes: number): string {
   return hours ? `${hours}h${rest ? String(rest).padStart(2, "0") : ""}` : `${rest} min`;
 }
 
-/** A period's rules in words: "classes end by 15:00", "longest class 1h30", … */
+/** A period's rules in words: "classes end by 15:00", "longest class 1h30", … "sessions shorter: 1h30 → 1h15". */
 export function periodRules(period: Period): string[] {
   return [
     period.endsBy ? `classes end by ${period.endsBy}` : "",
     period.longest ? `longest class ${lengthWords(period.longest)}` : "",
     period.blockFrom && period.blockTo ? `no classes ${period.blockFrom}–${period.blockTo}` : "",
     period.dailyMax ? `at most ${lengthWords(period.dailyMax)} a day per teacher` : "",
+    period.shorter?.length ? `sessions shorter: ${shorterWords(period.shorter)}` : "",
   ].filter(Boolean);
+}
+
+/** "1h30 → 1h15, 3h → 2h30": a period's shorter sessions, each length and what it lasts (7 Dec 2026). */
+export function shorterWords(shorter: { length: number; cut: number }[]): string {
+  return [...shorter]
+    .sort((a, b) => a.length - b.length)
+    .map((each) => `${lengthWords(each.length)} → ${lengthWords(each.length - each.cut)}`)
+    .join(", ");
 }
 
 /** "not for Sara Zaki, Hani Sayes": the teachers a period leaves out, or "" when it is for everybody. */

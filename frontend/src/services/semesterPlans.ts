@@ -38,6 +38,9 @@ export type Holiday = { date: string; label: string };
  *
  * and it may name teachers it is not for (`notFor`).
  *
+ * A fifth rule changes the classes rather than checks them: `shorter`, a fixed cut per session
+ * length (Ramadan, 7 Dec 2026) — a class that long, on a day of the period, ends that much earlier.
+ *
  * A period from before there were four has only the hours with no classes.
  */
 /** A teacher a period is not for: their Active teachers record, and their name as shown. */
@@ -59,7 +62,16 @@ export type Period = {
    * Absent when it is for everybody.
    */
   notFor?: PeriodTeacher[];
+  /**
+   * The sessions it shortens, in minutes: `[{ length: 90, cut: 15 }]`, a 1h30 class ends 15 minutes
+   * earlier. A length not listed is not cut. Absent when it shortens none. It shortens everybody's
+   * classes, the teachers it is not for too: it says how long a class is, not a rule it is checked against.
+   */
+  shorter?: ShorterSession[];
 };
+
+/** Sessions this long are this much shorter in a period, both in minutes (7 Dec 2026). */
+export type ShorterSession = { length: number; cut: number };
 
 /** Where a class sits on Groups & CRNs: a group of a set of a cohort. */
 export type Place = {
@@ -159,6 +171,12 @@ export type PlanClass = Slot & {
   meetsOn: string;
   /** Changed on its own, apart from its series. */
   moved: boolean;
+  /**
+   * Ended earlier by a period with shorter sessions (Ramadan, 7 Dec 2026): its name, the minutes
+   * taken off, and when the class ends as its series has it. `endsAt` is when it ends that day; a
+   * change to the class is said in the series' own times, so the cut is never saved into them.
+   */
+  shortened?: { label: string; minutes: number; endsAt: string };
 };
 
 export type Plan = {
@@ -443,4 +461,23 @@ export function clashesOf(plan: Plan): Map<PlanClass, Clash[]> {
     }
   }
   return found;
+}
+
+/**
+ * When a class drawn shortened by a period (Ramadan, 7 Dec 2026) ends as its series would have it,
+ * for a time said on the calendar: moved or stretched there, it is saved at the full length its
+ * shortened one comes from — a 1h15 Ramadan class dragged elsewhere is still a 1h30 class. A
+ * length the period makes from none, or a class it doesn't shorten, is saved as said.
+ */
+export function uncutEnd(entry: Pick<PlanClass, "meetsOn" | "shortened">, startsAt: string, endsAt: string, periods: Period[] = []): string {
+  if (!entry.shortened) return endsAt;
+  const period = periods.find(
+    (each) => each.label === entry.shortened?.label && each.shorter?.length && each.from <= entry.meetsOn && entry.meetsOn <= each.to,
+  );
+  const start = minutesOf(startsAt);
+  const shown = minutesOf(endsAt) - start;
+  const full = (period?.shorter ?? []).find((each) => each.length - each.cut === shown);
+  if (!full) return endsAt;
+  const end = start + full.length;
+  return `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
 }

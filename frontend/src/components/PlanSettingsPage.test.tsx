@@ -1,11 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { PlanSettingsPage } from "@/components/PlanSettingsPage";
+import * as coursePlans from "@/services/coursePlans";
 import * as lists from "@/services/portalLists";
 import type { Plan } from "@/services/semesterPlans";
-import { breaksOutside, holidayDays, holidayRanges, semesterWeeks, semesterWords, toggleBreak } from "@/services/semesterSettings";
+import {
+  breaksOutside,
+  holidayDays,
+  holidayRanges,
+  lengthsInUse,
+  semesterWeeks,
+  semesterWords,
+  shorterProblem,
+  toggleBreak,
+} from "@/services/semesterSettings";
 import * as teachers from "@/services/teachers";
 
 const BARE = {
@@ -28,6 +38,17 @@ const BARE = {
 const page = (plan: Plan, onSave = vi.fn(), onBack = vi.fn()) => {
   vi.spyOn(lists, "fetchSemesterShortNames").mockResolvedValue({});
   vi.spyOn(teachers, "fetchPayCycles").mockResolvedValue({ cycles: {}, default: 15 });
+  // The course plans' session lengths: a CHEM-101 TD of 2 h (7 Dec 2026).
+  vi.spyOn(coursePlans, "fetchCoursePlans").mockResolvedValue({
+    termCode: "262720",
+    weeks: [],
+    courses: [
+      {
+        courseCode: "CHEM-101",
+        components: { CM: { hours: null, length: null }, TD: { hours: 20, length: 2 }, TP: { hours: null, length: null } },
+      } as unknown as coursePlans.CoursePlan,
+    ],
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -176,5 +197,71 @@ describe("leaving the page", () => {
     expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a period's shorter sessions (7 Dec 2026)", () => {
+  const classes = [
+    { courseCode: "MATH-002", duration: "1.5", gone: false },
+    { courseCode: "PHYS-101", duration: "3", gone: false },
+    { courseCode: "OLD-001", duration: "2.75", gone: true },
+  ];
+
+  it("list the session lengths the semester's classes have, and each length once", () => {
+    const plans = [{ courseCode: "chem-101", components: { CM: { hours: null, length: null }, TD: { hours: 20, length: 2 }, TP: { hours: null, length: null } } }];
+    expect(lengthsInUse(classes, plans)).toEqual([
+      { minutes: 90, courses: ["MATH-002"] },
+      { minutes: 120, courses: ["CHEM-101"] },
+      { minutes: 180, courses: ["PHYS-101"] },
+    ]);
+    expect(shorterProblem([{ length: 90, cut: 15 }, { length: 90, cut: 20 }])).toBe("1h30 sessions are listed twice.");
+    expect(shorterProblem([])).toBe("Add a session length it shortens.");
+    expect(shorterProblem([{ length: 90, cut: 15 }])).toBe("");
+  });
+
+  it("are a rule ticked on a period, starting at 15 minutes off each length in use, each changed on its own", async () => {
+    const { onSave } = page({ ...BARE, sections: classes, periods: [ramadan] } as unknown as Plan);
+    // Once the course plans are read, their 2 h TD is a length in use too.
+    await act(async () => {
+      await vi.mocked(coursePlans.fetchCoursePlans).mock.results[0]?.value;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ramadan" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Shorter sessions" }));
+    const lengths = within(screen.getByRole("list", { name: "Session lengths it shortens" }));
+    expect(lengths.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      expect.stringContaining("→ 1h15"),
+      expect.stringContaining("→ 1h45"),
+      expect.stringContaining("→ 2h45"),
+    ]);
+    // A 3 h session loses half an hour.
+    fireEvent.click(screen.getByRole("combobox", { name: "How much shorter 3h sessions are" }));
+    fireEvent.click(screen.getByRole("option", { name: "30 min shorter" }));
+    expect(lengths.getAllByRole("listitem")[2].textContent).toContain("→ 2h30");
+    expect(screen.getByRole("button", { name: "Fold Ramadan" }).textContent).toContain("shorter: 1h30 → 1h15, 2h → 1h45, 3h → 2h30");
+    save();
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        periods: [
+          expect.objectContaining({
+            shorter: [
+              { length: 90, cut: 15 },
+              { length: 120, cut: 15 },
+              { length: 180, cut: 30 },
+            ],
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("say which lengths in use they leave at full length", async () => {
+    page({ ...BARE, sections: classes, periods: [{ ...ramadan, shorter: [{ length: 90, cut: 15 }] }] } as unknown as Plan);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ramadan" }));
+    expect(await screen.findByText(/Kept full length: 2h \(CHEM-101\) · 3h \(PHYS-101\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Shorten them too" }));
+    expect(screen.queryByText(/Kept full length/)).toBeNull();
+    // Unticked, the period has no such rule, as before there was one.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Shorter sessions" }));
+    expect(screen.queryByRole("list", { name: "Session lengths it shortens" })).toBeNull();
   });
 });

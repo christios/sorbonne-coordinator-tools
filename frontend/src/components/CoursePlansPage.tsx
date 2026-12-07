@@ -14,6 +14,7 @@ import {
   fetchCoursePlans,
   figure,
   orderWords,
+  offTargetWords,
   planStanding,
   rowWords,
   unevenComponents,
@@ -135,10 +136,11 @@ export function CoursePlansPage() {
           <span className="inline-flex max-w-full items-center gap-1">
             {offTarget.length ? (
               <span
-                title={row.note ? `The lead's note: ${row.note}` : undefined}
+                title={[offTargetWords(row, plans.data?.weeks ?? []).join("; "), row.note ? `The lead's note: ${row.note}` : ""].filter(Boolean).join("\n")}
                 className="inline-flex min-w-0 items-center truncate rounded-full bg-[#fdf6e3] px-2 py-0.5 text-[11px] font-semibold text-[#8a6116]"
               >
-                Laid out · {offTarget.map(rowWords).join(", ")} off the hours
+                {/* By how much, and what Ramadan's shorter sessions take of it (7 Dec 2026). */}
+                Laid out · {offTargetWords(row, plans.data?.weeks ?? []).join(", ")}
               </span>
             ) : (
               <StatePill tone="good">Laid out</StatePill>

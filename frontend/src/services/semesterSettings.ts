@@ -9,8 +9,9 @@
  * read it as before; the page shows the days of one name in a row as one holiday again.
  */
 
-import type { Holiday, Period } from "@/services/semesterPlans";
-import { DAY_SHORT, isoPlus, isoWeekday, lengthWords } from "@/services/teacherWishes";
+import type { CoursePlan } from "@/services/coursePlans";
+import type { Holiday, Period, PlanSection, ShorterSession } from "@/services/semesterPlans";
+import { DAY_SHORT, isoPlus, isoWeekday, lengthWords, shorterWords } from "@/services/teacherWishes";
 import { formatDayAndMonth } from "@/services/weekSchedule";
 
 /** A holiday as the page has it: a first and a last day, and its name. */
@@ -122,7 +123,7 @@ export function daysWords(days: number[]): string {
 
 /**
  * A period's rules, short, for its one-line row: "ends 15:00 · ≤ 1h30 · none 12:15–12:45 ·
- * teacher ≤ 4h", and whom it is not for: "not for Sara Zaki", "not for 9 teachers".
+ * teacher ≤ 4h · 1h30 → 1h15", and whom it is not for: "not for Sara Zaki", "not for 9 teachers".
  */
 export function rulesShort(period: Period): string {
   const notFor = period.notFor ?? [];
@@ -131,6 +132,7 @@ export function rulesShort(period: Period): string {
     period.longest ? `classes ≤ ${lengthWords(period.longest)}` : "",
     period.blockFrom && period.blockTo ? `none ${period.blockFrom}–${period.blockTo}` : "",
     period.dailyMax ? `teacher ≤ ${lengthWords(period.dailyMax)}/day` : "",
+    period.shorter?.length ? `shorter: ${shorterWords(period.shorter)}` : "",
     notFor.length > 2 ? `not for ${notFor.length} teachers` : notFor.length ? `not for ${notFor.map((each) => each.name).join(", ")}` : "",
   ]
     .filter(Boolean)
@@ -142,4 +144,61 @@ export function periodDates(period: Pick<Period, "from" | "to">): string {
   if (!period.from) return "No dates yet";
   if (!period.to || period.to === period.from) return formatDayAndMonth(period.from);
   return `${formatDayAndMonth(period.from)} – ${formatDayAndMonth(period.to)}`;
+}
+
+// ------------------------------------------------------------------ shorter sessions (7 Dec 2026)
+
+/** A session a period shortens may still last this long at least; under it, the page warns. */
+export const SHORTEST_SHORTENED = 30;
+
+/** A session length the semester's classes have, in minutes, and the courses that have it. */
+export type LengthInUse = { minutes: number; courses: string[] };
+
+/**
+ * The session lengths the semester's classes have, shortest first: each course's CM, TD and TP
+ * (and each part's) as its course plan has them, and each class's own duration on Groups & CRNs
+ * where that is one length ("1.5"). So a period's shorter sessions can list every length to cut.
+ */
+export function lengthsInUse(
+  sections: Pick<PlanSection, "courseCode" | "duration" | "gone">[],
+  plans: Pick<CoursePlan, "courseCode" | "components" | "parts">[],
+): LengthInUse[] {
+  const by = new Map<number, Set<string>>();
+  const add = (hours: number | null | undefined, course: string) => {
+    if (!hours || !(hours > 0)) return;
+    const minutes = Math.round((hours * 60) / 5) * 5;
+    if (!minutes) return;
+    const courses = by.get(minutes) ?? new Set<string>();
+    if (course) courses.add(course.toUpperCase());
+    by.set(minutes, courses);
+  };
+  for (const section of sections) {
+    if (section.gone) continue;
+    const said = section.duration.trim().replace(",", ".").replace(/\s*h$/i, "");
+    if (/^\d+(?:\.\d+)?$/.test(said)) add(Number(said), section.courseCode);
+  }
+  for (const plan of plans) {
+    for (const held of Object.values(plan.components)) add(held?.length, plan.courseCode);
+    for (const held of Object.values(plan.parts ?? {})) add(held?.length, plan.courseCode);
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([minutes, courses]) => ({ minutes, courses: [...courses].sort() }));
+}
+
+/** What a period's shorter sessions start at when ticked: 15 minutes off each length in use, or a 1h30 alone. */
+export function shorterToStart(inUse: LengthInUse[]): ShorterSession[] {
+  const lengths = inUse.map((each) => each.minutes).filter((minutes) => minutes - 15 >= 15);
+  return (lengths.length ? lengths : [90]).map((length) => ({ length, cut: 15 }));
+}
+
+/** What is wrong with a period's shorter sessions, or "": each length once, and a session left to teach. */
+export function shorterProblem(shorter: ShorterSession[]): string {
+  if (!shorter.length) return "Add a session length it shortens.";
+  const seen = new Set<number>();
+  for (const each of shorter) {
+    if (seen.has(each.length)) return `${lengthWords(each.length)} sessions are listed twice.`;
+    seen.add(each.length);
+    if (!(each.cut > 0)) return `Say how much shorter ${lengthWords(each.length)} sessions are.`;
+    if (each.length - each.cut < 15) return `A ${lengthWords(each.length)} session can't lose ${lengthWords(each.cut)}.`;
+  }
+  return "";
 }

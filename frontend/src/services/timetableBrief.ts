@@ -22,7 +22,7 @@ import {
   orderWords,
   rowWords,
   rowsOf,
-  sessionLengths,
+  weekLengths,
   withWeeksOff,
   type Component,
   type CoursePlan,
@@ -42,6 +42,7 @@ import {
   lengthWords,
   notForWords,
   periodRules,
+  shorterWords,
   teachingWeeks,
   type WishBlock,
   type WishSemester,
@@ -122,6 +123,8 @@ export type BriefDate = {
   dailyMax: string;
   /** The teachers a period is not for, by name: "Sara Zaki, Hani Sayes"; "" when it binds everybody. */
   notFor: string;
+  /** Its shorter sessions (Ramadan, 7 Dec 2026): "1h30 → 1h15, 3h → 2h30"; "" for none. */
+  shorter: string;
 };
 
 /**
@@ -270,7 +273,6 @@ function planOf(
     if (!weeks.length) continue;
     const examsOf = plan!.exams?.[row.key] ?? {};
     const own = plan!.lengths?.[row.key] ?? {};
-    const usual = row.held.length ?? 0;
     strip.push({
       key: row.key,
       label: rowWords(row.key),
@@ -279,7 +281,8 @@ function planOf(
         weeks.map(([week, count]) => [
           week,
           {
-            lengths: sessionLengths(usual, own[week], count),
+            // As each session counts: a usual one shorter in Ramadan's weeks (7 Dec 2026).
+            lengths: weekLengths(plan!, plan!.lengths ?? {}, row.key, week, count),
             exams: (examsOf[week] ?? []).filter((place) => place <= count).length,
             own: Boolean(own[week]),
           },
@@ -288,7 +291,7 @@ function planOf(
     });
     for (const [week, places] of Object.entries(examsOf).sort((a, b) => Number(a[0]) - Number(b[0]))) {
       const count = plan!.weeks[row.key]?.[week] ?? 0;
-      const lengths = sessionLengths(usual, own[week], count);
+      const lengths = weekLengths(plan!, plan!.lengths ?? {}, row.key, week, count);
       for (const place of places.filter((each) => each <= count)) {
         const length = lengths[place - 1];
         const which = [count > 1 ? `${ordinal(place)} session` : "", length ? `${figure(length)} h` : ""].filter(Boolean).join(", ");
@@ -371,7 +374,7 @@ function teacherRows(teacher: WishTeacher, numberOf: Map<string, number>): Brief
 /** The Semester plan's holidays, those of one name on following days as one, and its periods: earliest first. */
 function datesOf(plan: Plan | null): BriefDate[] {
   if (!plan) return [];
-  const none = { endsBy: "", longest: "", between: "", dailyMax: "", notFor: "" };
+  const none = { endsBy: "", longest: "", between: "", dailyMax: "", notFor: "", shorter: "" };
   const holidays: BriefDate[] = holidayRanges(plan.holidays ?? []).map((range) => {
     const count = rangeDays(range);
     return { kind: "Holiday", name: range.label, from: range.from, to: range.to, days: `${count} day${count === 1 ? "" : "s"}`, ...none };
@@ -389,6 +392,7 @@ function datesOf(plan: Plan | null): BriefDate[] {
       between: period.blockFrom && period.blockTo ? `${period.blockFrom}–${period.blockTo}` : "",
       dailyMax: period.dailyMax ? lengthWords(period.dailyMax) : "",
       notFor: (period.notFor ?? []).map((teacher) => teacher.name).join(", "),
+      shorter: period.shorter?.length ? shorterWords(period.shorter) : "",
     }));
   return [...holidays, ...periods].sort((left, right) => left.from.localeCompare(right.from) || left.kind.localeCompare(right.kind));
 }

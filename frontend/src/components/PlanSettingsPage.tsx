@@ -1,19 +1,21 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, MoonStar, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DateField } from "@/components/DateField";
 import { SelectMenu } from "@/components/SelectMenu";
 import { TimeField } from "@/components/TimeField";
+import { fetchCoursePlans } from "@/services/coursePlans";
 import { cycleLabel, opensOnFor, periodContaining, periodLabel, PERIOD_OPENS_ON } from "@/services/payPeriods";
 import { fetchSemesterShortNames, setSemesterShortName } from "@/services/portalLists";
-import { WEEKDAY_NAMES, type Period, type Plan, type PlanSettings } from "@/services/semesterPlans";
+import { WEEKDAY_NAMES, type Period, type Plan, type PlanSettings, type ShorterSession } from "@/services/semesterPlans";
 import {
   breaksOutside,
   daysWords,
   holidayDays,
   holidayRanges,
+  lengthsInUse,
   mondayOfDay,
   periodDates,
   rangeDays,
@@ -21,8 +23,12 @@ import {
   rulesShort,
   semesterWeeks,
   semesterWords,
+  shorterProblem,
+  shorterToStart,
+  SHORTEST_SHORTENED,
   toggleBreak,
   type HolidayRange,
+  type LengthInUse,
 } from "@/services/semesterSettings";
 import { isoPlus, lengthWords } from "@/services/teacherWishes";
 import { fetchPayCycles, setPayCycle } from "@/services/teachers";
@@ -81,7 +87,12 @@ function periodProblem(period: Period): string {
   if (!period.from || !period.to) return "Give it a first and a last day.";
   if (period.to < period.from) return "Its last day comes before its first.";
   if (!period.days.length) return "Choose at least one day.";
-  if (!RULES.some((each) => ruleOn(period, each.rule))) return "Tick at least one rule.";
+  // Shorter sessions are a rule too: ticked, they are an array, even an empty one.
+  if (!RULES.some((each) => ruleOn(period, each.rule)) && period.shorter === undefined) return "Tick at least one rule.";
+  if (period.shorter !== undefined) {
+    const problem = shorterProblem(period.shorter);
+    if (problem) return problem;
+  }
   if (ruleOn(period, "block") && !(period.blockFrom && period.blockTo && period.blockFrom < period.blockTo)) {
     return "Its hours with no classes end after they start.";
   }
@@ -262,6 +273,12 @@ export function PlanSettingsPage({
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [plan.sections, periods]);
   const namesById = new Map(teacherOptions.map((option) => [option.value, option.label]));
+  // The session lengths the semester's classes have, for a period's shorter sessions to list (7 Dec 2026).
+  const coursePlans = useQuery({ queryKey: ["course-plans", plan.termCode], queryFn: () => fetchCoursePlans(plan.termCode), retry: false });
+  const inUse = useMemo(
+    () => lengthsInUse(Array.isArray(plan.sections) ? plan.sections : [], coursePlans.data?.courses ?? []),
+    [plan.sections, coursePlans.data],
+  );
   const setNotFor = (key: number, joined: string) => {
     const ids = joined.split("\n").filter(Boolean);
     const notFor = ids.map((id) => ({ id, name: namesById.get(id) ?? id }));
@@ -471,7 +488,7 @@ export function PlanSettingsPage({
           <span className="text-xs text-[#667085]">
             Ramadan, an exam week: rules for everyone, or everyone but the teachers you name, checked for the classes inside the
             period. The hours with no classes and the hours after the day ends are shaded on the plan; a class that breaks any rule
-            is flagged.
+            is flagged. A period can also make its sessions shorter.
           </span>
           {periods.length > 6 ? (
             <label className="relative block">
@@ -585,6 +602,12 @@ export function PlanSettingsPage({
                           );
                         })}
                       </div>
+                      <ShorterSessions
+                        shorter={period.shorter}
+                        inUse={inUse}
+                        notFor={Boolean(period.notFor?.length)}
+                        onChange={(shorter) => setPeriod(key, { shorter })}
+                      />
                       {/* Whom it leaves out: the French teachers whose groups meet during the department meeting. */}
                       <div className="grid gap-1 sm:max-w-md">
                         <span className="text-sm font-medium text-[#344054]">Not for these teachers</span>
@@ -631,5 +654,124 @@ export function PlanSettingsPage({
         onClose={() => setLeaving(false)}
       />
     </section>
+  );
+}
+
+/** Session lengths to shorten, every quarter of an hour from 30 minutes to 6 hours, and the cuts, every 5 minutes. */
+const SESSION_STEPS = Array.from({ length: (360 - 30) / 15 + 1 }, (_, at) => 30 + at * 15);
+const CUTS = Array.from({ length: 24 }, (_, at) => (at + 1) * 5).map((minutes) => ({ value: String(minutes), label: `${lengthWords(minutes)} shorter` }));
+
+/**
+ * A period's fifth rule (7 Dec 2026): its sessions shorter, a fixed cut per session length — 15
+ * minutes off a 1h30, 30 off a 3h — taken off the end of each class of that length on the period's
+ * days. Ticked, it lists the lengths this semester's classes have; a length in use it doesn't list
+ * is said, since those classes keep their full length. A session shortened counts at its real
+ * length: the courses make the time up in other weeks (user, 7 Dec 2026).
+ */
+function ShorterSessions({
+  shorter,
+  inUse,
+  notFor,
+  onChange,
+}: {
+  shorter: ShorterSession[] | undefined;
+  inUse: LengthInUse[];
+  /** The period names teachers it is not for: shorter sessions are still everybody's. */
+  notFor: boolean;
+  onChange: (next: ShorterSession[] | undefined) => void;
+}) {
+  const on = shorter !== undefined;
+  const rows = shorter ?? [];
+  const listed = new Set(rows.map((each) => each.length));
+  const missing = inUse.filter((each) => !listed.has(each.minutes) && each.minutes >= 20);
+  const sorted = (next: ShorterSession[]) => [...next].sort((a, b) => a.length - b.length);
+  const lengthOptions = (current: number) =>
+    [...new Set([...SESSION_STEPS, ...inUse.map((each) => each.minutes), current])]
+      .filter((minutes) => minutes === current || !listed.has(minutes))
+      .sort((a, b) => a - b)
+      .map((minutes) => ({ value: String(minutes), label: `${lengthWords(minutes)} sessions` }));
+  const change = (index: number, patch: Partial<ShorterSession>) => onChange(rows.map((each, at) => (at === index ? { ...each, ...patch } : each)));
+  const another = [...inUse.map((each) => each.minutes), ...SESSION_STEPS].find((minutes) => !listed.has(minutes) && minutes >= 20) ?? 90;
+  return (
+    <div className="grid content-start gap-2 rounded-md border border-[#eef0f3] p-2">
+      <label className="inline-flex items-center gap-2 text-sm text-[#344054]">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(event) => onChange(event.target.checked ? shorterToStart(inUse) : undefined)}
+          className="h-4 w-4 accent-[#1f4e79]"
+        />
+        <MoonStar size={14} className="text-[#1f6f62]" aria-hidden="true" />
+        Shorter sessions
+      </label>
+      {on ? (
+        <>
+          <span className="text-xs text-[#667085]">
+            Each length loses a fixed time off its end. A shorter session counts at its real length: course leads make the time up
+            in other weeks.
+          </span>
+          <ul aria-label="Session lengths it shortens" className="grid gap-1.5">
+            {rows.map((each, index) => {
+              const left = each.length - each.cut;
+              const low = left < SHORTEST_SHORTENED;
+              return (
+                <li key={index} className="flex flex-wrap items-center gap-2 text-sm text-[#344054]">
+                  <div className="w-36">
+                    <SelectMenu
+                      size="small"
+                      label={`Session length ${index + 1}`}
+                      value={String(each.length)}
+                      onChange={(value) => change(index, { length: Number(value) })}
+                      options={lengthOptions(each.length)}
+                    />
+                  </div>
+                  <div className="w-36">
+                    <SelectMenu
+                      size="small"
+                      label={`How much shorter ${lengthWords(each.length)} sessions are`}
+                      value={String(each.cut)}
+                      onChange={(value) => change(index, { cut: Number(value) })}
+                      options={CUTS}
+                    />
+                  </div>
+                  <span className={`text-xs ${low ? "font-semibold text-[#b54708]" : "text-[#475467]"}`}>
+                    → {left > 0 ? lengthWords(left) : "nothing left"}
+                    {low && left > 0 ? `: under ${SHORTEST_SHORTENED} minutes` : ""}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Stop shortening ${lengthWords(each.length)} sessions`}
+                    onClick={() => onChange(rows.filter((_, at) => at !== index))}
+                    className={REMOVE}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {missing.length ? (
+            <p className="text-xs text-[#b54708]">
+              Kept full length:{" "}
+              {missing
+                .map((each) => `${lengthWords(each.minutes)}${each.courses.length ? ` (${each.courses.slice(0, 3).join(", ")}${each.courses.length > 3 ? "…" : ""})` : ""}`)
+                .join(" · ")}
+              .{" "}
+              <button
+                type="button"
+                onClick={() => onChange(sorted([...rows, ...missing.map((each) => ({ length: each.minutes, cut: Math.min(15, each.minutes - 15) }))]))}
+                className="font-semibold underline"
+              >
+                Shorten them too
+              </button>
+            </p>
+          ) : null}
+          <button type="button" onClick={() => onChange(sorted([...rows, { length: another, cut: 15 }]))} className={`${ADD} text-xs`}>
+            <Plus size={14} /> Add a session length
+          </button>
+          {notFor ? <span className="text-xs text-[#667085]">Sessions are shorter for everybody, the teachers below too.</span> : null}
+        </>
+      ) : null}
+    </div>
   );
 }

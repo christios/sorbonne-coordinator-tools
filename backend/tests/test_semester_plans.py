@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
@@ -65,14 +67,20 @@ class Groups:
 
 
 @pytest.fixture
-def plans() -> PlanStore:
+def plans() -> Iterator[PlanStore]:
     store = PlanStore(engine_for(TEST_DATABASE_URL))
-    with store.engine.begin() as connection:
-        connection.execute(text("DELETE FROM plan_terms"))
-        connection.execute(text("DELETE FROM term_links WHERE term_id LIKE 'plan:%'"))
-        connection.execute(text("DELETE FROM term_weeks WHERE term_id LIKE 'plan:%'"))
-        connection.execute(text("DELETE FROM student_cohorts WHERE id LIKE 'plan-test-%'"))
-    return store
+
+    def clear() -> None:
+        with store.engine.begin() as connection:
+            connection.execute(text("DELETE FROM plan_terms"))
+            connection.execute(text("DELETE FROM term_links WHERE term_id LIKE 'plan:%'"))
+            connection.execute(text("DELETE FROM term_weeks WHERE term_id LIKE 'plan:%'"))
+            connection.execute(text("DELETE FROM student_cohorts WHERE id LIKE 'plan-test-%'"))
+
+    clear()
+    # Cleared after too: a semester left dated here would be another test file's calendar.
+    yield store
+    clear()
 
 
 @pytest.fixture

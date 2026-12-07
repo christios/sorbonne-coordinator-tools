@@ -345,7 +345,16 @@ export function PlanClassDialog({
   /** The semester's teachers and their wishes, when wishes are being collected for it. */
   wishTeachers?: WishTeacher[];
   /** Present when an existing class was opened: its week, date, series and who last changed it. */
-  editing?: { week: number; meetsOn: string; seriesWeeks: number; seriesId?: string; updatedBy: string; updatedAt: string };
+  editing?: {
+    week: number;
+    meetsOn: string;
+    /** That day's class ended earlier by a period (Ramadan): its name, the minutes off, and when it ends that day (`endsOn`). */
+    shortened?: { label: string; minutes: number; endsAt: string; endsOn: string };
+    seriesWeeks: number;
+    seriesId?: string;
+    updatedBy: string;
+    updatedAt: string;
+  };
   busy: boolean;
   error: string;
   onSave: (draft: ClassDraft) => void;
@@ -511,6 +520,13 @@ export function PlanClassDialog({
               <TimeField label="Ends" value={draft.endsAt} onChange={(endsAt) => set({ endsAt })} />
             </div>
             {draft.startsAt >= draft.endsAt ? <p className="-mt-2 text-xs text-[#a6292f]">A class ends after it starts.</p> : null}
+            {editing?.shortened ? (
+              // The times are the series' own: the period takes its minutes off that day, whatever is saved (7 Dec 2026).
+              <p className="-mt-2 text-xs text-[#1f6f62]">
+                {editing.shortened.label}: on {formatDayAndMonth(editing.meetsOn)} it ends {editing.shortened.minutes} min earlier, at{" "}
+                {editing.shortened.endsOn}. The times here are its usual ones.
+              </p>
+            ) : null}
             <Small title="Weeks">
               <WeekPicker count={plan.weeks} value={draft.weeks} onChange={(weeks) => set({ weeks })} dateOf={dateOf} planned={coursePlan?.weeks} />
               {coursePlan ? <CoursePlanNote plan={coursePlan} weeks={draft.weeks} minutes={length} /> : null}

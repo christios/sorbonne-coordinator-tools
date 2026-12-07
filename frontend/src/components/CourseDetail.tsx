@@ -1,20 +1,4 @@
-import {
-  AlertTriangle,
-  Check,
-  CalendarDays,
-  ChevronDown,
-  ChevronRight,
-  Clock3,
-  Eye,
-  Pencil,
-  Plus,
-  Repeat,
-  StickyNote,
-  Timer,
-  UserRound,
-  Wand2,
-  createLucideIcon,
-} from "lucide-react";
+import { AlertTriangle, CalendarDays, Check, ChevronDown, ChevronRight, Clock3, Eye, MoonStar, Pencil, Plus, Repeat, StickyNote, Timer, UserRound, Wand2, createLucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { FillBlock, type FillReport } from "@/components/FillBlock";
@@ -25,7 +9,18 @@ import { CourseRecord } from "@/components/CourseRecord";
 import { UnlinkedTermWarning } from "@/components/PortalTermLink";
 import { YearPill } from "@/components/YearPill";
 import { type Card, type CardSet, type SectionRow, cardSeats, partRow, rowKey, teaches } from "@/services/courseCards";
-import { componentOf, figure, hoursIn, type CoursePlan } from "@/services/coursePlans";
+import {
+  componentOf,
+  figure,
+  hoursIn,
+  hoursLaidOut,
+  planStanding,
+  rowsOf,
+  rowWords,
+  shortenedBy,
+  type CoursePlan,
+  type TeachingWeek,
+} from "@/services/coursePlans";
 import type { Request } from "@/services/studentDatabase";
 import { MUTUALIZED_WORDS, type ActiveTeacher, type TermCrns } from "@/services/portalLists";
 import type { GroupClash } from "@/services/publication";
@@ -634,13 +629,42 @@ function SectionList({ children, faded = false }: { children: ReactNode; faded?:
  * A set's share of its course's plan gone wrong, said on the set's line — "No session length in
  * Groups & CRNs yet" — and fixed in the course's record, which the tag opens.
  */
-function PlanIssue({ plan, component: said, onOpen }: { plan: CoursePlan | null | undefined; component: string; onOpen: () => void }) {
+function PlanIssue({
+  plan,
+  weeks = [],
+  component: said,
+  onOpen,
+}: {
+  plan: CoursePlan | null | undefined;
+  weeks?: TeachingWeek[];
+  component: string;
+  onOpen: () => void;
+}) {
   const component = componentOf({ component: said });
   const held = plan && component ? plan.components[component] : null;
   const differing = held?.exceptions?.length ?? 0;
   // A problem first; else how many sections carry a figure of their own.
   const issue = held?.issue || (differing ? `${differing} section${differing === 1 ? "" : "s"} differ${differing === 1 ? "s" : ""} from the course` : "");
-  if (!issue) return null;
+  if (!issue) {
+    // Laid out, and left short by Ramadan's shorter sessions (7 Dec 2026): by how much, until the lead makes it up.
+    const short = plan && component && planStanding(plan).state === "answered" ? rowsOf(plan).filter((row) => row.component === component) : [];
+    const words = short.flatMap((row) => {
+      const left = (row.held.hours ?? 0) - hoursLaidOut(plan!, plan!.weeks, row.key, plan!.lengths ?? {});
+      const taken = shortenedBy(plan!, plan!.weeks, row.key, plan!.lengths ?? {}, weeks);
+      return left > 0.01 && taken.length ? [`${rowWords(row.key)} ${figure(left)} h short: ${taken.map((each) => each.label).join(", ")}`] : [];
+    });
+    if (!words.length) return null;
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        title={`${words.join("; ")}. Its shorter sessions count at their real length: the lead makes the time up in other weeks. Open the course to see its weeks.`}
+        className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#e6f4f1] px-2 py-0.5 text-[11px] font-semibold text-[#1f6f62] hover:underline"
+      >
+        <MoonStar size={11} aria-hidden="true" /> {words.join(" · ")}
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -675,10 +699,13 @@ export function CourseDetail({
   onPlaceStudents,
   coursePlan,
   coursePlanTerm = "",
+  coursePlanWeeks = [],
 }: {
   card: Card;
   /** The course's plan in the card's semester — its hours, lead and weeks — when it has one. */
   coursePlan?: CoursePlan | null;
+  /** The semester's teaching weeks, as the course plans have them: the ones Ramadan shortens among them. */
+  coursePlanWeeks?: TeachingWeek[];
   /** The card's semester as the portal numbers it, which the plan is kept by. */
   coursePlanTerm?: string;
   cohort: Cohort | null;
@@ -816,7 +843,12 @@ export function CourseDetail({
                   {/* A component named after its set — "CM · CM" — says it twice. */}
                   {set.course.component && set.course.component !== set.scope.code ? ` · ${set.course.component}` : ""}
                 </span>
-                <PlanIssue plan={coursePlan} component={set.course.component || set.scope.code} onOpen={() => setRecordOpen(true)} />
+                <PlanIssue
+                  plan={coursePlan}
+                  weeks={coursePlanWeeks}
+                  component={set.course.component || set.scope.code}
+                  onOpen={() => setRecordOpen(true)}
+                />
                 <InfoTip label="How to read a section row" title="Reading a section row">
                   <TipDo>Press a row to edit its CRN, teacher, hours and what it asks.</TipDo>
                   <TipPoint>

@@ -66,7 +66,8 @@ function OwnSemesterSettings({ plan, onClose }: { plan: PlanSummary; onClose: ()
     mutationFn: (settings: PlanSettings) => settlePlan(plan.termCode, settings),
     onSuccess: (fresh) => {
       client.setQueryData(["plan", plan.termCode], fresh);
-      for (const key of ["plans", "timetable-terms", "term-links", "term-weeks"]) void client.invalidateQueries({ queryKey: [key] });
+      // The course plans too: a period's shorter sessions change how long their sessions last (7 Dec 2026).
+      for (const key of ["plans", "timetable-terms", "term-links", "term-weeks", "course-plans"]) void client.invalidateQueries({ queryKey: [key] });
       onClose();
     },
   });

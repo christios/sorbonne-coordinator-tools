@@ -104,7 +104,10 @@ export function CourseScheduleStep({
   /** A course's components whose weeks run unevenly, as its draft stands. */
   const unevenIn = (course: CoursePlan) => {
     const draft = drafts[course.courseCode] ?? EMPTY;
-    return unevenComponents({ components: course.components, weeks: draft.weeks, lengths: draft.lengths }, numbers);
+    return unevenComponents(
+      { components: course.components, parts: course.parts, shorter: course.shorter, weeks: draft.weeks, lengths: draft.lengths },
+      numbers,
+    );
   };
   // Once said, or even again, a course is no longer asked about.
   const stillUnsaid = unsaid.filter((code) => {

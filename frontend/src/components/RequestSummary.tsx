@@ -7,7 +7,8 @@ import {
   hoursLaidOut,
   laidOut,
   layoutWords,
-  sessionLengths,
+  usualIn,
+  weekLengths,
   sessionsWords,
   lengthWords,
   orderWords,
@@ -202,7 +203,6 @@ export function CourseWeeks({ course, weeks }: { course: CoursePlan; weeks: Teac
         const words = rowWords(row.key);
         const done = hoursLaidOut(course, course.weeks, component, lengths);
         const target = row.held.hours ?? 0;
-        const usual = row.held.length ?? 0;
         const met = Math.abs(done - target) < 0.01;
         const own = lengths[component] ?? {};
         return (
@@ -225,7 +225,8 @@ export function CourseWeeks({ course, weeks }: { course: CoursePlan; weeks: Teac
                   );
                 }
                 const count = course.weeks[component]?.[String(week.week)] ?? 0;
-                const each = sessionLengths(usual, own[String(week.week)], count);
+                // A usual session in Ramadan's weeks counts at its shorter length (7 Dec 2026).
+                const each = weekLengths(course, lengths, component, week.week, count);
                 const hours = each.reduce((sum, one) => sum + one, 0);
                 const odd = String(week.week) in own;
                 const examPlaces = count ? (exams[component]?.[String(week.week)] ?? []) : [];
@@ -242,7 +243,7 @@ export function CourseWeeks({ course, weeks }: { course: CoursePlan; weeks: Teac
                     delay={80}
                     icon={CalendarDays}
                     title={`Week ${week.week}${week.monday ? ` · ${formatDayAndMonth(week.monday)}` : ""}`}
-                    content={<WeekDetail component={words} lengths={each} usual={usual} exams={examPlaces} holidays={week.holidays} />}
+                    content={<WeekDetail component={words} lengths={each} usual={usualIn(course, component, week.week)} exams={examPlaces} holidays={week.holidays} />}
                   >
                   <span role="img" aria-label={said} className="flex min-w-0 flex-1 cursor-default flex-col items-stretch">
                     <span

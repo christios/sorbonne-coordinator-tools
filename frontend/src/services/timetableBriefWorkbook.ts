@@ -202,6 +202,7 @@ function datesSheet(book: Workbook, brief: Brief) {
     { name: "No classes between", width: 16, center: true },
     { name: "Most hours a day for a teacher", width: 16, center: true },
     { name: "Not for", width: 30, wrap: true },
+    { name: "Shorter sessions", width: 22, wrap: true },
   ];
   const ws = sheetOf(
     book,
@@ -214,7 +215,19 @@ function datesSheet(book: Workbook, brief: Brief) {
     ws,
     columns,
     brief.dates.map((date) => ({
-      values: [date.kind, date.name, excelDate(date.from), excelDate(date.to), date.days, date.endsBy, date.longest, date.between, date.dailyMax, date.notFor],
+      values: [
+        date.kind,
+        date.name,
+        excelDate(date.from),
+        excelDate(date.to),
+        date.days,
+        date.endsBy,
+        date.longest,
+        date.between,
+        date.dailyMax,
+        date.notFor,
+        date.shorter,
+      ],
       style: (cell, index) => {
         if (index === 0) cell.fill = solid(date.kind === "Holiday" ? HOLIDAY : PERIOD);
       },
