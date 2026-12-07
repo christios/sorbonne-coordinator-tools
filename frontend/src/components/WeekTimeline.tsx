@@ -1,4 +1,4 @@
-import { Flag } from "lucide-react";
+import { Flag, MoonStar } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { ClassFacts } from "@/components/ClassFacts";
@@ -939,6 +939,7 @@ function Class({
         session.exam ? "Exam" : "",
         `CRN ${session.crn}`,
         `${session.start}–${session.end}`,
+        session.shortened ?? "",
         seats !== null && session.room ? `${formatRoom(session.room)} (${seats} seats)` : formatRoom(session.room),
         course?.staff,
         course?.group,
@@ -1081,6 +1082,18 @@ function Class({
             />
           </span>
         </Tip>
+      ) : null}
+      {session.shortened ? (
+        // Shorter this day (Ramadan, 7 Dec 2026): a moon in the corner, beside any flag; the words on hover.
+        <span
+          data-shortened=""
+          title={session.shortened}
+          className={`absolute top-0.5 flex items-center justify-center rounded-full bg-white p-[3px] shadow-sm ring-1 ring-black/5 ${
+            session.wish ? "right-[22px]" : "right-0.5"
+          }`}
+        >
+          <MoonStar size={11} aria-hidden="true" className="text-[#1f6f62]" />
+        </span>
       ) : null}
       {onStretch ? (
         <span aria-hidden="true" className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize" onPointerDown={onStretch} />

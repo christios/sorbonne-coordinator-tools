@@ -63,6 +63,11 @@ export type PlacedSession = Session & {
   wish?: { level: "must" | "would"; said: string };
   /** The exam among its week's sessions, as its course plan says (26 Nov 2026): a small "Exam" tag in the box. */
   exam?: boolean;
+  /**
+   * Ended earlier by a period with shorter sessions, in words for the hover — "Ramadan: 15 min
+   * shorter, usually until 11:30" (7 Dec 2026): a moon in the box's corner.
+   */
+  shortened?: string;
 };
 
 /** What the calendar prints about a CRN, and how it paints it. */

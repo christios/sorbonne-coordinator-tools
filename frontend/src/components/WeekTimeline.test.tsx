@@ -83,3 +83,24 @@ describe("a class on the plan's week", () => {
     expect(container.querySelector("[data-ghost]")).toBeNull();
   });
 });
+
+describe("a class Ramadan shortens (7 Dec 2026)", () => {
+  it("has a moon in its corner, beside any flag, and says why on its hover", () => {
+    const said = "Ramadan: 15 min shorter, usually until 16:30";
+    const { container } = render(
+      <WeekTimeline
+        weekStart={new Date(2027, 0, 11)}
+        sessions={[{ ...SESSION, end: "16:15", shortened: said }]}
+        courses={new Map([["22229", COURSE]])}
+        today="2027-01-01"
+        widthZoom={1}
+        heightZoom={1}
+      />,
+    );
+    const moon = container.querySelector("[data-shortened]") as HTMLElement;
+    expect(moon.getAttribute("title")).toBe(said);
+    // The flag keeps the corner; the moon sits beside it.
+    expect(moon.className).toContain("right-[22px]");
+    expect((container.querySelector("[data-box]") as HTMLElement).getAttribute("title")).toContain(said);
+  });
+});

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Plus, Search } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, MoonStar, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -78,7 +78,8 @@ import {
   type CoursePlan,
   type PlanDrift,
 } from "@/services/coursePlans";
-import { checkWishes, describeBlock, fetchWishSemester, mondayOfIso, periodShades, shadingFor } from "@/services/teacherWishes";
+import { periodDates } from "@/services/semesterSettings";
+import { checkWishes, describeBlock, fetchWishSemester, isoPlus, mondayOfIso, periodShades, shadingFor, shorterWords } from "@/services/teacherWishes";
 
 /** "09:45", for 585 minutes into the day. */
 const clockAt = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
@@ -505,6 +506,14 @@ export function SemesterPlan({
   const shownClasses = data.classes.filter(classShown);
   const lost = data.skipped.filter((entry) => inWeek(entry.meetsOn) && classShown(entry));
   const holidays = data.holidays.filter((holiday) => inWeek(holiday.date));
+  /*
+   * The periods with shorter sessions this week (Ramadan, 7 Dec 2026): they have no hours to
+   * shade, so a line above the week says them, and how many of the week's classes end earlier.
+   */
+  const shortening = (data.periods ?? []).filter(
+    (period) => period.shorter?.length && period.from <= isoPlus(toIsoDate(monday), 6) && period.to >= toIsoDate(monday),
+  );
+  const shortenedHere = shownClasses.filter((entry) => entry.shortened && inWeek(entry.meetsOn)).length;
 
   /*
    * The classes as the grid draws them: the whole semester's, so the hours across the top
@@ -530,6 +539,10 @@ export function SemesterPlan({
       room: moving?.room ?? entry.room,
       tentative: Boolean(moving),
       ...(exams.has(entry) ? { exam: true } : {}),
+      // Ended earlier by Ramadan's shorter sessions (7 Dec 2026): a moon on the box, the words on hover.
+      ...(entry.shortened
+        ? { shortened: `${entry.shortened.label}: ${entry.shortened.minutes} min shorter, usually until ${entry.shortened.endsAt}` }
+        : {}),
       clashes: its.length > 0,
       clashSaid: its
         .map((clash) => `${CLASH_WORDS[clash.kind]} ${sectionLabel(sectionsById.get(clash.with.sectionId))} (${clash.with.startsAt}–${clash.with.endsAt})`)
@@ -852,6 +865,15 @@ export function SemesterPlan({
       {error && !dialog ? (
         <p role="alert" className="mb-2 shrink-0 rounded-md border border-[#e5b7b9] bg-[#fdf3f3] px-4 py-2 text-sm text-[#a6292f]">
           {error}
+        </p>
+      ) : null}
+      {shortening.length ? (
+        <p data-shortening="" className="mb-2 flex shrink-0 items-start gap-2 rounded-md border border-[#9ccfc4] bg-[#f1f9f7] px-4 py-2 text-sm text-[#1f6f62]">
+          <MoonStar size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            {shortening.map((period) => `${period.label}, ${periodDates(period)}: sessions shorter (${shorterWords(period.shorter ?? [])}).`).join(" ")}
+            {shortenedHere ? ` ${shortenedHere} class${shortenedHere === 1 ? "" : "es"} this week end${shortenedHere === 1 ? "s" : ""} earlier, marked with a moon.` : ""}
+          </span>
         </p>
       ) : null}
       {holidays.length || lost.length ? (
