@@ -64,10 +64,12 @@ export type PlacedSession = Session & {
   /** The exam among its week's sessions, as its course plan says (26 Nov 2026): a small "Exam" tag in the box. */
   exam?: boolean;
   /**
-   * Ended earlier by a period with shorter sessions, in words for the hover — "Ramadan: 15 min
-   * shorter, usually until 11:30" (7 Dec 2026): a moon in the box's corner.
+   * Ended earlier by a period with shorter sessions (7 Dec 2026): the words for the hover —
+   * "Ramadan: 15 min shorter, usually until 11:30" — and the period's icon in the box's corner,
+   * as chosen in the semester's settings (by name: "moon-star") — and `until`, when the class
+   * usually ends: the time it loses is drawn after it, dashed, to the usual length.
    */
-  shortened?: string;
+  shortened?: { said: string; icon?: string; until?: string };
 };
 
 /** What the calendar prints about a CRN, and how it paints it. */

@@ -81,6 +81,8 @@ class Period(BaseModel):
     notFor: list[PeriodTeacher] = Field(default_factory=list, max_length=200)
     # Ramadan's sessions a fixed cut shorter, per session length (7 Dec 2026).
     shorter: list[ShorterSession] = Field(default_factory=list, max_length=20)
+    # The mark it is shown by, chosen on the settings page: "moon-star".
+    icon: str = Field(default="", max_length=32)
 
 
 class SettingsInput(BaseModel):

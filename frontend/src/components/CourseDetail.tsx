@@ -1,4 +1,20 @@
-import { AlertTriangle, CalendarDays, Check, ChevronDown, ChevronRight, Clock3, Eye, MoonStar, Pencil, Plus, Repeat, StickyNote, Timer, UserRound, Wand2, createLucideIcon } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  Clock3,
+  Eye,
+  Pencil,
+  Plus,
+  Repeat,
+  StickyNote,
+  Timer,
+  UserRound,
+  Wand2,
+  createLucideIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { FillBlock, type FillReport } from "@/components/FillBlock";
@@ -7,6 +23,7 @@ import { GroupRoster } from "@/components/GroupRoster";
 import { SectionDialog } from "@/components/CourseCard";
 import { CourseRecord } from "@/components/CourseRecord";
 import { UnlinkedTermWarning } from "@/components/PortalTermLink";
+import { PeriodMark } from "@/components/PeriodMark";
 import { YearPill } from "@/components/YearPill";
 import { type Card, type CardSet, type SectionRow, cardSeats, partRow, rowKey, teaches } from "@/services/courseCards";
 import {
@@ -648,9 +665,11 @@ function PlanIssue({
   if (!issue) {
     // Laid out, and left short by Ramadan's shorter sessions (7 Dec 2026): by how much, until the lead makes it up.
     const short = plan && component && planStanding(plan).state === "answered" ? rowsOf(plan).filter((row) => row.component === component) : [];
+    let icon: string | undefined;
     const words = short.flatMap((row) => {
       const left = (row.held.hours ?? 0) - hoursLaidOut(plan!, plan!.weeks, row.key, plan!.lengths ?? {});
       const taken = shortenedBy(plan!, plan!.weeks, row.key, plan!.lengths ?? {}, weeks);
+      icon ??= taken[0]?.icon;
       return left > 0.01 && taken.length ? [`${rowWords(row.key)} ${figure(left)} h short: ${taken.map((each) => each.label).join(", ")}`] : [];
     });
     if (!words.length) return null;
@@ -661,7 +680,7 @@ function PlanIssue({
         title={`${words.join("; ")}. Its shorter sessions count at their real length: the lead makes the time up in other weeks. Open the course to see its weeks.`}
         className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#e6f4f1] px-2 py-0.5 text-[11px] font-semibold text-[#1f6f62] hover:underline"
       >
-        <MoonStar size={11} aria-hidden="true" /> {words.join(" · ")}
+        <PeriodMark name={icon} size={11} /> {words.join(" · ")}
       </button>
     );
   }

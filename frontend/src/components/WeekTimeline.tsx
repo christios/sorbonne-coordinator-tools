@@ -1,7 +1,8 @@
-import { Flag, MoonStar } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Flag } from "lucide-react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { ClassFacts } from "@/components/ClassFacts";
+import { periodIcon } from "@/components/periodIcons";
 import { Tip, TipWishes } from "@/components/InfoTip";
 import { heightNeeded, linesIn } from "@/services/boxFit";
 import { fittedRowHeight } from "@/services/timelineFit";
@@ -835,9 +836,31 @@ export function WeekTimeline({
               })()}
               {boxes.map(({ session, lane: at, lanes, band }) => {
                 const name = `${line.key}-${session.date}-${session.crn}-${session.start}-${at}`;
+                const until = session.shortened?.until;
                 return (
+                  <Fragment key={name}>
+                  {until && minutesOf(until) > minutesOf(session.end) ? (
+                    /*
+                     * What a shorter session loses (Ramadan, 7 Dec 2026): dashed after the box, to
+                     * where the class usually ends, so its usual length still shows.
+                     */
+                    <span
+                      aria-hidden="true"
+                      data-uncut=""
+                      title={session.shortened?.said}
+                      // Thick and in the class's colour, tinted inside (user, 7 Dec 2026), so it reads as the class's own.
+                      className="pointer-events-none absolute rounded-r-md border-[2.5px] border-l-0 border-dashed"
+                      style={{
+                        left: leftOf(minutesOf(session.end), band) - 3,
+                        width: (minutesOf(until) - minutesOf(session.end)) * perMinute,
+                        top: at * laneOf(index) + GAP + spare / 2,
+                        height: laneOf(index) - GAP,
+                        borderColor: courses.get(session.crn)?.color ?? "#1f4e79",
+                        backgroundColor: `color-mix(in srgb, ${courses.get(session.crn)?.color ?? "#1f4e79"} 22%, transparent)`,
+                      }}
+                    />
+                  ) : null}
                   <Class
-                    key={name}
                     name={name}
                     whole={wholes[name] ?? 0}
                     // On a room's row an overlap is two classes booked into one room at once.
@@ -860,6 +883,7 @@ export function WeekTimeline({
                         }
                       : {})}
                   />
+                  </Fragment>
                 );
               })}
             </div>
@@ -939,7 +963,7 @@ function Class({
         session.exam ? "Exam" : "",
         `CRN ${session.crn}`,
         `${session.start}–${session.end}`,
-        session.shortened ?? "",
+        session.shortened?.said ?? "",
         seats !== null && session.room ? `${formatRoom(session.room)} (${seats} seats)` : formatRoom(session.room),
         course?.staff,
         course?.group,
@@ -1084,15 +1108,15 @@ function Class({
         </Tip>
       ) : null}
       {session.shortened ? (
-        // Shorter this day (Ramadan, 7 Dec 2026): a moon in the corner, beside any flag; the words on hover.
+        // Shorter this day (Ramadan, 7 Dec 2026): the period's icon in the corner, beside any flag; the words on hover.
         <span
-          data-shortened=""
-          title={session.shortened}
+          data-shortened={session.shortened.icon ?? ""}
+          title={session.shortened.said}
           className={`absolute top-0.5 flex items-center justify-center rounded-full bg-white p-[3px] shadow-sm ring-1 ring-black/5 ${
             session.wish ? "right-[22px]" : "right-0.5"
           }`}
         >
-          <MoonStar size={11} aria-hidden="true" className="text-[#1f6f62]" />
+          <ShortenedIcon name={session.shortened.icon} />
         </span>
       ) : null}
       {onStretch ? (
@@ -1100,4 +1124,10 @@ function Class({
       ) : null}
     </Box>
   );
+}
+
+/** The icon of the period that shortens a class, as its semester's settings chose it. */
+function ShortenedIcon({ name }: { name: string | undefined }) {
+  const Icon = periodIcon(name);
+  return <Icon size={11} aria-hidden="true" className="text-[#1f6f62]" />;
 }

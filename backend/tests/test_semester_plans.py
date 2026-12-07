@@ -603,6 +603,14 @@ def test_a_period_shortens_sessions_a_fixed_cut_per_length(client: TestClient):
     # A rule on its own: it needs no other.
     assert kept["shorter"] == [{"length": 90, "cut": 15}, {"length": 180, "cut": 30}]
     assert (kept["endsBy"], kept["longest"], kept["dailyMax"]) == ("", None, None)
+    # Its icon, chosen on the page, is kept by name; none, nothing kept.
+    marked = client.put(
+        f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [{**RAMADAN, "shorter": shorter, "icon": "moon-star"}]}
+    )
+    assert marked.json()["periods"][0]["icon"] == "moon-star"
+    assert "icon" not in kept
+    wrong_icon = {**RAMADAN, "shorter": shorter, "icon": "<script>"}
+    assert client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [wrong_icon]}).status_code == 422
     # A period without it keeps no such rule, so one from before reads as it always did.
     plain = client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [{**RAMADAN, "endsBy": "15:00"}]})
     assert "shorter" not in plain.json()["periods"][0]
@@ -626,7 +634,7 @@ def test_a_class_in_a_period_with_shorter_sessions_ends_earlier_by_its_lengths_c
             "weeks": 14,
             "without": ["2027-02-17"],
             "holidays": [{"date": "2027-01-19", "label": "A holiday"}],
-            "periods": [{**RAMADAN, "shorter": [{"length": 90, "cut": 15}]}],
+            "periods": [{**RAMADAN, "shorter": [{"length": 90, "cut": 15}], "icon": "moon-star"}],
         },
     )
     assert settled.status_code == 200, settled.text
@@ -640,7 +648,8 @@ def test_a_class_in_a_period_with_shorter_sessions_ends_earlier_by_its_lengths_c
     # Weeks 3 and 4 are in it: 15 minutes off the end, and when the series has it end.
     for day in ("2027-01-26", "2027-02-02"):
         assert drawn[(day, "08:30")]["endsAt"] == "09:45"
-        assert drawn[(day, "08:30")]["shortened"] == {"label": "Ramadan", "minutes": 15, "endsAt": "10:00"}
+        shortened = {"label": "Ramadan", "minutes": 15, "endsAt": "10:00", "icon": "moon-star"}
+        assert drawn[(day, "08:30")]["shortened"] == shortened
     # A length the period doesn't list is not cut.
     assert drawn[("2027-01-27", "13:00")]["endsAt"] == "15:00"
     # The series keeps its own times: only the dated classes are shortened.

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, MoonStar, Plus, Search } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PlanClassDialog, ScopeDialog, type ClassDraft } from "@/components/PlanDialogs";
 import { FilterMenu, FilterPills } from "@/components/PanelFilter";
+import { PeriodMark } from "@/components/PeriodMark";
 import { PlanWishesPanel, WISH_VIEWS, type WishView } from "@/components/PlanWishesPanel";
 import { ScreenLoading } from "@/components/ScreenLoading";
 import { TeachingWeek } from "@/components/SectionTimetable";
@@ -541,7 +542,14 @@ export function SemesterPlan({
       ...(exams.has(entry) ? { exam: true } : {}),
       // Ended earlier by Ramadan's shorter sessions (7 Dec 2026): a moon on the box, the words on hover.
       ...(entry.shortened
-        ? { shortened: `${entry.shortened.label}: ${entry.shortened.minutes} min shorter, usually until ${entry.shortened.endsAt}` }
+        ? {
+            shortened: {
+              said: `${entry.shortened.label}: ${entry.shortened.minutes} min shorter, usually until ${entry.shortened.endsAt}`,
+              icon: entry.shortened.icon,
+              // Its usual end, drawn dashed after it: from where it is drawn, so a class being moved keeps it.
+              until: clockAt(minutesOf(moving?.endsAt ? clockAt(minutesOf(moving.endsAt) - entry.shortened.minutes) : entry.endsAt) + entry.shortened.minutes),
+            },
+          }
         : {}),
       clashes: its.length > 0,
       clashSaid: its
@@ -869,10 +877,12 @@ export function SemesterPlan({
       ) : null}
       {shortening.length ? (
         <p data-shortening="" className="mb-2 flex shrink-0 items-start gap-2 rounded-md border border-[#9ccfc4] bg-[#f1f9f7] px-4 py-2 text-sm text-[#1f6f62]">
-          <MoonStar size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <PeriodMark name={shortening[0].icon} size={15} className="mt-0.5 shrink-0" />
           <span>
             {shortening.map((period) => `${period.label}, ${periodDates(period)}: sessions shorter (${shorterWords(period.shorter ?? [])}).`).join(" ")}
-            {shortenedHere ? ` ${shortenedHere} class${shortenedHere === 1 ? "" : "es"} this week end${shortenedHere === 1 ? "s" : ""} earlier, marked with a moon.` : ""}
+            {shortenedHere
+              ? ` ${shortenedHere} class${shortenedHere === 1 ? "" : "es"} this week end${shortenedHere === 1 ? "s" : ""} earlier, marked with this icon.`
+              : ""}
           </span>
         </p>
       ) : null}

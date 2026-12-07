@@ -68,6 +68,8 @@ export type Period = {
    * classes, the teachers it is not for too: it says how long a class is, not a rule it is checked against.
    */
   shorter?: ShorterSession[];
+  /** The icon it is shown by, chosen on the settings page by name: "moon-star" (7 Dec 2026). Absent for the clock. */
+  icon?: string;
 };
 
 /** Sessions this long are this much shorter in a period, both in minutes (7 Dec 2026). */
@@ -176,7 +178,7 @@ export type PlanClass = Slot & {
    * taken off, and when the class ends as its series has it. `endsAt` is when it ends that day; a
    * change to the class is said in the series' own times, so the cut is never saved into them.
    */
-  shortened?: { label: string; minutes: number; endsAt: string };
+  shortened?: { label: string; minutes: number; endsAt: string; icon?: string };
 };
 
 export type Plan = {

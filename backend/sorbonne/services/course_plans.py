@@ -169,10 +169,14 @@ def _week_shortened(monday: date, holidays: set[str], periods: list[dict[str, An
             best, most = period, held
     if best is None or most * 2 <= len(days):
         return None
-    return {
+    shortened = {
         "label": best["label"],
         "cuts": [{"length": each["length"] / 60, "cut": each["cut"] / 60} for each in best["shorter"]],
     }
+    # The mark it is shown by, as chosen on the settings page (7 Dec 2026).
+    if best.get("icon"):
+        shortened["icon"] = best["icon"]
+    return shortened
 
 
 def _shortened_lengths(

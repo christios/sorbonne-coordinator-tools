@@ -493,6 +493,8 @@ def classes_of(term: dict[str, Any], series: list[dict[str, Any]], sections: dic
                 cut = cut_of(period, ends - starts)
                 if cut:
                     entry["shortened"] = {"label": period["label"], "minutes": cut, "endsAt": slot["endsAt"]}
+                    if period.get("icon"):
+                        entry["shortened"]["icon"] = period["icon"]
                     entry["endsAt"] = _clock(ends - cut)
             classes.append(entry)
     classes.sort(key=lambda entry: (entry["meetsOn"], entry["startsAt"], entry["sectionId"]))
@@ -523,7 +525,9 @@ def _period(entry: dict[str, Any]) -> dict[str, Any]:
     not the French teachers whose groups meet at that hour (user, 2 Dec 2026).
 
     And, kept only when given, a fifth rule that changes the classes rather than checks them:
-    ``shorter``, the sessions it shortens, each ``{length, cut}`` in minutes (see `_shorter`).
+    ``shorter``, the sessions it shortens, each ``{length, cut}`` in minutes (see `_shorter`);
+    and ``icon``, the mark it is shown by — a moon for Ramadan — chosen on the settings page
+    (user, 7 Dec 2026), by name: the page knows the icons, the server only keeps the word.
     """
     label = _short(entry.get("label"), "period's name")
     if not label:
@@ -573,7 +577,16 @@ def _period(entry: dict[str, Any]) -> dict[str, Any]:
         kept["notFor"] = not_for
     if shorter:
         kept["shorter"] = shorter
+    icon = str(entry.get("icon") or "").strip()
+    if icon:
+        if not _ICON.match(icon):
+            raise InvalidPlan(f"{label}: choose its icon from the list.")
+        kept["icon"] = icon
     return kept
+
+
+#: A period's icon, by its name on the settings page: "moon-star", "book-open".
+_ICON = re.compile(r"^[a-z][a-z-]{0,31}$")
 
 
 #: Lengths a period shortens: a handful, those the semester's sessions have.

@@ -1,7 +1,8 @@
-import { AlertTriangle, CalendarX, Check, ListOrdered, MoonStar, Wand2 } from "lucide-react";
+import { AlertTriangle, CalendarX, Check, ListOrdered, Wand2 } from "lucide-react";
 import { Popover } from "radix-ui";
 import { Fragment, useState, type FormEvent, type KeyboardEvent } from "react";
 
+import { PeriodMark } from "@/components/PeriodMark";
 import {
   COMPONENT_WORDS,
   examWords,
@@ -436,7 +437,7 @@ export function CourseScheduleGrid({
       {shortRows.length ? (
         // Ramadan's shorter sessions count at their real length (7 Dec 2026): the course makes the time up elsewhere.
         <div role="status" data-shorter="" className="mt-1.5 flex gap-2 rounded-md border border-[#9ccfc4] bg-[#f1f9f7] px-3 py-2 text-sm text-[#1f6f62]">
-          <MoonStar size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <PeriodMark name={shortRows[0].taken[0]?.icon} size={15} className="mt-0.5 shrink-0" />
           <div>
             {shortRows.map(({ row, taken, left }) => (
               <p key={row}>

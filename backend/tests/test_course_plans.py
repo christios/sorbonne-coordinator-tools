@@ -489,7 +489,7 @@ def test_a_lead_says_the_order_of_a_weeks_kinds_and_which_sessions_are_exams(cli
 def test_a_period_with_shorter_sessions_shortens_the_usual_session_of_the_weeks_it_holds(client: TestClient):
     # Ramadan from Wednesday 3 February to Wednesday 3 March, 15 minutes off a 1h30 (7 Dec 2026).
     ramadan = {"label": "Ramadan", "from": "2027-02-03", "to": "2027-03-03", "days": [1, 2, 3, 4, 5]}
-    ramadan |= {"shorter": [{"length": 90, "cut": 15}]}
+    ramadan |= {"shorter": [{"length": 90, "cut": 15}], "icon": "moon-star"}
     with engine_for(TEST_DATABASE_URL).begin() as connection:
         connection.execute(
             text("UPDATE plan_terms SET periods = :periods WHERE term_code = :t"),
@@ -502,7 +502,7 @@ def test_a_period_with_shorter_sessions_shortens_the_usual_session_of_the_weeks_
     # A week is in it once it holds most of the week's teaching days: three of week 4's five; not
     # week 7, whose Tuesday is a holiday and whose Wednesday is Ramadan's last day (two of four).
     assert sorted(shortened) == [4, 5, 6]
-    assert shortened[4] == {"label": "Ramadan", "cuts": [{"length": 1.5, "cut": 0.25}]}
+    assert shortened[4] == {"label": "Ramadan", "cuts": [{"length": 1.5, "cut": 0.25}], "icon": "moon-star"}
     # The CM's 1h30 lasts 1h15 in those weeks; the TD's 2h isn't a length Ramadan cuts.
     math = _course(semester, MATH)
     assert math["shorter"] == {"CM": {"4": 1.25, "5": 1.25, "6": 1.25}}

@@ -238,6 +238,11 @@ describe("a period's shorter sessions (7 Dec 2026)", () => {
     fireEvent.click(screen.getByRole("option", { name: "30 min shorter" }));
     expect(lengths.getAllByRole("listitem")[2].textContent).toContain("→ 2h30");
     expect(screen.getByRole("button", { name: "Fold Ramadan" }).textContent).toContain("shorter: 1h30 → 1h15, 2h → 1h45, 3h → 2h30");
+    // Marked with the clock until another icon is chosen: a moon for Ramadan.
+    const marks = within(screen.getByRole("group", { name: "Marked with" }));
+    expect(marks.getByRole("button", { name: "Clock" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(marks.getByRole("button", { name: "Moon and star" }));
+    expect(marks.getByRole("button", { name: "Moon and star" }).getAttribute("aria-pressed")).toBe("true");
     save();
     expect(onSave).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -248,6 +253,7 @@ describe("a period's shorter sessions (7 Dec 2026)", () => {
               { length: 120, cut: 15 },
               { length: 180, cut: 30 },
             ],
+            icon: "moon-star",
           }),
         ],
       }),

@@ -75,7 +75,7 @@ export type TeachingWeek = {
    * The period with shorter sessions the week is in (Ramadan, 7 Dec 2026) — the one holding most
    * of its teaching days — and its cut per session length, in hours; absent outside one.
    */
-  shorter?: { label: string; cuts: { length: number; cut: number }[] };
+  shorter?: { label: string; cuts: { length: number; cut: number }[]; icon?: string };
 };
 
 export type CoursePlan = {
@@ -329,9 +329,9 @@ export function shortenedBy(
   row: RowKey,
   lengths: Lengths,
   weeks: Pick<TeachingWeek, "week" | "shorter">[],
-): { label: string; hours: number; weeks: number[] }[] {
+): { label: string; hours: number; weeks: number[]; icon?: string }[] {
   const usual = heldOf(plan, row)?.length ?? 0;
-  const by = new Map<string, { label: string; hours: number; weeks: number[] }>();
+  const by = new Map<string, { label: string; hours: number; weeks: number[]; icon?: string }>();
   for (const week of weeks) {
     const shortened = plan.shorter?.[row]?.[String(week.week)];
     const count = layout[row]?.[String(week.week)] ?? 0;
@@ -339,7 +339,7 @@ export function shortenedBy(
     const kept = sessionLengths(usual, lengths[row]?.[String(week.week)], count).filter((hours) => sameLength(hours, usual)).length;
     if (!kept) continue;
     const label = week.shorter.label;
-    const held = by.get(label) ?? { label, hours: 0, weeks: [] };
+    const held = by.get(label) ?? { label, hours: 0, weeks: [], ...(week.shorter.icon ? { icon: week.shorter.icon } : {}) };
     held.hours += kept * (usual - shortened);
     held.weeks.push(week.week);
     by.set(label, held);

@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, MoonStar, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DateField } from "@/components/DateField";
+import { PeriodMark } from "@/components/PeriodMark";
+import { PERIOD_ICONS } from "@/components/periodIcons";
 import { SelectMenu } from "@/components/SelectMenu";
 import { TimeField } from "@/components/TimeField";
 import { fetchCoursePlans } from "@/services/coursePlans";
@@ -514,6 +516,8 @@ export function PlanSettingsPage({
                       className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-[#f2f4f7]"
                     >
                       {isOpen ? <ChevronDown size={15} className="shrink-0 text-[#667085]" /> : <ChevronRight size={15} className="shrink-0 text-[#667085]" />}
+                      {/* The icon its shorter sessions are marked with on the plan. */}
+                      {period.shorter?.length ? <PeriodMark name={period.icon} size={14} className="shrink-0 text-[#1f6f62]" /> : null}
                       <span className="shrink-0 text-sm font-semibold text-[#171717]">{title}</span>
                       <span className="shrink-0 text-xs text-[#475467]">{periodDates(period)}</span>
                       <span className="shrink-0 text-xs text-[#98a2b3]">{period.days.length ? daysWords(period.days) : ""}</span>
@@ -604,9 +608,12 @@ export function PlanSettingsPage({
                       </div>
                       <ShorterSessions
                         shorter={period.shorter}
+                        icon={period.icon}
                         inUse={inUse}
                         notFor={Boolean(period.notFor?.length)}
                         onChange={(shorter) => setPeriod(key, { shorter })}
+                        // The clock is the icon by default: kept as none, so a period reads as it did.
+                        onIcon={(icon) => setPeriod(key, { icon: icon === "clock" ? undefined : icon })}
                       />
                       {/* Whom it leaves out: the French teachers whose groups meet during the department meeting. */}
                       <div className="grid gap-1 sm:max-w-md">
@@ -670,15 +677,20 @@ const CUTS = Array.from({ length: 24 }, (_, at) => (at + 1) * 5).map((minutes) =
  */
 function ShorterSessions({
   shorter,
+  icon,
   inUse,
   notFor,
   onChange,
+  onIcon,
 }: {
   shorter: ShorterSession[] | undefined;
+  /** The icon its classes are marked with on the plan, by name; none for the clock. */
+  icon: string | undefined;
   inUse: LengthInUse[];
   /** The period names teachers it is not for: shorter sessions are still everybody's. */
   notFor: boolean;
   onChange: (next: ShorterSession[] | undefined) => void;
+  onIcon: (name: string) => void;
 }) {
   const on = shorter !== undefined;
   const rows = shorter ?? [];
@@ -701,7 +713,7 @@ function ShorterSessions({
           onChange={(event) => onChange(event.target.checked ? shorterToStart(inUse) : undefined)}
           className="h-4 w-4 accent-[#1f4e79]"
         />
-        <MoonStar size={14} className="text-[#1f6f62]" aria-hidden="true" />
+        <PeriodMark name={icon} size={14} className="text-[#1f6f62]" />
         Shorter sessions
       </label>
       {on ? (
@@ -710,6 +722,28 @@ function ShorterSessions({
             Each length loses a fixed time off its end. A shorter session counts at its real length: course leads make the time up
             in other weeks.
           </span>
+          {/* The icon its shorter classes are marked with on the plan, and on the course leads' weeks (7 Dec 2026). */}
+          <div role="group" aria-label="Marked with" className="flex flex-wrap items-center gap-1">
+            <span className="mr-1 text-xs font-medium text-[#344054]">Marked with</span>
+            {PERIOD_ICONS.map(({ name, label, Icon }) => {
+              const chosen = (icon ?? "clock") === name;
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={chosen}
+                  aria-label={label}
+                  title={label}
+                  onClick={() => onIcon(name)}
+                  className={`rounded-md border p-1.5 ${
+                    chosen ? "border-[#1f6f62] bg-[#e6f4f1] text-[#1f6f62]" : "border-[#d9dee7] bg-white text-[#667085] hover:bg-[#f8fafc]"
+                  }`}
+                >
+                  <Icon size={14} aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
           <ul aria-label="Session lengths it shortens" className="grid gap-1.5">
             {rows.map((each, index) => {
               const left = each.length - each.cut;

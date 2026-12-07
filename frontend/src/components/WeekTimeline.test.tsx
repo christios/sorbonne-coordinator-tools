@@ -85,12 +85,12 @@ describe("a class on the plan's week", () => {
 });
 
 describe("a class Ramadan shortens (7 Dec 2026)", () => {
-  it("has a moon in its corner, beside any flag, and says why on its hover", () => {
+  it("has its period's icon in its corner, beside any flag, says why on its hover, and its usual length dashed", () => {
     const said = "Ramadan: 15 min shorter, usually until 16:30";
     const { container } = render(
       <WeekTimeline
         weekStart={new Date(2027, 0, 11)}
-        sessions={[{ ...SESSION, end: "16:15", shortened: said }]}
+        sessions={[{ ...SESSION, end: "16:15", shortened: { said, icon: "moon-star", until: "16:30" } }]}
         courses={new Map([["22229", COURSE]])}
         today="2027-01-01"
         widthZoom={1}
@@ -102,5 +102,12 @@ describe("a class Ramadan shortens (7 Dec 2026)", () => {
     // The flag keeps the corner; the moon sits beside it.
     expect(moon.className).toContain("right-[22px]");
     expect((container.querySelector("[data-box]") as HTMLElement).getAttribute("title")).toContain(said);
+    expect(moon.getAttribute("data-shortened")).toBe("moon-star");
+    // The quarter of an hour it loses, dashed after it, as wide as a quarter of an hour of the box.
+    const box = container.querySelector("[data-box]") as HTMLElement;
+    const uncut = container.querySelector("[data-uncut]") as HTMLElement;
+    const perMinute = (parseFloat(box.style.width) + 3) / 75;
+    expect(parseFloat(uncut.style.width)).toBeCloseTo(15 * perMinute, 1);
+    expect(parseFloat(uncut.style.left)).toBeCloseTo(parseFloat(box.style.left) + parseFloat(box.style.width), 1);
   });
 });
