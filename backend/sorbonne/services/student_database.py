@@ -3935,11 +3935,19 @@ def _section(cells: list[Any]) -> dict[str, Any]:
     is expected to be registered in, what the registrar is asked about, and whose hours
     these are.
     """
+    parts = [_part(cell) for cell in in_taught_order(cells)]
+    return {**parts[0], "parts": parts}
+
+
+def in_taught_order(cells: list[Any]) -> list[Any]:
+    """A section's parts in the order they are taught, when the registrar's timetable dates every
+    one of them (each cell's `starts_on`, as `_CATALOGUE_CELLS` reads it); in the order they were
+    entered otherwise. Shared with the course plans, whose "part 1" must be the part Groups & CRNs
+    shows first (user, 7 Dec 2026)."""
     ordered = sorted(cells, key=lambda row: row["part"])
     if len(ordered) > 1 and all(row.get("starts_on") for row in ordered):
         ordered.sort(key=lambda row: row["starts_on"])
-    parts = [_part(cell) for cell in ordered]
-    return {**parts[0], "parts": parts}
+    return ordered
 
 
 def _sections_of(cells: list[Any]) -> dict[str, dict[str, dict[str, Any]]]:

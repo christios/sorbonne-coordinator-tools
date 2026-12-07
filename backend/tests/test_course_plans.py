@@ -269,6 +269,46 @@ def test_a_group_taught_in_parts_lays_each_part_out_on_its_own(client: TestClien
     assert wrong.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+def test_a_groups_parts_are_numbered_in_the_order_they_are_taught(client: TestClient):
+    """A section entered second half first (7 Dec 2026): once the registrar's timetable dates both
+    halves, part 1 here is the half taught first, the one Groups & CRNs shows first too."""
+    _groups(MATH, "CM", "45", "2", sections=[[("30", ""), ("15", "")]])
+    engine = engine_for(TEST_DATABASE_URL)
+
+    def clear(connection) -> None:  # noqa: ANN001 - a connection in a transaction
+        connection.execute(text("DELETE FROM term_links WHERE term_id = :t"), {"t": f"plan:{TERM}"})
+        connection.execute(text("DELETE FROM facility_meetings WHERE crn IN ('CPT-1', 'CPT-2')"))
+        connection.execute(text("DELETE FROM facility_sections WHERE crn IN ('CPT-1', 'CPT-2')"))
+
+    with engine.begin() as connection:
+        clear(connection)
+        connection.execute(
+            text("UPDATE group_crns SET crn = 'CPT-' || part WHERE course_id LIKE 'course-cptest-002-cm-%'")
+        )
+        connection.execute(
+            text("INSERT INTO term_links (term_id, portal_term_code) VALUES (:t, :code)"),
+            {"t": f"plan:{TERM}", "code": TERM},
+        )
+        # The 30 hours saved as part 1 are taught second, from 1 March; the 15 from 11 January.
+        for crn, first in (("CPT-1", "2027-03-01"), ("CPT-2", "2027-01-11")):
+            connection.execute(
+                text("INSERT INTO facility_sections (term_code, crn, ours) VALUES (:code, :crn, true)"),
+                {"code": TERM, "crn": crn},
+            )
+            connection.execute(
+                text("""INSERT INTO facility_meetings (id, term_code, crn, meets_on, starts_at, ends_at)
+                        VALUES (:id, :code, :crn, :day, '10:00', '12:00')"""),
+                {"id": f"{crn}-{first}", "code": TERM, "crn": crn, "day": first},
+            )
+    try:
+        plan = _course(client.get(f"{AT}/{TERM}").json(), MATH)
+        held = {key: (part["hours"], part["crns"]) for key, part in plan["parts"].items()}
+        assert held == {"CM:1": (15, ["CPT-2"]), "CM:2": (30, ["CPT-1"])}
+    finally:
+        with engine.begin() as connection:
+            clear(connection)
+
+
 def test_a_lead_is_picked_by_hand_and_is_one_of_the_departments_teachers(client: TestClient):
     picked = client.patch(f"{AT}/{TERM}/{MATH}", json={"leadId": LEAD})
     assert picked.status_code == status.HTTP_200_OK, picked.text

@@ -41,6 +41,7 @@ from sqlalchemy.engine import Connection, Engine
 
 from sorbonne.services.coordinator_directory import name_for
 from sorbonne.services.semester_plans import shortening_on, teaching_mondays
+from sorbonne.services.student_database import in_taught_order
 
 COMPONENTS = ("CM", "TD", "TP")
 #: A row of a course's weeks: a component ("CM"), or one part of the groups of it taught in parts
@@ -255,9 +256,15 @@ def groups_figures(connection: Connection, term: str) -> dict[str, dict[str, dic
                 entry[kind].append(number)
     sections: dict[tuple[str, str], list[Any]] = defaultdict(list)
     for cell in connection.execute(
+        # With the first day the registrar teaches each part, which puts a section's parts in the
+        # order Groups & CRNs lists them: `in_taught_order`.
         text("""SELECT c.course_id, c.group_id, g.label, c.part, c.crn, c.teacher_id, c.teacher,
-                       c.hours, c.duration, c.retired, c.not_taught
+                       c.hours, c.duration, c.retired, c.not_taught,
+                       (SELECT MIN(m.meets_on) FROM term_links t
+                        JOIN facility_meetings m ON m.term_code = t.portal_term_code AND m.crn = c.crn
+                        WHERE t.term_id = s.term_id) AS starts_on
                 FROM group_crns c JOIN scope_groups g ON g.id = c.group_id
+                JOIN cohort_scopes s ON s.id = g.scope_id
                 WHERE c.course_id = ANY(:ids)"""),
         {"ids": list(courses)},
     ).mappings():
@@ -287,7 +294,9 @@ def _sections_said(
     split: dict[tuple[str, str, int], list[Any]] = defaultdict(list)
     taught: dict[tuple[str, str], dict[str, int]] = defaultdict(lambda: {"whole": 0, "split": 0})
     for (course_id, _group), parts in sections.items():
-        live = sorted((part for part in parts if not part["retired"]), key=lambda part: part["part"])
+        # In the order they are taught, as Groups & CRNs numbers them: a tutorial entered second
+        # half first has the half taught first as its part 1 here too.
+        live = [part for part in in_taught_order(parts) if not part["retired"]]
         if not live or any(part["not_taught"] for part in parts):
             continue
         course = courses[course_id]
