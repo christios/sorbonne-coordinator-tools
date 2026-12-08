@@ -402,3 +402,25 @@ export function formatShortDateTime(iso: string, start: string, end: string): st
   const day = `${DAY_NAMES[date.getDay()]} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
   return end ? `${day} · ${start.slice(0, 5)}–${end.slice(0, 5)}` : `${day} · ${start.slice(0, 5)}`;
 }
+
+/**
+ * The periods of a day whose hours run into each other, each group in the order their names
+ * stack, top down: the earliest first, the longer first when two start together. Periods side
+ * by side are groups of their own, so their names share the top line (user, 8 Dec 2026: the
+ * LEA block and Department meeting 1, both on Wednesday afternoons, printed over each other).
+ * Indexes into `shades`; anything not a period is left out.
+ */
+export function nameStacks(shades: { from: string; to: string; tone: string }[]): number[][] {
+  const order = shades
+    .map((shade, at) => ({ at, from: minutesOf(shade.from), to: minutesOf(shade.to), tone: shade.tone }))
+    .filter((shade) => shade.tone === "period" && shade.to > shade.from)
+    .sort((a, b) => a.from - b.from || b.to - a.to);
+  const stacks: number[][] = [];
+  let reach = -1;
+  for (const shade of order) {
+    if (stacks.length && shade.from < reach) stacks[stacks.length - 1].push(shade.at);
+    else stacks.push([shade.at]);
+    reach = Math.max(reach, shade.to);
+  }
+  return stacks;
+}

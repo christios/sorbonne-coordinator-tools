@@ -14,6 +14,7 @@ import {
   hourBounds,
   laneOut,
   minutesOf,
+  nameStacks,
   parseIsoDate,
   sessionsInRange,
   sessionsOnDay,
@@ -179,8 +180,14 @@ type WeekTimelineProps = {
   shading?: (date: string) => Shade[];
 };
 
-/** A stretch of one day shaded behind the classes, with what it is for the hover. */
-export type Shade = { from: string; to: string; tone: "cant" | "prefer" | "period"; title: string };
+/**
+ * A stretch of one day shaded behind the classes, with what it is for the hover, and the
+ * short name a period prints on the grid.
+ */
+export type Shade = { from: string; to: string; tone: "cant" | "prefer" | "period"; title: string; name?: string };
+
+/** The height of one line of a period's name. */
+const NAME_LINE = 12;
 
 const SHADES: Record<Shade["tone"], string> = {
   cant: "bg-[#a6292f]/[0.12] border-x border-[#a6292f]/30",
@@ -765,26 +772,70 @@ export function WeekTimeline({
               ))}
               {/* What this day's hours are to somebody: drawn behind the classes, never in their way. */}
               {shading && !byRoom
-                ? shading(line.key).map((shade, at) => {
-                    const from = Math.max(startMinute, minutesOf(shade.from));
-                    const to = Math.min(endMinute, minutesOf(shade.to));
-                    if (to <= from) return null;
+                ? (() => {
+                    const shades = shading(line.key);
+                    const hoursOf = (shade: Shade) => ({
+                      from: Math.max(startMinute, minutesOf(shade.from)),
+                      to: Math.min(endMinute, minutesOf(shade.to)),
+                    });
                     return (
-                      <div
-                        key={`shade-${at}`}
-                        title={shade.title}
-                        data-shade={shade.tone}
-                        className={`pointer-events-none absolute inset-y-0 ${SHADES[shade.tone]}`}
-                        style={{ left: leftOf(from), width: (to - from) * perMinute }}
-                      >
-                        {shade.tone === "period" && (to - from) * perMinute > 60 ? (
-                          <span className="absolute inset-x-1 top-0.5 truncate text-[10px] font-semibold text-[#8a6116]">
-                            {shade.title}
-                          </span>
-                        ) : null}
-                      </div>
+                      <>
+                        {shades.map((shade, at) => {
+                          const { from, to } = hoursOf(shade);
+                          if (to <= from) return null;
+                          return (
+                            <div
+                              key={`shade-${at}`}
+                              title={shade.title}
+                              data-shade={shade.tone}
+                              className={`pointer-events-none absolute inset-y-0 ${SHADES[shade.tone]}`}
+                              style={{ left: leftOf(from), width: (to - from) * perMinute }}
+                            />
+                          );
+                        })}
+                        {/*
+                          * The periods' names, written out in full (user, 8 Dec 2026: "Try with no
+                          * truncation"). Those over the same hours sit one under the other (the LEA
+                          * block and Department meeting 1 printed over each other), and each wraps
+                          * in the free space before the first class that would cover it (the
+                          * meeting's name ran under the 16:30 French groups).
+                          */}
+                        {nameStacks(shades).map((stack) => {
+                          const start = hoursOf(shades[stack[0]]).from;
+                          // How far down the stacked names may reach, a wrapped line included.
+                          const deep = 2 + NAME_LINE * (stack.length + 1);
+                          const starts = boxes
+                            .filter(({ lane }) => lane * laneOf(index) + GAP + spare / 2 < deep)
+                            .map(({ session }) => minutesOf(session.start));
+                          return (
+                            <div
+                              key={`names-${stack[0]}`}
+                              className="pointer-events-none absolute flex flex-col items-start"
+                              style={{ left: leftOf(start), top: 2 }}
+                            >
+                              {stack.map((at) => {
+                                const shade = shades[at];
+                                const { from, to } = hoursOf(shade);
+                                const clear = Math.min(to, ...starts.filter((minute) => minute > from && minute < to));
+                                const room = (clear - from) * perMinute - 8;
+                                if (to <= from || room < 32) return null;
+                                return (
+                                  <span
+                                    key={at}
+                                    data-period-name=""
+                                    className="block text-[10px] font-semibold leading-3 text-[#8a6116]"
+                                    style={{ marginLeft: (from - start) * perMinute + 4, width: room, overflowWrap: "anywhere" }}
+                                  >
+                                    {shade.name ?? shade.title}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          );
+                        })}
+                      </>
                     );
-                  })
+                  })()
                 : null}
               {/*
                 * And a line under each stacked class, so a row can be followed across a

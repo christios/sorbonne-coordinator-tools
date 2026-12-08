@@ -359,7 +359,12 @@ describe("a period not for some teachers", () => {
   it("is not shaded on their week, and says whom it is not for", () => {
     expect(periodShades(meeting as never, "2027-01-26", 2, "samar")).toEqual([]);
     expect(periodShades(meeting as never, "2027-01-26", 2, "bilal")).toEqual([
-      { from: "15:30", to: "17:00", title: "Department meeting 1: no classes 15:30–17:00 (not for Samar Ghantous)" },
+      {
+        from: "15:30",
+        to: "17:00",
+        title: "Department meeting 1: no classes 15:30–17:00 (not for Samar Ghantous)",
+        name: "Department meeting 1",
+      },
     ]);
     expect(periodWords(meeting as never)).toBe("Department meeting 1, Jan 26: no classes 15:30–17:00 on Tue, not for Samar Ghantous");
   });

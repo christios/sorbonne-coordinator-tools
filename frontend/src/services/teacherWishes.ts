@@ -599,16 +599,25 @@ export function periodShades(
   date: string,
   weekday: number,
   teacherId = "",
-): { from: string; to: string; title: string }[] {
+): { from: string; to: string; title: string; name: string }[] {
   if (date < period.from || date > period.to || !period.days.includes(weekday)) return [];
   if (teacherId && !periodBinds(period, { teacherId })) return [];
   const notFor = notForWords(period);
   const but = notFor ? ` (${notFor})` : "";
   return [
     ...(period.blockFrom && period.blockTo
-      ? [{ from: period.blockFrom, to: period.blockTo, title: `${period.label}: no classes ${period.blockFrom}–${period.blockTo}${but}` }]
+      ? [
+          {
+            from: period.blockFrom,
+            to: period.blockTo,
+            title: `${period.label}: no classes ${period.blockFrom}–${period.blockTo}${but}`,
+            name: period.label,
+          },
+        ]
       : []),
-    ...(period.endsBy ? [{ from: period.endsBy, to: "23:59", title: `${period.label}: classes end by ${period.endsBy}${but}` }] : []),
+    ...(period.endsBy
+      ? [{ from: period.endsBy, to: "23:59", title: `${period.label}: classes end by ${period.endsBy}${but}`, name: period.label }]
+      : []),
   ];
 }
 
