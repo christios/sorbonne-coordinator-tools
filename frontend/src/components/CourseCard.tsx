@@ -452,7 +452,9 @@ export function SectionDialog({
         .sort(([left], [right]) => left.localeCompare(right, undefined, { numeric: true }))
         .map(([crn, known]) => ({
           value: crn,
-          label: crn,
+          // With the CRN's own name as the portal lists it, which says which group it is
+          // ("Elements of Calculus GA-CM"): the number alone said nothing (user, 8 Dec 2026).
+          label: known.title.trim() ? `${crn} · ${known.title.trim()}` : crn,
           searchText: known.teacherName,
           badge: known.status === "in_portal" ? known.teacherName || undefined : "no longer listed",
           badgeTone: "muted" as const,

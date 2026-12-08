@@ -673,3 +673,24 @@ describe("a set's line says how much of what the course asks its lead's weeks la
     expect(tag.title).toBe("Waiting for Samar Ghantous to lay it out. Open the course to see its weeks.");
   });
 });
+
+describe("the CRN menu of a section", () => {
+  it("names each CRN as the portal does beside its number (8 Dec 2026)", async () => {
+    vi.spyOn(lists, "fetchTermCrns").mockResolvedValue({
+      portalTermCode: "262710",
+      crns: {
+        "23223": { courseCode: "MATH001", title: "Pre-calculus 1 G1 TD", teacherName: "Samar Ghantous", status: "in_portal" },
+        "23224": { courseCode: "MATH001", title: "Pre-calculus 1 G2 TD", teacherName: "", status: "in_portal" },
+        "23999": { courseCode: "MATH001", title: "", teacherName: "Jad Tarsissi", status: "in_portal" },
+      },
+    });
+    show();
+
+    fireEvent.click(await screen.findByLabelText("Edit TD 2 MATH001"));
+    fireEvent.click(await screen.findByRole("combobox", { name: "CRN for TD 2 MATH001" }));
+    expect(await screen.findByRole("option", { name: /^23223 · Pre-calculus 1 G1 TD/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /^23224 · Pre-calculus 1 G2 TD/ })).toBeTruthy();
+    // A CRN the portal gives no name keeps its number alone.
+    expect(screen.getByRole("option", { name: /^23999/ }).textContent).not.toContain("·");
+  });
+});
