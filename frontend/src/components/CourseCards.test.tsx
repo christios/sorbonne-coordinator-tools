@@ -198,7 +198,7 @@ describe("the course cards", () => {
       const row = (await screen.findByLabelText(name)) as HTMLElement;
       // Hours and session length in their own pills and columns (25 Nov 2026), and all of them together on hover.
       expect(within(row).getByText("50 h")).toBeTruthy();
-      expect(within(row).getByText("1.5 h each")).toBeTruthy();
+      expect(within(row).getByText("1.5h sessions")).toBeTruthy();
       expect(within(row).getByTitle("50 h · 1.5 h sessions")).toBeTruthy();
       expect(within(row).getByTitle("Mutualized with Maths")).toBeTruthy();
     }
@@ -341,13 +341,13 @@ describe("a section taught in more than one stretch", () => {
 
     const card = (await screen.findByRole("article", { name: "TD 1 MATH001" })) as HTMLElement;
     expect(within(card).getByText("2 parts")).toBeTruthy();
-    expect(within(card).getByTitle("Its parts make 45 h, what the course asks").textContent).toContain("45 h of the course's 45 h");
+    expect(within(card).getByTitle("Its parts make 45 h, what the course asks").textContent).toBe("45 h");
     for (const [number, hours] of [["1", "30 h"], ["2", "15 h"]]) {
       const part = within(card).getByRole("button", { name: `Edit TD 1 MATH001, part ${number}` });
       expect(within(part).getByTitle(`Part ${number}`).textContent).toBe(number);
       expect(within(part).getByText(hours)).toBeTruthy();
       // A part takes the course's session length, though not its hours: its share is its own.
-      expect(within(part).getByText("2 h each")).toBeTruthy();
+      expect(within(part).getByText("2h sessions")).toBeTruthy();
     }
     // The group's name, seats and roster once, on its own line, not on part 1's.
     expect(within(card).getAllByRole("button", { name: /Who is in TD 1/ })).toHaveLength(1);
@@ -358,7 +358,7 @@ describe("a section taught in more than one stretch", () => {
     show();
 
     const card = (await screen.findByRole("article", { name: "TD 1 MATH001" })) as HTMLElement;
-    expect(within(card).getByTitle("Its parts make 40 h — the course asks 45 h").textContent).toContain("40 h of the course's 45 h");
+    expect(within(card).getByTitle("Its parts make 40 h — the course asks 45 h").textContent).toBe("40 h of 45 h");
   });
 
   it("opens the half that was pressed, not whichever came first", async () => {
@@ -618,7 +618,7 @@ describe("hours set for the course, and a card's own (23 Nov 2026)", () => {
     expect(within(follows).getByTitle(/45 h, from what the course asks/)).toBeTruthy();
     expect(follows.textContent).not.toContain("the course asks 45 h");
     // Each row says its sessions, the course's 1.5 h.
-    expect(own.textContent).toContain("1.5 h each");
-    expect(follows.textContent).toContain("1.5 h each");
+    expect(own.textContent).toContain("1.5h sessions");
+    expect(follows.textContent).toContain("1.5h sessions");
   });
 });

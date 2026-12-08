@@ -414,7 +414,7 @@ function PartRow({
         {asked.duration ? (
           <span className={`${PILL} ${gone ? TONE.gone : durationOff ? FIGURE.warn : FIGURE.duration}`}>
             {durationOff && !gone ? <AlertTriangle size={11} aria-hidden="true" className="shrink-0" /> : null}
-            {asked.duration} h each
+            {asked.duration}h sessions
           </span>
         ) : null}
       </span>
@@ -500,28 +500,34 @@ function WhoButton({ name, onShowGroup }: { name: string; onShowGroup: () => voi
 }
 
 /**
- * Whether a section's parts add up to what the course asks, on the group's line: green when
- * they do, amber when they don't or when a part says no hours.
+ * A section's parts' hours together, on the group's line in the hours column, as an hours pill
+ * above the parts' own (user, 8 Dec 2026: one pill rather than "15 h of the course's 15 h"
+ * beside the group's name): ticked when they make what the course asks, amber "12 h of 15 h"
+ * when they don't, amber too when a part says no hours.
  */
 function PartsHours({ together, asked, dim }: { together: number | null; asked: number | null; dim: boolean }) {
   if (together === null) {
     return (
-      <span className={`${PILL} ${dim ? TONE.gone : TONE.warn}`} title="A part says no hours, so the section's load can't be counted">
+      <span className={`${PILL} text-xs ${dim ? TONE.gone : FIGURE.warn}`} title="A part says no hours, so the section's load can't be counted">
         <AlertTriangle size={11} aria-hidden="true" className="shrink-0" /> Not every part has hours
       </span>
     );
   }
-  if (asked === null) {
-    return <span className={`${PILL} ${dim ? TONE.gone : TONE.plain}`}>{figure(together)} h in all</span>;
-  }
-  const adds = Math.abs(together - asked) <= 0.001;
+  const adds = asked === null || Math.abs(together - asked) <= 0.001;
+  const Icon = asked === null ? Clock3 : adds ? Check : AlertTriangle;
   return (
     <span
-      className={`${PILL} ${dim ? TONE.gone : adds ? "bg-[#eaf5ee] text-[#2e7d55]" : `${TONE.warn} font-semibold`}`}
-      title={adds ? `Its parts make ${figure(together)} h, what the course asks` : `Its parts make ${figure(together)} h — the course asks ${figure(asked)} h`}
+      className={`${PILL} text-xs ${dim ? TONE.gone : adds ? FIGURE.hours : FIGURE.warn}`}
+      title={
+        asked === null
+          ? `Its parts make ${figure(together)} h in all; the course asks no hours`
+          : adds
+            ? `Its parts make ${figure(together)} h, what the course asks`
+            : `Its parts make ${figure(together)} h — the course asks ${figure(asked)} h`
+      }
     >
-      {adds ? <Check size={11} aria-hidden="true" className="shrink-0" /> : <AlertTriangle size={11} aria-hidden="true" className="shrink-0" />}
-      {figure(together)} h of the course&apos;s {figure(asked)} h
+      <Icon size={11} aria-hidden="true" className="shrink-0" />
+      {adds ? `${figure(together)} h` : `${figure(together)} h of ${figure(asked)} h`}
     </span>
   );
 }
@@ -595,16 +601,20 @@ function SectionRows({
       className={`flex flex-col border-t border-[#eef1f5] first:border-t-0 @lg:col-span-full @lg:grid @lg:grid-cols-subgrid ${dim ? "bg-[#fdfefe]" : ""}`}
     >
       {split ? (
-        // The group's own line: its name, how its parts' hours add up, its seats and roster.
+        // The group's own line: its name, its parts' hours together above theirs, its seats and roster.
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 pb-1.5 pt-2.5 text-sm @lg:col-span-full @lg:grid @lg:grid-cols-subgrid">
-          <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 @lg:col-span-5">
+          <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 @lg:col-span-3">
             <span className={`whitespace-nowrap font-semibold ${dim ? "text-[#c8d0da]" : "text-[#171717]"}`}>{name}</span>
             <span className={`${chip} bg-[#eef4fa] text-[#1f4e79]`} title="Taught in more than one stretch, by more than one person">
               {parts.length} parts
             </span>
-            {live.length ? <PartsHours together={together} asked={asked} dim={dim} /> : null}
             {dim ? <span className={`${chip} bg-[#f8fafc] text-[#c8d0da]`}>retired</span> : null}
           </span>
+          <span className="flex justify-end tabular-nums">
+            {live.length ? <PartsHours together={together} asked={asked} dim={dim} /> : null}
+          </span>
+          {/* The session length is each part's own. */}
+          <span className="hidden @lg:block" />
           <span className="ml-auto flex justify-end @lg:ml-0">
             <Seats placed={placed} seats={seats} exempt={row.exempt ?? 0} dim={dim} />
           </span>
