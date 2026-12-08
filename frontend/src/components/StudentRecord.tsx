@@ -698,7 +698,7 @@ export function StudentRecord({
         {/* ------------------------------------------------------------ the portal */}
         <Card title="From the portal" note="As this browser last saw it. Nothing here is on the server.">
           {Object.keys(portal).length === 0 ? (
-            <Empty>No portal pull holds this student. Sync a portal filter on the Students page.</Empty>
+            <Empty>No portal pull holds this student. Sync a portal filter on the Portal students page.</Empty>
           ) : (
             <div className="space-y-4">
               {GROUPS.map((group) => {

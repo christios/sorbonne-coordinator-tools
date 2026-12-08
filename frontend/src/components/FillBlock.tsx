@@ -274,7 +274,7 @@ export function FillBlock({
         {namesMissing ? (
           <Note>
             This browser holds no names for these students, so ordering by name falls back to their ids.
-            Sync a portal filter on the Students page first if the order matters.
+            Sync a portal filter on the Portal students page first if the order matters.
           </Note>
         ) : null}
 

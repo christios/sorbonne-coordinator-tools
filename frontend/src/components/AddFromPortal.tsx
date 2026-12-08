@@ -135,7 +135,7 @@ export function AddFromPortal({
       </div>
       {linked && notActive ? (
         <p className="mt-2 text-xs text-[#98a2b3]">
-          {notActive} other course{notActive === 1 ? "" : "s"} in the portal&apos;s list {notActive === 1 ? "is" : "are"} not on the active list. Choose them on the Courses page to add them here.
+          {notActive} other course{notActive === 1 ? "" : "s"} in the portal&apos;s list {notActive === 1 ? "is" : "are"} not on the active list. Choose them on the Portal courses page to add them here.
         </p>
       ) : null}
       {termId && portal.data && !linked ? (

@@ -72,7 +72,7 @@ function HowPlacing({ setCode }: { setCode: string }) {
         this set, at once.
       </TipPoint>
       <TipPoint>
-        <TipButton icon={LayoutGrid}>Place in groups…</TipButton> on <TipPage name="Cohorts" /> or <TipPage name="Students" />{" "}
+        <TipButton icon={LayoutGrid}>Place in groups…</TipButton> on <TipPage name="Cohorts" /> or <TipPage name="Portal students" />{" "}
         places the students you tick.
       </TipPoint>
     </>

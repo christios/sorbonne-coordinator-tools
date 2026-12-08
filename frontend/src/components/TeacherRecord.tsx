@@ -494,7 +494,7 @@ export function TeacherRecord({
           <Fact
             source="planning"
             label="On the department's list"
-            value={held ? `yes, since ${held.addedAt.slice(0, 10)}` : "no — chosen on the Teachers page"}
+            value={held ? `yes, since ${held.addedAt.slice(0, 10)}` : "no — chosen on the Portal teachers page"}
           />
           <Fact label="Courses the portal lists" value={facts.courses ?? ""} source="portal" />
         </div>

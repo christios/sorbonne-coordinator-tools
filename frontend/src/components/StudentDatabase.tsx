@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Blocks, BookCopy, BookMarked, BookOpen, CalendarCheck, CalendarDays, CalendarHeart, CalendarRange, Clock3, DoorOpen, Contact, GaugeCircle, GraduationCap, ListChecks, ListTree, Megaphone, UserCheck, Users, Scale, Hourglass } from "lucide-react";
-import { Globe } from "lucide-react";
+import { Globe, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ActiveCourses } from "@/components/ActiveCourses";
@@ -47,51 +47,57 @@ const PAGES = [
    * the registrar's portal says — the students, the cohorts they were put in, the courses
    * they are registered in, and the staff teaching them.
    */
-  { id: "students", name: "Students", icon: Users, group: "Portal validation" },
-  // Directly under Students, as its sub-tab: the pane draws a child beneath its parent.
+  /*
+   * A family a label (user, 8 Dec 2026): the label is never pressed, and every page is a row
+   * under it. The first page of each of the first three families is the portal's own list,
+   * pulled by Portal sync, so it is named for the portal and wears the sync arrows; the
+   * department's own lists beside it are the Active ones.
+   */
+  { id: "students", name: "Portal students", icon: Users, group: "Students", badge: RefreshCw },
+  // Beside Portal students, in the same family.
   // Both halves of the registrar check: whether admissions still agrees with us about who
   // a student is, and whether the registrar registered them in the sections we placed them
   // in. Course Registration was a page of its own; it was the same table over the same
   // students, so it is a filter on this one now.
-  { id: "cohorts", name: "Cohorts", icon: ListChecks, group: "Portal validation", parent: "students" },
-  { id: "courses", name: "Courses", icon: BookOpen, group: "Portal validation" },
+  { id: "cohorts", name: "Cohorts", icon: ListChecks, group: "Students" },
+  { id: "courses", name: "Portal courses", icon: BookOpen, group: "Courses", badge: RefreshCw },
   // The department's own register: one row per CRN, not per course. It was called Active
   // courses, which is what it was taken in by — a course brings its CRNs with it — but not
   // what it lists, and a UE or a teacher read as a fact of the row it sat on.
-  { id: "active-courses", name: "Active CRNs", icon: BookMarked, group: "Portal validation", parent: "courses" },
+  { id: "active-courses", name: "Active CRNs", icon: BookMarked, group: "Courses" },
   // The course once, per semester: its hours, its lead and the lead's weeks (18 Nov 2026).
-  { id: "course-plans", name: "Active courses", icon: BookCopy, group: "Portal validation", parent: "courses" },
-  { id: "teachers", name: "Teachers", icon: GraduationCap, group: "Portal validation" },
+  { id: "course-plans", name: "Active courses", icon: BookCopy, group: "Courses" },
+  { id: "teachers", name: "Portal teachers", icon: GraduationCap, group: "Teachers", badge: RefreshCw },
   // The department's own list, chosen from the portal's or brought from the part-time database.
-  { id: "active-teachers", name: "Active teachers", icon: UserCheck, group: "Portal validation", parent: "teachers" },
+  { id: "active-teachers", name: "Active teachers", icon: UserCheck, group: "Teachers" },
   // The part-time teachers' own records: profiles, requisitions, time sheets. It was an
   // application of its own beside this one, which put half of what is known about a
   // teacher behind a different front door.
-  { id: "part-time-teachers", name: "Part-time Teachers", icon: Contact, group: "Portal validation", parent: "teachers" },
+  { id: "part-time-teachers", name: "Part-time Teachers", icon: Contact, group: "Teachers" },
   // When each teacher can and can't teach, collected once a semester for the Semester plan.
-  { id: "teacher-preferences", name: "Timetable preferences", icon: CalendarHeart, group: "Portal validation", parent: "teachers" },
+  { id: "teacher-preferences", name: "Timetable preferences", icon: CalendarHeart, group: "Teachers" },
   // Where a semester is made and managed; the pages under it pick one.
-  { id: "semesters", name: "Semesters", icon: CalendarDays, group: "Timetables" },
+  { id: "semesters", name: "Semesters", icon: CalendarDays, group: "Semesters" },
   // The department's own timetable, drawn before the registrar books it: the source a
   // semester starts from, sent to the timetabling team and later held against the portal.
-  { id: "plan", name: "Semester plan", icon: CalendarCheck, group: "Timetables", parent: "semesters" },
+  { id: "plan", name: "Semester plan", icon: CalendarCheck, group: "Semesters" },
   // The department's whole week, one semester at a time. It was a screen opened from a
   // row of the list; it is where an afternoon of moving classes is spent, so it is a page.
-  { id: "timetable", name: "Semester Timetable", icon: CalendarRange, group: "Timetables", parent: "semesters" },
+  { id: "timetable", name: "Semester Timetable", icon: CalendarRange, group: "Semesters" },
   // The same week with the rooms down the side: what is in a room, and when it is free.
-  { id: "rooms", name: "Rooms", icon: DoorOpen, group: "Timetables", parent: "semesters" },
+  { id: "rooms", name: "Rooms", icon: DoorOpen, group: "Semesters" },
   // The timetable request itself: the sections a semester is taught in, and how full they
   // are. It is what the semester above it publishes, not a check against the registrar.
-  { id: "groups", name: "Groups & CRNs", icon: ListTree, group: "Timetables" },
+  { id: "groups", name: "Groups & CRNs", icon: ListTree, group: "Groups & CRNs" },
   // The shape those CRNs are hung on: the sets a cohort is split into and the groups
   // inside them. It was a dialog; it is the most consequential thing here, so it is a page.
-  { id: "group-schema", name: "Group schema", icon: Blocks, group: "Timetables", parent: "groups" },
+  { id: "group-schema", name: "Group schema", icon: Blocks, group: "Groups & CRNs" },
   // How full every group is: the Capacity sheet the workbooks carried, kept live.
-  { id: "capacity", name: "Capacity", icon: GaugeCircle, group: "Timetables", parent: "groups" },
+  { id: "capacity", name: "Capacity", icon: GaugeCircle, group: "Groups & CRNs" },
   // What every teacher is carrying: the workbook's Teacher Hours sheet, on a page. It
   // belongs to the request rather than to the teacher list, which is why it sits here.
-  { id: "teacher-hours", name: "Teacher hours", icon: Clock3, group: "Timetables", parent: "groups" },
-  { id: "announcements", name: "Announcements", icon: Megaphone, group: "Timetables" },
+  { id: "teacher-hours", name: "Teacher hours", icon: Clock3, group: "Groups & CRNs" },
+  { id: "announcements", name: "Announcements", icon: Megaphone, group: "Groups & CRNs" },
   /*
    * Budget: what the department's teaching costs and who owes it. The two pages were under
    * Teachers and Groups & CRNs; they answer the same question for the same people — the
@@ -148,7 +154,7 @@ const FILLS = new Set<PageId>(["groups", "group-schema", "part-time-teachers", "
 
 const TITLES: Record<PageId, { title: string; blurb?: string }> = {
   students: {
-    title: "Students",
+    title: "Portal students",
   },
   groups: {
     title: "Groups & CRNs",
@@ -178,7 +184,7 @@ const TITLES: Record<PageId, { title: string; blurb?: string }> = {
     blurb: "How full every group is: its seats, who is in it, and where there is room. Each bar is the group's own seats — the line is the last one — so what spills past it is over.",
   },
   courses: {
-    title: "Courses",
+    title: "Portal courses",
     blurb: "The term's CRNs as the portal lists them — what everything else checks against, so keep the department's filter synced. Add the courses the department deals with to Active CRNs; a course brings its CRNs with it.",
   },
   "active-courses": {
@@ -190,7 +196,7 @@ const TITLES: Record<PageId, { title: string; blurb?: string }> = {
     blurb: "Every course the department teaches this semester, once: its CM, TD and TP hours, the teacher who leads it, and the weeks the lead laid its sessions out in. The Semester plan proposes and checks those weeks.",
   },
   teachers: {
-    title: "Teachers",
+    title: "Portal teachers",
     blurb: "The portal's staff list, pulled by filter — choose the teachers the department deals with and add them to Active teachers. Personal contact details never leave the portal.",
   },
   "active-teachers": {

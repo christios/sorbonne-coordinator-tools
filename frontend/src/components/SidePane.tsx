@@ -5,10 +5,10 @@ export type SidePaneItem = {
   id: string;
   name: string;
   icon: LucideIcon;
-  /** Pages that belong together. A new one starts a fresh sub-heading in the pane. */
+  /** Pages that belong together. A new one starts a fresh label in the pane. */
   group?: string;
-  /** A page that lives under another: shown indented beneath it, as a sub-tab. */
-  parent?: string;
+  /** A small mark in the icon's corner: the sync arrows on the pages Portal sync fills. */
+  badge?: LucideIcon;
 };
 
 /**
@@ -54,17 +54,28 @@ export function SidePane({
     return () => window.removeEventListener("keydown", close);
   }, [drawer]);
 
+  /*
+   * Two kinds of line, and only two (user, 8 Dec 2026): a family's label in small grey
+   * capitals, which is never pressed, and a page, which always is — every page the same
+   * row with its icon, the first of a family included. Pages used to hang indented under
+   * the first page of their family, and that first page, flush left above them, read as a
+   * heading: people did not know it could be opened.
+   */
   const list = (narrow: boolean, picked: () => void = () => {}) =>
     items.map((item, index) => {
       const Icon = item.icon;
+      const Badge = item.badge;
       const active = item.id === activeId;
       const startsGroup = Boolean(item.group) && item.group !== items[index - 1]?.group;
       return (
         <div key={item.id} className="contents">
-          {startsGroup && !narrow ? (
-            <p className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-[#8a94a4]">
-              {item.group}
-            </p>
+          {startsGroup ? (
+            narrow ? (
+              // Narrowed to its icons, a family is a hairline above its first page.
+              index > 0 ? <hr className="mx-2 my-1 border-[#edf0f4]" aria-hidden="true" /> : null
+            ) : (
+              <p className="px-3 pb-0.5 pt-3.5 text-[11px] font-semibold uppercase tracking-wide text-[#8a94a4]">{item.group}</p>
+            )
           ) : null}
           <button
             type="button"
@@ -74,24 +85,22 @@ export function SidePane({
             }}
             title={item.name}
             aria-current={active ? "page" : undefined}
-            // A sub-page is a smaller line under its parent: tighter, lighter, closer.
-            className={`flex items-center rounded-md text-left ${
-              narrow
-                ? "justify-center px-2 py-2"
-                : item.parent
-                  ? "ml-7 gap-2 border-l-2 py-1 pl-2.5 pr-3 text-[13px]"
-                  : "gap-3 py-2 px-3 text-sm"
-            } ${
-              active
-                ? `bg-[#e8edf3] font-semibold text-[#1f4e79] ${item.parent ? "border-[#1f4e79]" : ""}`
-                : `font-medium text-[#424956] hover:bg-[#f2f7fb] hover:text-[#1f4e79] ${item.parent ? "border-[#e4e8ef]" : ""}`
+            className={`group flex items-center rounded-md text-left ${narrow ? "justify-center px-2 py-2" : "gap-3 px-3 py-1.5 text-sm"} ${
+              active ? "bg-[#e8edf3] font-semibold text-[#1f4e79]" : "font-medium text-[#424956] hover:bg-[#f2f7fb] hover:text-[#1f4e79]"
             }`}
           >
-            <Icon
-              size={narrow ? 17 : item.parent ? 13 : 16}
-              className={`shrink-0 ${item.parent && !narrow ? "text-[#5b7a9a]" : "text-[#1f4e79]"}`}
-              aria-hidden="true"
-            />
+            <span className="relative inline-flex shrink-0">
+              <Icon size={narrow ? 17 : 16} className="text-[#1f4e79]" aria-hidden="true" />
+              {Badge ? (
+                // Cut out of the row's own colour, as it stands: open, hovered or at rest.
+                <span
+                  className={`absolute -bottom-1 -right-1.5 inline-flex rounded-full p-px ${active ? "bg-[#e8edf3]" : "bg-white group-hover:bg-[#f2f7fb]"}`}
+                  aria-hidden="true"
+                >
+                  <Badge size={10} strokeWidth={3} className="text-[#1f4e79]" />
+                </span>
+              ) : null}
+            </span>
             {narrow ? <span className="sr-only">{item.name}</span> : <span className="truncate">{item.name}</span>}
           </button>
         </div>

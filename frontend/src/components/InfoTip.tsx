@@ -233,12 +233,12 @@ export function TipPill({ children }: { children: ReactNode }) {
 
 /** Each page with the icon it has in the sidebar, so a page named in a bubble is the one found there. */
 const PAGES = {
-  Students: Users,
+  "Portal students": Users,
   Cohorts: ListChecks,
-  Courses: BookOpen,
+  "Portal courses": BookOpen,
   "Active CRNs": BookMarked,
   "Active courses": BookCopy,
-  Teachers: GraduationCap,
+  "Portal teachers": GraduationCap,
   "Active teachers": UserCheck,
   "Part-time Teachers": Contact,
   "Timetable preferences": CalendarHeart,

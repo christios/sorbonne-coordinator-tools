@@ -335,7 +335,7 @@ export function ActiveCourses({
             onSelectedChange={setSelected}
             renderCell={renderCell}
             onRowClick={setEditing}
-            empty={`Nothing registered for ${semester?.name ?? "this semester"} yet. Choose its courses on the Courses page and their CRNs come with them.`}
+            empty={`Nothing registered for ${semester?.name ?? "this semester"} yet. Choose its courses on the Portal courses page and their CRNs come with them.`}
             toolbar={
               <>
                 <button

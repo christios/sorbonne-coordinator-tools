@@ -234,9 +234,12 @@ describe("students and their timetables in one place", () => {
     renderApp();
     const pane = await screen.findByRole("complementary", { name: /students and timetables/i });
 
-    for (const name of ["Students", "Groups & CRNs", "Semesters", "Semester plan"]) {
+    for (const name of ["Portal students", "Groups & CRNs", "Semesters", "Semester plan"]) {
       expect(within(pane).getByRole("button", { name })).toBeTruthy();
     }
+    // A family's name is a label, never a button (8 Dec 2026).
+    expect(within(pane).queryByRole("button", { name: "Students" })).toBeNull();
+    expect(within(pane).getByText("Students").tagName).toBe("P");
     // The Student Hub is hidden for now: Announcements only ever edited it.
     expect(within(pane).queryByRole("button", { name: "Announcements" })).toBeNull();
   });
@@ -275,7 +278,7 @@ describe("students and their timetables in one place", () => {
     expect(screen.queryByText("Timetable uploads are not configured")).toBeNull();
 
     // The roster is this application's own, so a missing platform must not close it.
-    await open(/^Students$/);
+    await open(/^Portal students$/);
     expect(await screen.findByRole("combobox", { name: "View" })).toBeTruthy();
   });
 });

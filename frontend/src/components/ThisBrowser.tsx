@@ -39,7 +39,7 @@ export function ThisBrowser() {
             ? "Reading…"
             : held
               ? `${held} student${held === 1 ? "" : "s"} named in this browser${syncedAt ? `, last synced ${describeAge(syncedAt)}` : ""}.`
-              : "No names in this browser yet. Sync on the Students page to fill them in."}
+              : "No names in this browser yet. Sync on the Portal students page to fill them in."}
         </p>
         {forgotten ? <p className="mt-2 text-sm text-[#2f6b3d]">Forgotten. Sync again and the names come back.</p> : null}
         <button

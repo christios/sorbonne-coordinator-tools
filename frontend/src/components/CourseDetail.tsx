@@ -804,7 +804,7 @@ export function CourseDetail({
           </span>
         ) : null}
         {!card.active ? (
-          <span className={`${chip} bg-[#fdf9ee] text-[#8a6116]`} title="Choose it on the Courses page so it carries a UE and a parent CRN">
+          <span className={`${chip} bg-[#fdf9ee] text-[#8a6116]`} title="Choose it on the Portal courses page so it carries a UE and a parent CRN">
             Not on the active list
           </span>
         ) : null}

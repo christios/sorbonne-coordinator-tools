@@ -206,7 +206,7 @@ export function CoursePlansPage() {
         noun="courses"
         renderCell={renderCell}
         onRowClick={(row) => setOpenCode(row.courseCode)}
-        empty={`No course is active in ${semesterName} yet. Choose its courses on the Courses page.`}
+        empty={`No course is active in ${semesterName} yet. Choose its courses on the Portal courses page.`}
         toolbar={
           <span className="flex items-center gap-2 text-sm text-[#475467]">
             <InfoTip label="How course plans work" title="Active courses">

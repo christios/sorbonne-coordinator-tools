@@ -608,7 +608,7 @@ export function ActiveTeachers({
           onSelectedChange={setSelected}
           renderCell={cell}
           onRowClick={onOpenTeacher}
-          empty={`Nobody active in ${semester?.name ?? "this semester"} yet. Bring teachers over from another semester in Settings, beside the semester, choose them on the Teachers page, or add them from the part-time database.`}
+          empty={`Nobody active in ${semester?.name ?? "this semester"} yet. Bring teachers over from another semester in Settings, beside the semester, choose them on the Portal teachers page, or add them from the part-time database.`}
           toolbar={
             <>
               {/*
