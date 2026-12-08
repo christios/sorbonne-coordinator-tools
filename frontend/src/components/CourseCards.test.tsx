@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CourseCards } from "@/components/CourseCards";
+import * as coursePlans from "@/services/coursePlans";
 import * as lists from "@/services/portalLists";
 import * as publication from "@/services/publication";
 import { EMPTY_REQUEST } from "@/services/studentDatabase";
@@ -341,7 +342,10 @@ describe("a section taught in more than one stretch", () => {
 
     const card = (await screen.findByRole("article", { name: "TD 1 MATH001" })) as HTMLElement;
     expect(within(card).getByText("2 parts")).toBeTruthy();
-    expect(within(card).getByTitle("Its parts make 45 h, what the course asks").textContent).toBe("45 h");
+    // Words, not one more hours pill like the parts' own (8 Dec 2026).
+    const total = within(card).getByTitle("Its parts make 45 h, what the course asks");
+    expect(total.textContent).toBe("Total45 h");
+    expect(total.className).not.toMatch(/rounded-full/);
     for (const [number, hours] of [["1", "30 h"], ["2", "15 h"]]) {
       const part = within(card).getByRole("button", { name: `Edit TD 1 MATH001, part ${number}` });
       expect(within(part).getByTitle(`Part ${number}`).textContent).toBe(number);
@@ -358,7 +362,7 @@ describe("a section taught in more than one stretch", () => {
     show();
 
     const card = (await screen.findByRole("article", { name: "TD 1 MATH001" })) as HTMLElement;
-    expect(within(card).getByTitle("Its parts make 40 h — the course asks 45 h").textContent).toBe("40 h of 45 h");
+    expect(within(card).getByTitle("Its parts make 40 h — the course asks 45 h").textContent).toBe("Total40 h of 45 h");
   });
 
   it("opens the half that was pressed, not whichever came first", async () => {
@@ -620,5 +624,52 @@ describe("hours set for the course, and a card's own (23 Nov 2026)", () => {
     // Each row says its sessions, the course's 1.5 h.
     expect(own.textContent).toContain("1.5h sessions");
     expect(follows.textContent).toContain("1.5h sessions");
+  });
+});
+
+describe("a set's line says how much of what the course asks its lead's weeks lay out (8 Dec 2026)", () => {
+  const weeks = (from: number, to: number) => Object.fromEntries(Array.from({ length: to - from + 1 }, (_, at) => [String(from + at), 1]));
+  const plan = (laid: Record<string, number> | null): coursePlans.CoursePlan => ({
+    courseCode: "MATH001",
+    title: "Pre-calculus 1",
+    coefficient: "",
+    active: true,
+    components: { CM: { hours: null, length: null }, TD: { hours: 30, length: 2 }, TP: { hours: null, length: null } },
+    hoursUpdatedAt: "",
+    hoursUpdatedBy: "",
+    leadId: "lead",
+    leadName: "Samar Ghantous",
+    leadSetAt: "",
+    leadSetBy: "",
+    weeks: laid ? { TD: laid } : {},
+    note: "",
+    answeredAt: laid ? "2026-11-24T08:00:00Z" : "",
+    answeredBy: laid ? "Samar Ghantous" : "",
+    answerSource: laid ? "lead" : "",
+  });
+  const showWith = (course: coursePlans.CoursePlan) => {
+    vi.spyOn(lists, "fetchTermLinks").mockResolvedValue({ "term-1": "262710" });
+    vi.spyOn(coursePlans, "fetchCoursePlans").mockResolvedValue({ termCode: "262710", weeks: [], courses: [course] });
+    show();
+  };
+
+  it("ticks it when the weeks make the hours", async () => {
+    showWith(plan(weeks(1, 15)));
+    const tag = await screen.findByRole("button", { name: /Laid out/ });
+    expect(tag.textContent).toBe("Laid out 30 h of 30 h");
+    expect(tag.className).toMatch(/2e7d55/);
+  });
+
+  it("says how far off in amber when they don't", async () => {
+    showWith(plan(weeks(1, 12)));
+    const tag = await screen.findByRole("button", { name: /Laid out/ });
+    expect(tag.textContent).toBe("Laid out 24 h of 30 h");
+    expect(tag.className).toMatch(/8a6116/);
+  });
+
+  it("says when the lead hasn't laid them out yet", async () => {
+    showWith(plan(null));
+    const tag = await screen.findByRole("button", { name: /Not laid out yet/ });
+    expect(tag.title).toBe("Waiting for Samar Ghantous to lay it out. Open the course to see its weeks.");
   });
 });

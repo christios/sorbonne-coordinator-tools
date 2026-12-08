@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Check,
+  CalendarClock,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -31,6 +32,7 @@ import {
   figure,
   hoursIn,
   hoursLaidOut,
+  answeredWords,
   planStanding,
   rowsOf,
   rowWords,
@@ -500,24 +502,24 @@ function WhoButton({ name, onShowGroup }: { name: string; onShowGroup: () => voi
 }
 
 /**
- * A section's parts' hours together, on the group's line in the hours column, as an hours pill
- * above the parts' own (user, 8 Dec 2026: one pill rather than "15 h of the course's 15 h"
- * beside the group's name): ticked when they make what the course asks, amber "12 h of 15 h"
- * when they don't, amber too when a part says no hours.
+ * A section's parts' hours together, on the group's line in the hours column (user, 8 Dec 2026).
+ * Words rather than a pill — "Total 15 h" — so it never reads as one more part (the parts
+ * below wear the hours pills): a green tick when they make what the course asks, amber
+ * "Total 12 h of 15 h" when they don't, amber too when a part says no hours.
  */
 function PartsHours({ together, asked, dim }: { together: number | null; asked: number | null; dim: boolean }) {
+  const words = "inline-flex items-center gap-1 whitespace-nowrap text-xs";
   if (together === null) {
     return (
-      <span className={`${PILL} text-xs ${dim ? TONE.gone : FIGURE.warn}`} title="A part says no hours, so the section's load can't be counted">
-        <AlertTriangle size={11} aria-hidden="true" className="shrink-0" /> Not every part has hours
+      <span className={`${words} font-semibold ${dim ? "text-[#c8d0da]" : "text-[#8a6116]"}`} title="A part says no hours, so the section's load can't be counted">
+        <AlertTriangle size={12} aria-hidden="true" className="shrink-0" /> Not every part has hours
       </span>
     );
   }
   const adds = asked === null || Math.abs(together - asked) <= 0.001;
-  const Icon = asked === null ? Clock3 : adds ? Check : AlertTriangle;
   return (
     <span
-      className={`${PILL} text-xs ${dim ? TONE.gone : adds ? FIGURE.hours : FIGURE.warn}`}
+      className={words}
       title={
         asked === null
           ? `Its parts make ${figure(together)} h in all; the course asks no hours`
@@ -526,8 +528,15 @@ function PartsHours({ together, asked, dim }: { together: number | null; asked: 
             : `Its parts make ${figure(together)} h — the course asks ${figure(asked)} h`
       }
     >
-      <Icon size={11} aria-hidden="true" className="shrink-0" />
-      {adds ? `${figure(together)} h` : `${figure(together)} h of ${figure(asked)} h`}
+      <span className={dim ? "text-[#c8d0da]" : "text-[#8a94a4]"}>Total</span>
+      <span className={`font-semibold ${dim ? "text-[#c8d0da]" : adds ? "text-[#171717]" : "text-[#8a6116]"}`}>
+        {adds ? `${figure(together)} h` : `${figure(together)} h of ${figure(asked)} h`}
+      </span>
+      {dim || asked === null ? null : adds ? (
+        <Check size={12} aria-hidden="true" className="shrink-0 text-[#2e7d55]" />
+      ) : (
+        <AlertTriangle size={12} aria-hidden="true" className="shrink-0 text-[#8a6116]" />
+      )}
     </span>
   );
 }
@@ -653,8 +662,12 @@ function SectionList({ children, faded = false }: { children: ReactNode; faded?:
 }
 
 /**
- * A set's share of its course's plan gone wrong, said on the set's line — "No session length in
- * Groups & CRNs yet" — and fixed in the course's record, which the tag opens.
+ * A set's share of its course's plan, on the set's line (user, 8 Dec 2026: "add the laid out
+ * hours to the set header"): how much of what the course asks of this component the lead's
+ * weeks lay out — ticked green when they make it, amber when short or over, teal with the
+ * period's mark when a period's shorter sessions left it short — "Not laid out yet" while the
+ * lead hasn't, and a problem with the hours themselves before any of it. The tag opens the
+ * course's record, where the weeks are.
  */
 function PlanIssue({
   plan,
@@ -672,36 +685,78 @@ function PlanIssue({
   const differing = held?.exceptions?.length ?? 0;
   // A problem first; else how many sections carry a figure of their own.
   const issue = held?.issue || (differing ? `${differing} section${differing === 1 ? "" : "s"} differ${differing === 1 ? "s" : ""} from the course` : "");
-  if (!issue) {
-    // Laid out, and left short by Ramadan's shorter sessions (7 Dec 2026): by how much, until the lead makes it up.
-    const short = plan && component && planStanding(plan).state === "answered" ? rowsOf(plan).filter((row) => row.component === component) : [];
-    let icon: string | undefined;
-    const words = short.flatMap((row) => {
-      const left = (row.held.hours ?? 0) - hoursLaidOut(plan!, plan!.weeks, row.key, plan!.lengths ?? {});
-      const taken = shortenedBy(plan!, plan!.weeks, row.key, plan!.lengths ?? {}, weeks);
-      icon ??= taken[0]?.icon;
-      return left > 0.01 && taken.length ? [`${rowWords(row.key)} ${figure(left)} h short: ${taken.map((each) => each.label).join(", ")}`] : [];
-    });
-    if (!words.length) return null;
+  if (issue) {
     return (
       <button
         type="button"
         onClick={onOpen}
-        title={`${words.join("; ")}. Its shorter sessions count at their real length: the lead makes the time up in other weeks. Open the course to see its weeks.`}
-        className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#e6f4f1] px-2 py-0.5 text-[11px] font-semibold text-[#1f6f62] hover:underline"
+        title={`${issue}. Open the course to set what this set asks.`}
+        className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#fdf6e3] px-2 py-0.5 text-[11px] font-semibold text-[#8a6116] hover:underline"
       >
-        <PeriodMark name={icon} size={11} /> {words.join(" · ")}
+        <AlertTriangle size={11} aria-hidden="true" /> {issue}
       </button>
     );
   }
+  if (!plan || !component) return null;
+  // The component's rows: itself, or each part of its groups taught in parts, together here.
+  const rows = rowsOf(plan).filter((row) => row.component === component);
+  if (!rows.length) return null;
+  const tag = "inline-flex max-w-full items-center gap-1 truncate rounded-full px-2 py-0.5 text-[11px] font-semibold hover:underline";
+  const perGroup = component === "CM" ? "" : " a group";
+  if (planStanding(plan).state !== "answered") {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        title={`${answeredWords(plan)}. Open the course to see its weeks.`}
+        className={`${tag} border border-dashed border-[#cfd6df] bg-white text-[#667085]`}
+      >
+        <CalendarClock size={11} aria-hidden="true" /> Not laid out yet
+      </button>
+    );
+  }
+  const each = rows.map((row) => {
+    const laid = hoursLaidOut(plan, plan.weeks, row.key, plan.lengths ?? {});
+    const asked = row.held.hours ?? 0;
+    return { row, laid, asked, taken: laid < asked - 0.01 ? shortenedBy(plan, plan.weeks, row.key, plan.lengths ?? {}, weeks) : [] };
+  });
+  const laid = each.reduce((sum, entry) => sum + entry.laid, 0);
+  const asked = each.reduce((sum, entry) => sum + entry.asked, 0);
+  const taken = each.flatMap((entry) => entry.taken);
+  // Each part on its own: its teacher teaches its hours, so one part short and the next over
+  // by as much is not a course that adds up (PHYS-015, 8 Dec 2026).
+  const off = (entry: (typeof each)[number]) => Math.abs(entry.laid - entry.asked) > 0.01;
+  const adds = !each.some(off);
+  const short = each.some((entry) => entry.laid < entry.asked - 0.01) && !each.some((entry) => entry.laid > entry.asked + 0.01);
+  const icon = taken[0]?.icon;
+  const detail = [
+    ...(rows.length > 1 ? each.map((entry) => `${rowWords(entry.row.key)}: ${figure(entry.laid)} h of ${figure(entry.asked)} h`) : []),
+    ...taken.map((entry) => `${entry.label}'s shorter sessions take ${figure(entry.hours)} h`),
+  ];
+  // Said by part when the parts don't each add up: "part 1 9.25 of 10 h · part 2 5.75 of 5 h".
+  const words =
+    adds || rows.length === 1
+      ? `${figure(laid)} h of ${figure(asked)} h`
+      : each.map((entry) => `part ${entry.row.part} ${figure(entry.laid)} of ${figure(entry.asked)} h`).join(" · ");
+  // The period's colour and mark only when its shorter sessions are the whole of what is missing.
+  const byPeriod = short && taken.length > 0 && Math.abs(asked - laid - taken.reduce((sum, entry) => sum + entry.hours, 0)) <= 0.01;
+  const tone = adds ? "bg-[#e7f4ec] text-[#2e7d55]" : byPeriod ? "bg-[#e6f4f1] text-[#1f6f62]" : "bg-[#fdf6e3] text-[#8a6116]";
   return (
     <button
       type="button"
       onClick={onOpen}
-      title={`${issue}. Open the course to set what this set asks.`}
-      className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#fdf6e3] px-2 py-0.5 text-[11px] font-semibold text-[#8a6116] hover:underline"
+      title={`${[
+        `The lead's weeks lay out ${figure(laid)} h of the ${figure(asked)} h${perGroup} the course asks of ${component}`,
+        ...detail,
+        adds ? "" : byPeriod ? "The lead makes the time up in other weeks" : short ? "Short of what the course asks" : "Not what the course asks",
+        "Open the course to see its weeks",
+      ]
+        .filter(Boolean)
+        .join(". ")}.`}
+      className={`${tag} ${tone}`}
     >
-      <AlertTriangle size={11} aria-hidden="true" /> {issue}
+      {adds ? <Check size={11} aria-hidden="true" /> : byPeriod ? <PeriodMark name={icon} size={11} /> : <AlertTriangle size={11} aria-hidden="true" />}
+      Laid out {words}
     </button>
   );
 }

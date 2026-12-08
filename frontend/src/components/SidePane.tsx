@@ -74,7 +74,7 @@ export function SidePane({
               // Narrowed to its icons, a family is a hairline above its first page.
               index > 0 ? <hr className="mx-2 my-1 border-[#edf0f4]" aria-hidden="true" /> : null
             ) : (
-              <p className="px-3 pb-0.5 pt-3.5 text-[11px] font-semibold uppercase tracking-wide text-[#8a94a4]">{item.group}</p>
+              <p className="px-3 pb-0.5 pt-3 text-[11px] font-semibold uppercase tracking-wide text-[#8a94a4]">{item.group}</p>
             )
           ) : null}
           <button
@@ -85,7 +85,7 @@ export function SidePane({
             }}
             title={item.name}
             aria-current={active ? "page" : undefined}
-            className={`group flex items-center rounded-md text-left ${narrow ? "justify-center px-2 py-2" : "gap-3 px-3 py-1.5 text-sm"} ${
+            className={`group flex items-center rounded-md text-left ${narrow ? "justify-center px-2 py-2" : "gap-3 px-3 py-1 text-sm"} ${
               active ? "bg-[#e8edf3] font-semibold text-[#1f4e79]" : "font-medium text-[#424956] hover:bg-[#f2f7fb] hover:text-[#1f4e79]"
             }`}
           >
@@ -113,7 +113,7 @@ export function SidePane({
         aria-label={label}
         className={`hidden shrink-0 flex-col border-r border-[#d9dee7] bg-white lg:flex ${collapsed ? "w-16" : "w-64"}`}
       >
-        <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
+        <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-3">
           <div className={`flex items-center ${collapsed ? "justify-center" : "justify-between"} pb-1 pt-2`}>
             {collapsed ? null : (
               <p className="px-3 text-[11px] font-semibold uppercase tracking-wide text-[#8a94a4]">{heading}</p>
@@ -166,7 +166,7 @@ export function SidePane({
                 <X size={16} aria-hidden="true" />
               </button>
             </div>
-            <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3 pt-0">
+            <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-3 pt-0">
               {list(false, () => setDrawer(false))}
             </nav>
             {footer ? <div className="shrink-0 border-t border-[#edf0f4] p-3">{footer}</div> : null}
