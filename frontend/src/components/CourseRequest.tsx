@@ -227,7 +227,7 @@ function sectionsOf(set: CardSet): HeldSection[] {
       if (!section || section.retired) return [];
       const group = row.group.label.trim();
       const named = group.toUpperCase().startsWith(set.scope.code.toUpperCase()) ? group : `${set.scope.code} ${group}`;
-      const label = (row.parts ?? 1) > 1 ? `${named} · part ${section.part || 1}` : named;
+      const label = (row.parts ?? 1) > 1 ? `${named} · part ${row.partNumber ?? 1}` : named;
       return [{ key: `${row.group.id}:${row.course.id}:${section.majorId}:${section.part || 1}`, row, section, label, crn: section.crn.trim() }];
     });
 }

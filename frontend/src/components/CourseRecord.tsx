@@ -496,7 +496,7 @@ function TaughtIn({ card, nameOf }: { card: CourseCard; nameOf: (teacherId: stri
                     <span className="text-[#667085]">{staff || <Nothing />}</span>
                     {section?.hours ? <span className="text-xs tabular-nums text-[#98a2b3]">{section.hours} h</span> : null}
                     {row.parts && row.parts > 1 ? (
-                      <span className="text-xs text-[#1f4e79]">part {row.section?.part} of {row.parts}</span>
+                      <span className="text-xs text-[#1f4e79]">part {row.partNumber} of {row.parts}</span>
                     ) : null}
                   </li>
                 );

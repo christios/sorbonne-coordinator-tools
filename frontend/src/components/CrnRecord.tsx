@@ -244,7 +244,7 @@ export function CrnRecord({
                       <span className="ml-2 text-xs font-normal text-[#98a2b3]">{card.termName}</span>
                       {entry.parts && entry.parts > 1 ? (
                         <span className="ml-2 text-xs font-normal text-[#1f4e79]">
-                          part {entry.section?.part} of {entry.parts}
+                          part {entry.partNumber} of {entry.parts}
                         </span>
                       ) : null}
                     </p>

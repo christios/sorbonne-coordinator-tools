@@ -41,6 +41,7 @@ from sqlalchemy.engine import Connection, Engine
 
 from sorbonne.services.coordinator_directory import name_for
 from sorbonne.services.semester_plans import shortening_on, teaching_mondays
+from sorbonne.services.student_database import in_taught_order
 
 COMPONENTS = ("CM", "TD", "TP")
 #: A row of a course's weeks: a component ("CM"), or one part of the groups of it taught in parts
@@ -255,9 +256,15 @@ def groups_figures(connection: Connection, term: str) -> dict[str, dict[str, dic
                 entry[kind].append(number)
     sections: dict[tuple[str, str], list[Any]] = defaultdict(list)
     for cell in connection.execute(
+        # With the first day the registrar teaches each part, which puts a section's parts in the
+        # order Groups & CRNs lists them: `in_taught_order`.
         text("""SELECT c.course_id, c.group_id, g.label, c.part, c.crn, c.teacher_id, c.teacher,
-                       c.hours, c.duration, c.retired, c.not_taught
+                       c.hours, c.duration, c.retired, c.not_taught,
+                       (SELECT MIN(m.meets_on) FROM term_links t
+                        JOIN facility_meetings m ON m.term_code = t.portal_term_code AND m.crn = c.crn
+                        WHERE t.term_id = s.term_id) AS starts_on
                 FROM group_crns c JOIN scope_groups g ON g.id = c.group_id
+                JOIN cohort_scopes s ON s.id = g.scope_id
                 WHERE c.course_id = ANY(:ids)"""),
         {"ids": list(courses)},
     ).mappings():
@@ -287,7 +294,9 @@ def _sections_said(
     split: dict[tuple[str, str, int], list[Any]] = defaultdict(list)
     taught: dict[tuple[str, str], dict[str, int]] = defaultdict(lambda: {"whole": 0, "split": 0})
     for (course_id, _group), parts in sections.items():
-        live = sorted((part for part in parts if not part["retired"]), key=lambda part: part["part"])
+        # In the order they are taught, as Groups & CRNs numbers them: a tutorial entered second
+        # half first has the half taught first as its part 1 here too.
+        live = [part for part in in_taught_order(parts) if not part["retired"]]
         if not live or any(part["not_taught"] for part in parts):
             continue
         course = courses[course_id]
@@ -531,6 +540,8 @@ def _plan(
 ) -> dict[str, Any]:
     """A course's plan for a semester, as every page reads it: its hours from Groups & CRNs, and
     how long its sessions last in the weeks a period shortens them."""
+    # The semester's teaching weeks are 1 to `count`; none set, and every week a plan holds is kept.
+    count = len(weeks or [])
     return {
         "courseCode": row["course_code"],
         "title": row["title"] or "",
@@ -547,9 +558,12 @@ def _plan(
         "leadName": names.get(row["lead_id"] or "", ""),
         "leadSetAt": row["lead_set_at"] or "",
         "leadSetBy": name_for(row["lead_set_by"]) if row["lead_set_by"] else "",
-        "weeks": _layout(row["weeks"]),
+        # Only the semester's weeks. S2 2026-27 had 17 when its leads laid it out (24 Nov 2026), then
+        # 15 (30 Nov): the totals counted sessions the grid had no column for, and a save was refused
+        # for them (user, 8 Dec 2026). Left out, unsaid (the user's wish): the next save lets them go.
+        "weeks": _in_semester(_layout(row["weeks"]), count),
         # Only the weeks whose sessions last other than the component's usual length.
-        "lengths": _lengths(row["lengths"]),
+        "lengths": _in_semester(_lengths(row["lengths"]), count),
         "note": row["note"] or "",
         # Why the weeks run unevenly over the semester, when the lead's step asked.
         "paceReason": row["pace_reason"] or "",
@@ -557,7 +571,7 @@ def _plan(
         "cmFirst": bool(row["cm_first"]),
         "tdBeforeTp": bool(row["td_before_tp"]),
         # The sessions that are exams: {"TD": {"8": [2]}}, the second TD session of week 8.
-        "exams": _exams(row["exams"]),
+        "exams": _in_semester(_exams(row["exams"]), count),
         "answeredAt": row["answered_at"] or "",
         "answeredBy": (
             names.get(row["lead_id"] or "", "")
@@ -566,6 +580,17 @@ def _plan(
         ),
         "answerSource": row["answer_source"] or "",
     }
+
+
+def _in_semester(by_row: dict[str, dict[str, Any]], count: int) -> dict[str, dict[str, Any]]:
+    """A plan's weeks, lengths or exams in the semester's weeks 1 to `count` alone; all of them
+    while the semester has no weeks set."""
+    if not count:
+        return by_row
+    kept = {
+        row: {week: held for week, held in by_week.items() if int(week) <= count} for row, by_week in by_row.items()
+    }
+    return {row: by_week for row, by_week in kept.items() if by_week}
 
 
 _PLANS = """
