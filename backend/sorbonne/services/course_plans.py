@@ -540,6 +540,8 @@ def _plan(
 ) -> dict[str, Any]:
     """A course's plan for a semester, as every page reads it: its hours from Groups & CRNs, and
     how long its sessions last in the weeks a period shortens them."""
+    # The semester's teaching weeks are 1 to `count`; none set, and every week a plan holds is kept.
+    count = len(weeks or [])
     return {
         "courseCode": row["course_code"],
         "title": row["title"] or "",
@@ -556,9 +558,12 @@ def _plan(
         "leadName": names.get(row["lead_id"] or "", ""),
         "leadSetAt": row["lead_set_at"] or "",
         "leadSetBy": name_for(row["lead_set_by"]) if row["lead_set_by"] else "",
-        "weeks": _layout(row["weeks"]),
+        # Only the semester's weeks. S2 2026-27 had 17 when its leads laid it out (24 Nov 2026), then
+        # 15 (30 Nov): the totals counted sessions the grid had no column for, and a save was refused
+        # for them (user, 8 Dec 2026). Left out, unsaid (the user's wish): the next save lets them go.
+        "weeks": _in_semester(_layout(row["weeks"]), count),
         # Only the weeks whose sessions last other than the component's usual length.
-        "lengths": _lengths(row["lengths"]),
+        "lengths": _in_semester(_lengths(row["lengths"]), count),
         "note": row["note"] or "",
         # Why the weeks run unevenly over the semester, when the lead's step asked.
         "paceReason": row["pace_reason"] or "",
@@ -566,7 +571,7 @@ def _plan(
         "cmFirst": bool(row["cm_first"]),
         "tdBeforeTp": bool(row["td_before_tp"]),
         # The sessions that are exams: {"TD": {"8": [2]}}, the second TD session of week 8.
-        "exams": _exams(row["exams"]),
+        "exams": _in_semester(_exams(row["exams"]), count),
         "answeredAt": row["answered_at"] or "",
         "answeredBy": (
             names.get(row["lead_id"] or "", "")
@@ -575,6 +580,17 @@ def _plan(
         ),
         "answerSource": row["answer_source"] or "",
     }
+
+
+def _in_semester(by_row: dict[str, dict[str, Any]], count: int) -> dict[str, dict[str, Any]]:
+    """A plan's weeks, lengths or exams in the semester's weeks 1 to `count` alone; all of them
+    while the semester has no weeks set."""
+    if not count:
+        return by_row
+    kept = {
+        row: {week: held for week, held in by_week.items() if int(week) <= count} for row, by_week in by_row.items()
+    }
+    return {row: by_week for row, by_week in kept.items() if by_week}
 
 
 _PLANS = """

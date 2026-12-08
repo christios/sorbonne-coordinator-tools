@@ -309,6 +309,35 @@ def test_a_groups_parts_are_numbered_in_the_order_they_are_taught(client: TestCl
             clear(connection)
 
 
+def test_sessions_in_weeks_the_semester_no_longer_has_are_not_counted(client: TestClient):
+    """Semester 2 had 17 weeks when its leads laid it out, then 15 (user, 8 Dec 2026): the totals
+    counted the sessions of weeks 16 and 17, which the grid had no column for, and saving the step
+    again was refused for them."""
+    _groups(MATH, "CM", "8", "2")
+    laid = client.put(
+        f"{AT}/{TERM}/{MATH}/weeks",
+        json={
+            "weeks": {"CM": {"1": 1, "13": 1, "14": 2}},
+            "lengths": {"CM": {"14": [3, 2]}},
+            "exams": {"CM": {"14": [1]}},
+        },
+    )
+    assert laid.status_code == status.HTTP_200_OK, laid.text
+    with engine_for(TEST_DATABASE_URL).begin() as connection:
+        connection.execute(text("UPDATE plan_terms SET weeks = 13 WHERE term_code = :t"), {"t": TERM})
+
+    plan = _course(client.get(f"{AT}/{TERM}").json(), MATH)
+    # Week 14 is gone from the semester: nothing of its sessions is counted, or said.
+    assert plan["weeks"] == {"CM": {"1": 1, "13": 1}}
+    assert plan["lengths"] == {} and plan["exams"] == {}
+    assert "outside" not in plan
+
+    # The lead's step sends back what it was given: saved, and week 14 goes with the save.
+    saved = client.put(f"{AT}/{TERM}/{MATH}/weeks", json={"weeks": plan["weeks"]})
+    assert saved.status_code == status.HTTP_200_OK, saved.text
+    assert saved.json()["weeks"] == {"CM": {"1": 1, "13": 1}}
+
+
 def test_a_lead_is_picked_by_hand_and_is_one_of_the_departments_teachers(client: TestClient):
     picked = client.patch(f"{AT}/{TERM}/{MATH}", json={"leadId": LEAD})
     assert picked.status_code == status.HTTP_200_OK, picked.text
