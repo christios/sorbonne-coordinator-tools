@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Plus, Search, Trash2 } from "lucide-react";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { ArrowLeft, ChevronDown, ChevronRight, ChevronUp, Copy, Plus, Search, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DateField } from "@/components/DateField";
@@ -32,6 +32,7 @@ import {
   type HolidayRange,
   type LengthInUse,
 } from "@/services/semesterSettings";
+import { useLeaveGuard } from "@/services/leaveGuard";
 import { isoPlus, lengthWords } from "@/services/teacherWishes";
 import { fetchPayCycles, setPayCycle } from "@/services/teachers";
 import { formatDayAndMonth } from "@/services/weekSchedule";
@@ -210,8 +211,15 @@ export function PlanSettingsPage({
     }
     onSave(settings);
   };
-  const [leaving, setLeaving] = useState(false);
-  const back = () => (dirty ? setLeaving(true) : onBack());
+  /*
+   * Work not saved is never dropped without asking (user, 8 Dec 2026): Back, the sidebar, All
+   * apps and closing the tab all stop at "Discard your changes?" while something changed.
+   * What was asked for waits here until the answer.
+   */
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const ask = useCallback((proceed: () => void) => setPending(() => proceed), []);
+  useLeaveGuard(dirty, ask);
+  const back = () => (dirty ? ask(onBack) : onBack());
 
   const theWeeks = semesterWeeks(weekOne, weeks, without);
   const outside = breaksOutside(weekOne, weeks, without);
@@ -310,7 +318,9 @@ export function PlanSettingsPage({
               {problems.length > 1 ? ` (+${problems.length - 1} more)` : ""}
             </span>
           ) : dirty ? (
-            <span className="text-xs font-medium text-[#b54708]">Unsaved changes</span>
+            <span role="status" className="rounded-full bg-[#fdf6e3] px-2 py-0.5 text-xs font-semibold text-[#8a6116]">
+              Not saved yet
+            </span>
           ) : null}
           <button type="button" onClick={back} className={SECONDARY}>
             Cancel
@@ -616,24 +626,69 @@ export function PlanSettingsPage({
                         onIcon={(icon) => setPeriod(key, { icon: icon === "clock" ? undefined : icon })}
                       />
                       {/* Whom it leaves out: the French teachers whose groups meet during the department meeting. */}
-                      <div className="grid gap-1 sm:max-w-md">
+                      {/*
+                        * The picker says how many; the names wrap under it, each with its own ×, so a
+                        * long list (twelve French teachers) reads in full and never pushes the page
+                        * wider (8 Dec 2026).
+                        */}
+                      <div className="grid min-w-0 grid-cols-1 gap-1.5">
                         <span className="text-sm font-medium text-[#344054]">Not for these teachers</span>
-                        <SelectMenu
-                          label="Not for these teachers"
-                          value={(period.notFor ?? []).map((teacher) => teacher.id).join("\n")}
-                          onChange={(joined) => setNotFor(key, joined)}
-                          options={teacherOptions}
-                          multiple
-                          searchable
-                          itemNoun="teacher"
-                          searchPlaceholder="Search teachers"
-                          placeholder="Everybody"
-                        />
+                        <div className="min-w-0 sm:max-w-md">
+                          <SelectMenu
+                            label="Not for these teachers"
+                            value={(period.notFor ?? []).map((teacher) => teacher.id).join("\n")}
+                            onChange={(joined) => setNotFor(key, joined)}
+                            options={teacherOptions}
+                            multiple
+                            searchable
+                            showSelection={false}
+                            itemNoun="teacher"
+                            searchPlaceholder="Search teachers or a course, such as SCEN-101"
+                            placeholder={
+                              period.notFor?.length
+                                ? `${period.notFor.length} teacher${period.notFor.length === 1 ? "" : "s"} · add or take off`
+                                : "Everybody · choose who it is not for"
+                            }
+                          />
+                        </div>
+                        {period.notFor?.length ? (
+                          <ul className="flex flex-wrap gap-1.5" aria-label={`Not for, in ${title}`}>
+                            {period.notFor.map((teacher) => (
+                              <li
+                                key={teacher.id || teacher.name}
+                                className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#e8edf3] py-0.5 pl-2 pr-1 text-xs font-semibold text-[#1f4e79]"
+                              >
+                                <span className="truncate">{teacher.name}</span>
+                                <button
+                                  type="button"
+                                  aria-label={`Take ${teacher.name} off`}
+                                  onClick={() =>
+                                    setNotFor(
+                                      key,
+                                      (period.notFor ?? [])
+                                        .filter((each) => each !== teacher)
+                                        .map((each) => each.id)
+                                        .join("\n"),
+                                    )
+                                  }
+                                  className="rounded-full p-0.5 text-[#5b7a9a] hover:bg-white hover:text-[#a6292f]"
+                                >
+                                  <X size={11} aria-hidden="true" />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                         <span className="text-xs text-[#667085]">Their classes aren't checked against this period, and it isn't shaded on their week.</span>
                       </div>
                       {problem ? <p className="text-xs text-[#a6292f]">{problem}</p> : null}
-                      <button type="button" onClick={() => fold(key, false)} className="w-fit text-xs font-semibold text-[#1f4e79] hover:underline">
-                        Done
+                      {/* Folds the period; nothing is saved until Save, which the bar above says. */}
+                      <button
+                        type="button"
+                        onClick={() => fold(key, false)}
+                        className="inline-flex w-fit items-center gap-1 rounded-md border border-[#b7bec8] bg-white px-2.5 py-1 text-xs font-semibold text-[#344054] hover:bg-[#f8fafc]"
+                      >
+                        <ChevronUp size={13} aria-hidden="true" /> Done
                       </button>
                     </fieldset>
                   ) : null}
@@ -649,16 +704,17 @@ export function PlanSettingsPage({
       </div>
 
       <ConfirmDialog
-        open={leaving}
+        open={pending !== null}
         title="Discard your changes?"
-        description="The settings you changed here are not saved yet."
+        description="The settings you changed here are not saved yet. Press Keep editing, then Save, to keep them."
         confirmLabel="Discard"
         cancelLabel="Keep editing"
         onConfirm={() => {
-          setLeaving(false);
-          onBack();
+          const go = pending;
+          setPending(null);
+          go?.();
         }}
-        onClose={() => setLeaving(false)}
+        onClose={() => setPending(null)}
       />
     </section>
   );

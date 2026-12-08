@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PlanSettingsPage } from "@/components/PlanSettingsPage";
 import * as coursePlans from "@/services/coursePlans";
+import { leave } from "@/services/leaveGuard";
 import * as lists from "@/services/portalLists";
 import type { Plan } from "@/services/semesterPlans";
 import {
@@ -192,11 +193,25 @@ describe("leaving the page", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Week 3, 25 Jan: make it a break" }));
-    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    expect(screen.getByText("Not saved yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Semesters" }));
     expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops the sidebar and All apps too while something is not saved, and goes on when told (8 Dec 2026)", () => {
+    page(BARE);
+    const went = vi.fn();
+    leave(went);
+    expect(went).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Week 3, 25 Jan: make it a break" }));
+    act(() => leave(went));
+    expect(went).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(went).toHaveBeenCalledTimes(2);
   });
 });
 

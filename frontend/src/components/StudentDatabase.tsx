@@ -29,6 +29,7 @@ import { SemesterTimetable } from "@/components/SemesterTimetable";
 import { StaffMenu } from "@/components/StaffMenu";
 import { StudentRoster } from "@/components/StudentRoster";
 import { SidePane } from "@/components/SidePane";
+import { leave } from "@/services/leaveGuard";
 import { placeOf, rememberPlace } from "@/services/lastPlace";
 import { ViewBar } from "@/components/ViewBar";
 import { usePageState } from "@/components/usePageState";
@@ -418,7 +419,8 @@ export function StudentDatabase({ onOpenSettings }: { onOpenSettings?: (section:
         heading="Students and timetables"
         items={PAGES.filter(({ id }) => !HIDDEN_PAGES.has(id)).map(({ id, name, icon, group, ...rest }) => ({ id, name, icon, group, ...rest }))}
         activeId={page}
-        onSelect={(id) => openPage(id as PageId)}
+        // Through the leave guard: a page holding unsaved work asks first (8 Dec 2026).
+        onSelect={(id) => leave(() => openPage(id as PageId))}
         // Who is signed in, and their settings, belong at the foot of whichever pane is
         // on screen — inside a tool that is this one, not the launcher's.
         footer={<StaffMenu variant="sidebar" onOpenSettings={onOpenSettings} />}

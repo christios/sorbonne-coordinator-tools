@@ -688,9 +688,12 @@ describe("the CRN menu of a section", () => {
 
     fireEvent.click(await screen.findByLabelText("Edit TD 2 MATH001"));
     fireEvent.click(await screen.findByRole("combobox", { name: "CRN for TD 2 MATH001" }));
-    expect(await screen.findByRole("option", { name: /^23223 · Pre-calculus 1 G1 TD/ })).toBeTruthy();
-    expect(screen.getByRole("option", { name: /^23224 · Pre-calculus 1 G2 TD/ })).toBeTruthy();
+    // The name in a pill beside the number; the teacher in grey after it.
+    const first = await screen.findByRole("option", { name: /^23223/ });
+    expect(within(first).getByText("Pre-calculus 1 G1 TD").className).toMatch(/rounded-full/);
+    expect(within(first).getByText("Samar Ghantous")).toBeTruthy();
+    expect(within(screen.getByRole("option", { name: /^23224/ })).getByText("Pre-calculus 1 G2 TD")).toBeTruthy();
     // A CRN the portal gives no name keeps its number alone.
-    expect(screen.getByRole("option", { name: /^23999/ }).textContent).not.toContain("·");
+    expect(screen.getByRole("option", { name: /^23999/ }).querySelector(".rounded-full")).toBeNull();
   });
 });

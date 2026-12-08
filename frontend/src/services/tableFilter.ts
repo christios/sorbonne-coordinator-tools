@@ -165,7 +165,12 @@ export function optionFilterFn(value: string, filter: FilterModel): boolean {
 export function multiOptionFilterFn(values: string[], filter: FilterModel): boolean {
   if (filter.values.length === 0) return true;
   if (!values) return false;
-  const shared = intersection(values, filter.values);
+  // Case aside, as a one-option column already reads it: a typed "fys" finds "FYS" (8 Dec 2026).
+  const asked = filter.values.map((value) => value.toLowerCase());
+  const shared = intersection(
+    [...new Set(values.map((value) => value.toLowerCase()))],
+    asked,
+  );
   switch (filter.operator) {
     case "include":
     case "include any of":
@@ -175,9 +180,9 @@ export function multiOptionFilterFn(values: string[], filter: FilterModel): bool
     case "exclude if any of":
       return !(shared.length > 0);
     case "include all of":
-      return shared.length === filter.values.length;
+      return shared.length === new Set(asked).size;
     case "exclude if all":
-      return !(shared.length === filter.values.length);
+      return !(shared.length === new Set(asked).size);
     default:
       return true;
   }

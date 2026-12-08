@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { FillBlock, type FillReport } from "@/components/FillBlock";
 import { InfoTip } from "@/components/InfoTip";
 import { Modal } from "@/components/Modal";
-import { SelectMenu } from "@/components/SelectMenu";
+import { SelectMenu, type SelectOption } from "@/components/SelectMenu";
 import { anticipatedOf, cardSubRows, type Card, type CardSet, type SectionRow } from "@/services/courseCards";
 import { MUTUALIZED_WORDS, type ActiveTeacher, type TermCrns } from "@/services/portalLists";
 import type { CrnVerdict, GroupClash } from "@/services/publication";
@@ -446,18 +446,20 @@ export function SectionDialog({
   };
 
   // The portal's CRNs of this course in this semester, the one already held first.
-  const crnOptions = portal
+  const crnOptions: SelectOption[] = portal
     ? Object.entries(portal.crns)
         .filter(([, known]) => known.courseCode.toUpperCase() === card.code.toUpperCase())
         .sort(([left], [right]) => left.localeCompare(right, undefined, { numeric: true }))
         .map(([crn, known]) => ({
           value: crn,
-          // With the CRN's own name as the portal lists it, which says which group it is
-          // ("Elements of Calculus GA-CM"): the number alone said nothing (user, 8 Dec 2026).
-          label: known.title.trim() ? `${crn} · ${known.title.trim()}` : crn,
-          searchText: known.teacherName,
-          badge: known.status === "in_portal" ? known.teacherName || undefined : "no longer listed",
-          badgeTone: "muted" as const,
+          label: crn,
+          // With the CRN's own name as the portal lists it, in a pill, which says which group it
+          // is ("Elements of Calculus GA-CM"): the number alone said nothing (user, 8 Dec 2026).
+          // The teacher, or that the portal no longer lists it, in grey after it.
+          searchText: `${known.title} ${known.teacherName}`,
+          badge: known.title.trim() || undefined,
+          badgeTone: "accent",
+          detail: known.status === "in_portal" ? known.teacherName || undefined : "no longer listed",
         }))
     : [];
   if (draft.crn && !crnOptions.some((option) => option.value === draft.crn)) {

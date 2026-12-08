@@ -5,8 +5,6 @@ import { SelectMenu } from "@/components/SelectMenu";
 import type { Filter } from "@/services/filterSummary";
 import type { PortalField } from "@/services/scenRosters";
 
-/** Past this many codes a list needs searching rather than scrolling. */
-const SEARCHABLE_FROM = 12;
 
 /**
  * Compose a registrar search from the fields the portal offers.
@@ -91,7 +89,7 @@ function FilterRow({
             label={label}
             multiple
             itemNoun="code"
-            searchable={field.options.length > SEARCHABLE_FROM}
+            searchable
             searchPlaceholder={`Search ${label.toLowerCase()}`}
             placeholder={`Any ${label.toLowerCase()}`}
             value={chosen.join("\n")}

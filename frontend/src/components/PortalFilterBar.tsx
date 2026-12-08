@@ -174,7 +174,7 @@ export function PortalFilterBar({
             label="Portal filter"
             value={filterId}
             placeholder={available.length ? "Choose a portal filter…" : "No portal filters yet"}
-            searchable={available.length > 12}
+            searchable
             options={available.map((candidate) => ({
               value: candidate.id,
               label: candidate.name,

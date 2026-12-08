@@ -1,6 +1,6 @@
 import { Popover } from "radix-ui";
-import { Check, ListFilter, X } from "lucide-react";
-import { useState } from "react";
+import { Check, ListFilter, Search, X } from "lucide-react";
+import { useRef, useState } from "react";
 
 /** One way of narrowing a list, and how many it would leave with the others already chosen. */
 export type FilterOption<T extends string> = { value: T; label: string; count: number };
@@ -23,11 +23,39 @@ export function FilterMenu<T extends string>({
   teachers?: { options: FilterOption<string>[]; chosen: string; onChoose: (teacherId: string) => void };
 }) {
   const [open, setOpen] = useState(false);
+  // Searched like every filter's list, and ticked in runs with Shift (user, 8 Dec 2026).
+  const [query, setQuery] = useState("");
+  const anchor = useRef<T | null>(null);
+  const said = (label: string) => label.toLowerCase().includes(query.trim().toLowerCase());
   const active = chosen.length + (teachers?.chosen ? 1 : 0);
-  const shown = options.filter((option) => option.count > 0 || chosen.includes(option.value));
-  const teacherOptions = (teachers?.options ?? []).filter((option) => option.count > 0 || option.value === teachers?.chosen);
+  const shown = options.filter((option) => (option.count > 0 || chosen.includes(option.value)) && said(option.label));
+  const teacherOptions = (teachers?.options ?? []).filter((option) => (option.count > 0 || option.value === teachers?.chosen) && said(option.label));
+  const tick = (value: T, run: boolean) => {
+    const order = shown.map((option) => option.value);
+    const from = run && anchor.current !== null ? order.indexOf(anchor.current) : -1;
+    const to = order.indexOf(value);
+    anchor.current = value;
+    if (from < 0 || to < 0 || from === to) {
+      onToggle(value);
+      return;
+    }
+    // The run takes the state the pressed one takes: only those not there yet change.
+    const ticking = !chosen.includes(value);
+    for (const each of order.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+      if (chosen.includes(each) !== ticking) onToggle(each);
+    }
+  };
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
+          setQuery("");
+          anchor.current = null;
+        }
+      }}
+    >
       <Popover.Trigger asChild>
         <button
           type="button"
@@ -52,6 +80,17 @@ export function FilterMenu<T extends string>({
           collisionPadding={12}
           className="z-[100] max-h-[min(28rem,var(--radix-popover-content-available-height))] min-w-[14rem] overflow-y-auto rounded-lg border border-[#d9dee7] bg-white p-1 shadow-lg outline-none"
         >
+          <label className="relative block px-1 pb-1 pt-1">
+            <span className="sr-only">Search the filters</span>
+            <Search size={13} className="pointer-events-none absolute left-3 top-3 text-[#98a2b3]" aria-hidden="true" />
+            <input
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search"
+              className="w-full rounded border border-[#d0d5dd] py-1 pl-7 pr-2 text-sm focus:border-[#1f4e79] focus:outline-none"
+            />
+          </label>
           <p className="px-2.5 pb-1 pt-1.5 text-xs font-semibold uppercase tracking-wide text-[#667085]">Show only</p>
           {shown.map((option) => {
             const on = chosen.includes(option.value);
@@ -61,7 +100,10 @@ export function FilterMenu<T extends string>({
                 type="button"
                 role="menuitemcheckbox"
                 aria-checked={on}
-                onClick={() => onToggle(option.value)}
+                onMouseDown={(event) => {
+                  if (event.shiftKey) event.preventDefault();
+                }}
+                onClick={(event) => tick(option.value, event.shiftKey)}
                 className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm ${
                   on ? "font-semibold text-[#1f4e79]" : "text-[#344054] hover:bg-[#f5f7fa]"
                 }`}

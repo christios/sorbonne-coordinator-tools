@@ -20,6 +20,7 @@ import { useStaffUser } from "@/components/useStaffUser";
 import { appsFor } from "@/routes/apps";
 import { handbookUrl } from "@/routes/handbookRoute";
 import { ToolId, toolFromLocation, type SettingsSection } from "@/routes/toolRoute";
+import { leave } from "@/services/leaveGuard";
 import { getRun, isRunning, subscribe } from "@/services/syncRun";
 import {
   BatchRosterPreview,
@@ -173,7 +174,7 @@ export function App() {
             {activeTool ? (
               <button
                 type="button"
-                onClick={showAllApps}
+                onClick={() => leave(showAllApps)}
                 aria-label="All apps"
                 className="inline-flex shrink-0 items-center gap-2 rounded-md border border-[#d9dee7] bg-white px-2.5 py-2 text-sm font-semibold text-[#1f4e79] shadow-sm hover:bg-[#f2f7fb] sm:mr-1 sm:px-3"
               >

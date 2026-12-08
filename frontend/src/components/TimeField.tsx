@@ -136,7 +136,9 @@ export function TimeField({ label, value, onChange, trailing }: TimeFieldProps) 
   const [pickerOpen, setPickerOpen] = useState(false);
 
   return (
-    <div className="relative grid gap-1">
+    // A column that may be narrower than the picker's own wish (206 px), so two of them share
+    // half a card without spilling over the next box (8 Dec 2026).
+    <div className="relative grid min-w-0 grid-cols-1 gap-1">
       <label id={labelId} htmlFor={fieldId} className="text-sm font-medium text-[#344054]">{label}</label>
       <div className="relative">
         <ThemeProvider theme={coordinatorTimePickerTheme}>

@@ -219,19 +219,40 @@ export function SelectMenu({ label, value, onChange, options, placeholder, trail
     : options;
   const hasMoreSearchResults = searchable && !normalizedQuery && options.length > visibleOptions.length;
 
-  const toggleOption = (option: SelectOption) => {
+  /*
+   * Shift-click ticks a run (user, 8 Dec 2026: "allow shift tick for faster ticking"): every
+   * option from the one pressed last to this one, as the list stands on screen, takes the
+   * state this one takes — ticked, or not.
+   */
+  const anchor = useRef<string | null>(null);
+  const toggleOption = (option: SelectOption, run = false) => {
     if (!multiple) {
       onChange(option.value);
       setIsOpen(false);
       return;
     }
-    const next = selectedValues.includes(option.value)
-      ? selectedValues.filter((item) => item !== option.value)
-      : [...selectedValues, option.value];
+    const ticking = !selectedValues.includes(option.value);
+    const order = visibleOptions.map((each) => each.value);
+    const from = run && anchor.current !== null ? order.indexOf(anchor.current) : -1;
+    const to = order.indexOf(option.value);
+    anchor.current = option.value;
+    if (from >= 0 && to >= 0 && from !== to) {
+      const span = order.slice(Math.min(from, to), Math.max(from, to) + 1).filter(Boolean);
+      const kept = ticking ? selectedValues : selectedValues.filter((item) => !span.includes(item));
+      const added = ticking ? span.filter((item) => !selectedValues.includes(item)) : [];
+      onChange([...kept, ...added].join("\n"));
+      return;
+    }
+    const next = ticking ? [...selectedValues, option.value] : selectedValues.filter((item) => item !== option.value);
     onChange(next.join("\n"));
   };
 
-  useEffect(() => { if (!isOpen) setQuery(""); }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen) {
+      setQuery("");
+      anchor.current = null;
+    }
+  }, [isOpen]);
 
   /*
    * Close when the pointer goes down anywhere else.
@@ -357,7 +378,11 @@ export function SelectMenu({ label, value, onChange, options, placeholder, trail
               role="option"
               aria-selected={selectedValues.includes(option.value)}
               key={option.value || "blank"}
-              onClick={() => toggleOption(option)}
+              // Shift held: no text selection across the list, and the run is ticked.
+              onMouseDown={(event) => {
+                if (event.shiftKey) event.preventDefault();
+              }}
+              onClick={(event) => toggleOption(option, event.shiftKey)}
               className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-normal transition-colors ${selectedValues.includes(option.value) ? "bg-[#e8edf3] font-semibold text-[#1f4e79]" : "text-[#344054] hover:bg-[#f7f8fa]"}`}
             >
               {multiple ? <span aria-hidden="true" className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${selectedValues.includes(option.value) ? "border-[#1f4e79] bg-[#1f4e79] text-white" : "border-[#98a2b3] bg-white"}`}>{selectedValues.includes(option.value) ? "✓" : ""}</span> : null}

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 
@@ -262,5 +263,41 @@ describe("a multi-select says what is chosen", () => {
     render(<SelectMenu label="Course" value="" onChange={vi.fn()} options={options} searchable defaultOpen />);
 
     expect(screen.getByRole("listbox", { name: "Course" }).style.maxHeight).not.toBe("");
+  });
+});
+
+describe("ticking a run with Shift (8 Dec 2026)", () => {
+  const options = ["A", "B", "C", "D", "E"].map((value) => ({ value, label: `Option ${value}` }));
+  function Held({ start = "" }: { start?: string }) {
+    const [value, setValue] = useState(start);
+    return <SelectMenu label="Pick" multiple value={value} onChange={setValue} options={options} />;
+  }
+
+  it("ticks every option from the one pressed last to the one Shift-pressed", () => {
+    render(<Held />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Pick" }));
+    fireEvent.click(screen.getByRole("option", { name: "Option B" }));
+    fireEvent.click(screen.getByRole("option", { name: "Option D" }), { shiftKey: true });
+    expect(["A", "B", "C", "D", "E"].map((value) => screen.getByRole("option", { name: `Option ${value}` }).getAttribute("aria-selected"))).toEqual([
+      "false",
+      "true",
+      "true",
+      "true",
+      "false",
+    ]);
+  });
+
+  it("unticks the run when the Shift-pressed one was ticked", () => {
+    render(<Held start={"A\nB\nC\nD\nE"} />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Pick" }));
+    fireEvent.click(screen.getByRole("option", { name: "Option E" }));
+    fireEvent.click(screen.getByRole("option", { name: "Option C" }), { shiftKey: true });
+    expect(["A", "B", "C", "D", "E"].map((value) => screen.getByRole("option", { name: `Option ${value}` }).getAttribute("aria-selected"))).toEqual([
+      "true",
+      "true",
+      "false",
+      "false",
+      "false",
+    ]);
   });
 });

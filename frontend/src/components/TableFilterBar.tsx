@@ -1,4 +1,4 @@
-import { FunnelPlus, FunnelX, Keyboard, List, X } from "lucide-react";
+import { FunnelPlus, FunnelX, Keyboard, List, Search, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useState } from "react";
 
@@ -118,9 +118,17 @@ function AddFilter<C extends ColumnMeta>({
   hasFilters: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const shown = columns.filter((column) => matching(column.displayName, query));
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+    >
       <Popover.Trigger asChild>
         <button
           type="button"
@@ -138,8 +146,10 @@ function AddFilter<C extends ColumnMeta>({
           sideOffset={6}
           className="z-[100] w-56 rounded-md border border-[#d9dee7] bg-white p-1 shadow-lg"
         >
-          <ul>
-            {columns.map((column) => (
+          <MenuSearch value={query} onChange={setQuery} label="Search the columns" />
+          {!shown.length ? <p className="px-2.5 py-1.5 text-sm text-[#667085]">No column by that name.</p> : null}
+          <ul className="max-h-80 overflow-y-auto">
+            {shown.map((column) => (
               <li key={column.id}>
                 <button
                   type="button"
@@ -187,8 +197,8 @@ function FilterChip<C extends ColumnMeta>({
 
       <span className="border-l border-[#cfe0ef]">
         <ChipMenu label={`${column.displayName} operator`} value={filter.operator}>
-          {(close) =>
-            operators.map((operator) => (
+          {(close, query) =>
+            operators.filter((operator) => matching(operator, query)).map((operator) => (
               <button
                 key={operator}
                 type="button"
@@ -223,6 +233,28 @@ function FilterChip<C extends ColumnMeta>({
   );
 }
 
+/**
+ * The search box every menu of the filters opens with (user, 8 Dec 2026: "every dropdown in
+ * the options for the filters has a search field"), focused, so a menu is typed into at once.
+ */
+function MenuSearch({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  return (
+    <label className="relative mb-1 block">
+      <span className="sr-only">{label}</span>
+      <Search size={13} className="pointer-events-none absolute left-2 top-2 text-[#98a2b3]" aria-hidden="true" />
+      <input
+        autoFocus
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="Search"
+        className="w-full rounded border border-[#d0d5dd] py-1 pl-7 pr-2 text-sm focus:border-[#1f4e79] focus:outline-none"
+      />
+    </label>
+  );
+}
+
+const matching = (words: string, query: string) => words.toLowerCase().includes(query.trim().toLowerCase());
+
 /** The middle of a chip: a label that opens a small menu under it. */
 function ChipMenu({
   label,
@@ -231,12 +263,19 @@ function ChipMenu({
 }: {
   label: string;
   value: string;
-  children: (close: () => void) => React.ReactNode;
+  children: (close: () => void, query: string) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+    >
       <Popover.Trigger asChild>
         <button
           type="button"
@@ -252,7 +291,8 @@ function ChipMenu({
           sideOffset={6}
           className="z-[100] w-56 rounded-md border border-[#d9dee7] bg-white p-1 shadow-lg"
         >
-          {children(() => setOpen(false))}
+          <MenuSearch value={query} onChange={setQuery} label={`Search ${label}`} />
+          {children(() => setOpen(false), query)}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -278,21 +318,87 @@ function ChipValue<C extends ColumnMeta>({
 }) {
   const pair = OPERATORS[filter.type][filter.operator]?.target === "multiple";
   const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState("");
 
+  /*
+   * Every chip can be typed into rather than chosen from (user, 8 Dec 2026: "I always want the
+   * option to have the small keyboard in case I want to type by hand"). A list chip takes its
+   * values typed, a comma or a new line between — a pasted column of CRNs works — each matched
+   * to the list's own spelling where it is on it.
+   */
   if (column.type === "option" || column.type === "multiOption") {
+    if (typing) {
+      const read = (text: string) =>
+        text
+          .split(/[,;\n\t]+/)
+          .map((each) => each.trim())
+          .filter(Boolean)
+          .map((each) => options.find((option) => option.value.toLowerCase() === each.toLowerCase())?.value ?? each);
+      return (
+        <span className="flex items-center gap-1 py-0.5">
+          <input
+            aria-label={`${column.displayName} values, typed`}
+            value={typed}
+            autoFocus
+            onChange={(event) => {
+              setTyped(event.target.value);
+              onValues(read(event.target.value));
+            }}
+            // A column pasted from a sheet comes a value a line; a line box would run them
+            // together, so its lines become commas.
+            onPaste={(event) => {
+              const pasted = event.clipboardData.getData("text");
+              if (!/[\r\n]/.test(pasted)) return;
+              event.preventDefault();
+              const box = event.currentTarget;
+              const at = box.selectionStart ?? typed.length;
+              const end = box.selectionEnd ?? at;
+              const next = `${typed.slice(0, at)}${pasted.trim().split(/\s*[\r\n]+\s*/).join(", ")}${typed.slice(end)}`;
+              setTyped(next);
+              onValues(read(next));
+            }}
+            placeholder="Type values, a comma between"
+            className="w-56 rounded border border-[#cbd5e1] px-2 py-1 text-sm"
+          />
+          <button
+            type="button"
+            aria-label={`Choose ${column.displayName} values from the list instead`}
+            title="Choose from the list instead"
+            onClick={() => setTyping(false)}
+            className="rounded p-1 text-[#98a2b3] hover:bg-[#f2f7fb] hover:text-[#1f4e79]"
+          >
+            <List size={14} aria-hidden="true" />
+          </button>
+        </span>
+      );
+    }
     // Sized to what it holds, within reason: the chip is there to be read.
     return (
-      <span className="inline-block min-w-[11rem] max-w-[24rem] py-0.5">
-        <SelectMenu
-          label={`${column.displayName} value`}
-          multiple
-          itemNoun="value"
-          searchable={options.length > 12}
-          placeholder="Choose…"
-          value={filter.values.join("\n")}
-          onChange={(next) => onValues(next.split("\n").filter(Boolean))}
-          options={options}
-        />
+      <span className="flex items-center gap-1 py-0.5">
+        <span className="inline-block min-w-[11rem] max-w-[24rem]">
+          <SelectMenu
+            label={`${column.displayName} value`}
+            multiple
+            itemNoun="value"
+            searchable
+            placeholder="Choose…"
+            value={filter.values.join("\n")}
+            onChange={(next) => onValues(next.split("\n").filter(Boolean))}
+            options={options}
+          />
+        </span>
+        <button
+          type="button"
+          aria-label={`Type ${column.displayName} values instead`}
+          title="Type values instead"
+          onClick={() => {
+            setTyped(filter.values.join(", "));
+            setTyping(true);
+          }}
+          className="rounded p-1 text-[#98a2b3] hover:bg-[#f2f7fb] hover:text-[#1f4e79]"
+        >
+          <Keyboard size={14} aria-hidden="true" />
+        </button>
       </span>
     );
   }
@@ -332,7 +438,7 @@ function ChipValue<C extends ColumnMeta>({
         <span className="inline-block min-w-[11rem] max-w-[24rem]">
           <SelectMenu
             label={`${column.displayName} value`}
-            searchable={options.length > 12}
+            searchable
             placeholder="Choose…"
             value={filter.values[0] ?? ""}
             onChange={(next) => onValues(next ? [next] : [])}
