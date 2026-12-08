@@ -8,7 +8,7 @@ import type { ActiveCrn } from "@/services/portalLists";
 import { EMPTY_REQUEST, EMPTY_SECTION, type CohortCatalogue } from "@/services/studentDatabase";
 import type { WishSemester, Wishes } from "@/services/teacherWishes";
 import type { Plan } from "@/services/semesterPlans";
-import { briefOf, buildBriefPdf, cellWords, printable } from "@/services/timetableBrief";
+import { briefOf, buildBriefPdf, cellParts, cellWords, offDueWords, printable, sessionsLine, shorterWarning } from "@/services/timetableBrief";
 import { buildBriefWorkbook } from "@/services/timetableBriefWorkbook";
 import { requestSheets } from "@/services/timetableExport";
 
@@ -56,9 +56,14 @@ const PLAN = {
     "CM:2": { hours: 15, length: 1.5, teachers: ["Nadia New"], groups: ["CM A"], crns: ["31002"] },
   },
   weeks: {
-    "CM:1": { "1": 2, "2": 2, "3": 1, "4": 1, "5": 1, "6": 1, "7": 1, "8": 1, "9": 1, "10": 1 },
+    "CM:1": { "1": 2, "2": 2, "3": 2, "4": 2, "5": 2, "6": 2, "7": 2, "8": 2, "9": 2, "10": 2 },
     "CM:2": { "11": 2, "12": 2, "13": 2, "14": 2, "10": 1 },
-    TD: { "2": 1, "3": 1, "4": 1, "5": 1, "6": 1, "7": 1, "8": 2, "9": 1, "10": 1, "11": 1, "12": 1, "13": 1, "14": 1 },
+    TD: { "2": 1, "3": 1, "4": 1, "5": 1, "6": 1, "7": 1, "8": 2, "9": 1, "10": 1, "11": 1, "12": 1, "13": 1 },
+  },
+  // Ramadan's weeks 3 to 6: a 1.5 h session lasts 1.25 h, as the server works it out.
+  shorter: {
+    "CM:1": { "3": 1.25, "4": 1.25, "5": 1.25, "6": 1.25 },
+    TD: { "3": 1.25, "4": 1.25, "5": 1.25, "6": 1.25 },
   },
   lengths: { TD: { "8": [1.5, 3] } },
   exams: { TD: { "8": [2] } },
@@ -74,13 +79,23 @@ const PLAN_SETTINGS = {
   weeks: 14,
   without: ["2027-04-05"],
   holidays: [{ date: "2027-03-31", label: "Eid al-Fitr" }],
-  periods: [{ label: "Ramadan", from: "2027-02-08", to: "2027-03-09", days: [1, 2, 3, 4, 5], endsBy: "15:00", longest: 90, blockFrom: "", blockTo: "", dailyMax: null }],
+  periods: [
+    {
+      label: "Ramadan", from: "2027-02-08", to: "2027-03-09", days: [1, 2, 3, 4, 5], endsBy: "15:00", longest: 90, blockFrom: "", blockTo: "", dailyMax: null,
+      shorter: [{ length: 180, cut: 30 }, { length: 90, cut: 15 }],
+    },
+  ],
 } as unknown as Plan;
 
 const mondays = ["2027-01-25", "2027-02-01", "2027-02-08", "2027-02-15", "2027-02-22", "2027-03-01", "2027-03-08", "2027-03-15", "2027-03-22", "2027-03-29", "2027-04-12", "2027-04-19", "2027-04-26", "2027-05-03"];
 const PLANS: CoursePlanSemester = {
   termCode: "262720",
-  weeks: mondays.map((monday, index) => ({ week: index + 1, monday, holidays: index === 9 ? [{ date: "2027-03-31", label: "Eid al-Fitr" }] : [] })),
+  weeks: mondays.map((monday, index) => ({
+    week: index + 1,
+    monday,
+    holidays: index === 9 ? [{ date: "2027-03-31", label: "Eid al-Fitr" }] : [],
+    ...(index >= 2 && index <= 5 ? { shorter: { label: "Ramadan", cuts: [{ length: 1.5, cut: 0.25 }, { length: 3, cut: 0.5 }] } } : {}),
+  })),
   courses: [PLAN],
 };
 
@@ -150,9 +165,22 @@ describe("the timetabling brief", () => {
       ["CM part 2", "15 h"],
       ["TD", "21 h a group"],
     ]);
+    // Each row's hours laid out against its hours due, and what Ramadan's shorter sessions take.
+    expect(algebra.strip.map((row) => [row.laidOut, row.due, row.taken])).toEqual([
+      [28, 30, [{ label: "Ramadan", hours: 2 }]],
+      [13.5, 15, []],
+      [20, 21, [{ label: "Ramadan", hours: 1 }]],
+    ]);
+    expect(algebra.strip.map(offDueWords)).toEqual([
+      "CM part 1: 28 h laid out of 30 h, 2 h short (Ramadan's shorter sessions take 2 h)",
+      "CM part 2: 13.5 h laid out of 15 h, 1.5 h short",
+      "TD: 20 h laid out of 21 h, 1 h short (Ramadan's shorter sessions take 1 h)",
+    ]);
+    // A week of Ramadan counts its sessions shorter.
+    expect(algebra.strip[0].cells["3"]).toEqual({ lengths: [1.25, 1.25], exams: 0, own: false, usual: 1.25 });
     // Each week its sessions with their lengths: week 8's second TD is the 3-hour exam.
-    expect(algebra.strip[2].cells["8"]).toEqual({ lengths: [1.5, 3], exams: 1, own: true });
-    expect(algebra.strip[0].cells["1"]).toEqual({ lengths: [1.5, 1.5], exams: 0, own: false });
+    expect(algebra.strip[2].cells["8"]).toEqual({ lengths: [1.5, 3], exams: 1, own: true, usual: 1.5 });
+    expect(algebra.strip[0].cells["1"]).toEqual({ lengths: [1.5, 1.5], exams: 0, own: false, usual: 1.5 });
     expect(algebra.lines).toEqual(["TD exam in week 8 (2nd session, 3 h)", "In a week with both: CM before TD"]);
     // The course's facts and its lead's words.
     expect([algebra.mutualized, algebra.leadNote, algebra.paceReason]).toEqual(["yes", "Week 8 holds the midterm.", "CM first, to prepare for the TDs"]);
@@ -177,6 +205,7 @@ describe("the timetabling brief", () => {
     ]);
     expect(JSON.stringify(omar)).not.toMatch(/school run|Hospital|far away/);
     // The weeks: week 10, then a week off, then week 11.
+    expect(weeks.slice(2, 3)).toEqual([{ number: 3, monday: "2027-02-08", holidays: [], shorter: "Ramadan" }]);
     expect(weeks.slice(9, 12)).toEqual([
       { number: 10, monday: "2027-03-29", holidays: ["Wed 31 Mar Eid al-Fitr"] },
       { off: "2027-04-05", holidays: [] },
@@ -188,34 +217,79 @@ describe("the timetabling brief", () => {
     const { calendar, periods, holidays, weeks } = brief();
     expect(calendar).toBe("Week 1 starts Mon 25 Jan 2027 · 14 teaching weeks · ends Fri 7 May 2027");
     expect(periods).toEqual([
-      { label: "Ramadan", from: "2027-02-08", to: "2027-03-09", words: "Ramadan, 8 Feb – 9 Mar: classes end by 15:00 · longest class 1h30, Mon–Fri" },
+      {
+        label: "Ramadan",
+        from: "2027-02-08",
+        to: "2027-03-09",
+        words: "Ramadan, 8 Feb – 9 Mar: classes end by 15:00 · longest class 1h30 · shorter sessions: 1h30 lasts 1h15, 3h lasts 2h30, Mon–Fri",
+        shorter: [
+          { length: "1h30", lasts: "1h15" },
+          { length: "3h", lasts: "2h30" },
+        ],
+        weeks: [3, 4, 5, 6],
+      },
     ]);
     expect(holidays).toEqual(["Wed 31 Mar 2027 — Eid al-Fitr"]);
     expect(weeks).toHaveLength(15);
   });
 
-  it("says a period of one day by its date, and the teachers it is not for", () => {
+  it("says a period of one day by its date, never the teachers it is not for", () => {
     const meeting = {
       label: "Department meeting 1", from: "2027-01-27", to: "2027-01-27", days: [3], endsBy: "", longest: null,
       blockFrom: "15:30", blockTo: "17:00", dailyMax: null, notFor: [{ id: "t1", name: "Sara Zaki" }, { id: "t2", name: "Hani Sayes" }],
     };
     const plan = { ...PLAN_SETTINGS, periods: [meeting] } as unknown as Plan;
     const { periods, dates } = briefOf({ sheets: sheets(), semester: "Semester 2 2026-27", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan, made: new Date("2026-11-27T08:00:00Z") });
-    expect(periods.map((period) => period.words)).toEqual([
-      "Department meeting 1, 27 Jan: no classes 15:30–17:00, Wed, not for Sara Zaki, Hani Sayes",
-    ]);
-    // The Excel brief's Dates sheet: a column of whom it is not for.
-    expect(dates.filter((date) => date.kind === "Period").map((date) => [date.name, date.between, date.notFor])).toEqual([
-      ["Department meeting 1", "15:30–17:00", "Sara Zaki, Hani Sayes"],
-    ]);
+    // User, 8 Dec 2026: "no need to mention prof exceptions in periods for everybody".
+    expect(periods.map((period) => period.words)).toEqual(["Department meeting 1, 27 Jan: no classes 15:30–17:00, Wed"]);
+    expect(dates.filter((date) => date.kind === "Period").map((date) => [date.name, date.between])).toEqual([["Department meeting 1", "15:30–17:00"]]);
+    expect(JSON.stringify({ periods, dates })).not.toMatch(/Sara Zaki|Hani Sayes/);
   });
 
-  it("says a week's sessions with their lengths", () => {
-    expect(cellWords([1.5, 1.5])).toBe("2×1.5h");
-    expect(cellWords([1.5])).toBe("1×1.5h");
-    expect(cellWords([1.5, 3])).toBe("1.5+3h");
+  it("says how many sessions a week holds, with a length only for a session lasting otherwise", () => {
+    // User, 8 Dec 2026: the usual length once above the table, only the exceptions in the weeks.
+    expect(cellWords([1.5, 1.5], 1.5)).toBe("2");
+    expect(cellWords([2], 1.5)).toBe("1 × 2h");
+    expect(cellWords([1.5, 3], 1.5)).toBe("1 + 1 × 3h");
+    expect(cellWords([1.5, 1.5, 3, 3], 1.5)).toBe("2 + 2 × 3h");
+    expect(cellParts([1.5, 3], 1.5).map((part) => [part.role, part.odd])).toEqual([
+      ["count", false],
+      ["operator", false],
+      ["count", true],
+      ["operator", true],
+      ["length", true],
+    ]);
+    // A week of Ramadan's shorter sessions: the shorter length is that week's usual one.
+    expect(cellWords([1.25, 1.25], 1.25)).toBe("2");
     // No length on the course yet: the count alone.
-    expect(cellWords([0, 0])).toBe("2");
+    expect(cellWords([0, 0], 0)).toBe("2");
+  });
+
+  it("says each course's usual session length once, above its weeks", () => {
+    const [algebra] = brief().cohorts[0].courses;
+    expect(algebra.strip.map((row) => [row.usual, row.inShorter])).toEqual([
+      [1.5, [{ label: "Ramadan", length: 1.25 }]],
+      [1.5, []],
+      [1.5, [{ label: "Ramadan", length: 1.25 }]],
+    ]);
+    expect(sessionsLine(algebra.strip)).toBe("Each session lasts 1.5 h; 1.25 h in Ramadan's weeks.");
+    // Rows of different lengths, each said.
+    const td = { ...algebra.strip[2], usual: 3, inShorter: [{ label: "Ramadan", length: 2.5 }] };
+    expect(sessionsLine([algebra.strip[0], td])).toBe("Each session lasts: CM part 1: 1.5 h · TD: 3 h; in Ramadan's weeks CM part 1 1.25 h, TD 2.5 h.");
+  });
+
+  it("warns before Part 1 of the shorter sessions, and the courses they leave short", () => {
+    expect(shorterWarning(brief())).toEqual({
+      title: "Shorter sessions in Ramadan",
+      lines: [
+        "Ramadan, weeks 3–6 (8 Feb – 9 Mar): a 1h30 session lasts 1h15, a 3h session lasts 2h30.",
+        expect.stringContaining("each row's hours count it so"),
+        "Short of their hours because of it: MATH-233.",
+      ],
+    });
+    // No period with shorter sessions, no warning.
+    const plan = { ...PLAN_SETTINGS, periods: [] } as unknown as Plan;
+    expect(shorterWarning(briefOf({ sheets: sheets(), semester: "S2", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan }))).toBeNull();
   });
 
   it("says what it could not read", () => {
@@ -228,10 +302,28 @@ describe("the timetabling brief", () => {
     const pdf = await buildBriefPdf(brief());
     const printed = new TextDecoder("latin1").decode(new Uint8Array(pdf));
     expect(printed.startsWith("%PDF")).toBe(true);
-    for (const said of ["Timetabling brief", "Semester at a glance", "Periods for everybody", "1 · Courses", "2 · Teachers", "MATH-233 · Algebra 2", "Mutualized: Maths and Physics together", "Not mutualized", "Lead's note: Week 8 holds the midterm.", "Omar El Dakkak", "No answer yet"]) {
+    for (const said of ["Timetabling brief", "Semester at a glance", "Periods for everybody", "Shorter sessions in Ramadan", "1 · Courses", "Key", "Laid out / due", "28 / 30 h", "2 · Teachers", "MATH-233 · Algebra 2", "Mutualized: Maths and Physics together", "Not mutualized", "Lead's note: Week 8 holds the midterm.", "Omar El Dakkak", "No answer yet"]) {
       expect(printed).toContain(printable(said).replace("·", "·"));
     }
     expect(printed).not.toMatch(/school run|Hospital|far away/);
+  });
+
+  it("sets a busy week of the semester at a glance on as many lines as it needs, never cut", async () => {
+    const busy = {
+      ...PLAN_SETTINGS,
+      holidays: [...PLAN_SETTINGS.holidays, { date: "2027-02-09", label: "Commemoration Day and the National Day long weekend" }],
+      periods: [
+        ...(PLAN_SETTINGS.periods ?? []),
+        { label: "Department meeting 2", from: "2027-02-10", to: "2027-02-10", days: [3], endsBy: "", longest: null, blockFrom: "15:30", blockTo: "17:00", dailyMax: null, notFor: [{ id: "t1", name: "Sara Zaki" }] },
+        { label: "Research seminar on teaching with AI tools", from: "2027-02-11", to: "2027-02-11", days: [4], endsBy: "", longest: null, blockFrom: "12:00", blockTo: "14:00", dailyMax: null },
+      ],
+    } as unknown as Plan;
+    const made = briefOf({ sheets: sheets(), semester: "Semester 2 2026-27", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan: busy, made: new Date("2026-11-27T08:00:00Z") });
+    const pdf = await buildBriefPdf(made);
+    const printed = new TextDecoder("latin1").decode(new Uint8Array(pdf));
+    // Week 3 holds Ramadan, two periods of a day and a holiday: every word of each is set.
+    for (const said of ["shorter sessions", "Department meeting 2", "Research seminar on teaching with AI tools", "National Day long weekend"]) expect(printed).toContain(said);
+    expect(printed).not.toContain("Sara Zaki");
     if (process.env.BRIEF_OUT) writeFileSync(process.env.BRIEF_OUT, new Uint8Array(pdf));
   });
 
@@ -246,8 +338,8 @@ describe("the timetabling brief", () => {
     expect([algebra.exams, algebra.order, algebra.laidOut]).toEqual([["TD exam in week 8 (2nd session, 3 h)"], "In a week with both: CM before TD", true]);
     expect([waves.laidOut, waves.typed]).toEqual([false, ["1 session - weeks 2 to 10"]]);
     expect(made.dates).toEqual([
-      { kind: "Period", name: "Ramadan", from: "2027-02-08", to: "2027-03-09", days: "Mon–Fri", endsBy: "15:00", longest: "1h30", between: "", dailyMax: "", notFor: "", shorter: "" },
-      { kind: "Holiday", name: "Eid al-Fitr", from: "2027-03-31", to: "2027-03-31", days: "1 day", endsBy: "", longest: "", between: "", dailyMax: "", notFor: "", shorter: "" },
+      { kind: "Period", name: "Ramadan", from: "2027-02-08", to: "2027-03-09", days: "Mon–Fri", endsBy: "15:00", longest: "1h30", between: "", dailyMax: "", shorter: "1h30 → 1h15, 3h → 2h30" },
+      { kind: "Holiday", name: "Eid al-Fitr", from: "2027-03-31", to: "2027-03-31", days: "1 day", endsBy: "", longest: "", between: "", dailyMax: "", shorter: "" },
     ]);
     const [nadia, omar] = made.teachers;
     expect(nadia.rows.map((row) => row.kind)).toEqual(["No answer yet"]);
@@ -282,18 +374,27 @@ describe("the timetabling brief", () => {
     const dates = book.getWorksheet("Dates")!;
     expect([4, 5].map((row) => dates.getRow(row).getCell(1).value)).toEqual(["Period", "Holiday"]);
     expect(dates.getCell("F4").value).toBe("15:00");
-    expect(dates.getCell("J3").value).toBe("Not for");
+    expect(dates.getCell("J3").value).toBe("Shorter sessions");
+    expect((dates.getRow(3).values as unknown[]).includes("Not for")).toBe(false);
 
     const classes = book.getWorksheet("Classes")!;
     const heads = (classes.getRow(3).values as unknown[]).slice(1);
-    expect(heads.slice(0, 9)).toEqual(["Cohort", "Course", "Title", "Class", "CRN", "Teacher", "Hours", "Session (h)", "Students"]);
-    expect(heads[9]).toBe("W1\n25 Jan");
-    expect(heads[19]).toBe("Break\n5 Apr");
+    expect(heads.slice(0, 10)).toEqual(["Cohort", "Course", "Title", "Class", "CRN", "Teacher", "Hours", "Laid out (h)", "Session (h)", "Students"]);
+    expect(heads[10]).toBe("W1\n25 Jan");
+    expect(heads[20]).toBe("Break\n5 Apr");
     const td1 = classes.getRow(5);
     expect([td1.getCell(4).value, td1.getCell(5).value]).toEqual(["TD 1", 31010]);
-    // Week 8 is the tenth column on from Cohort's: its TD has the exam.
-    expect(td1.getCell(17).value).toBe("1.5+3h E");
-    expect(classes.getRow(4).getCell(10).value).toBe("2×1.5h");
+    // Week 8 is the eighteenth column: its TD has the exam, one usual session and one of 3 h, as rich text.
+    expect(td1.getCell(18).text).toBe("1 + 1 × 3h E");
+    const runs = (td1.getCell(18).value as { richText: { text: string; font: { bold?: boolean } }[] }).richText;
+    expect(runs.map((run) => [run.text, Boolean(run.font.bold)])).toEqual([["1", true], [" + ", false], ["1", true], [" × ", false], ["3h", false], [" E", true]]);
+    const cm = classes.getRow(4);
+    expect(cm.getCell(11).text).toBe("2");
+    // Ramadan's week 3: two sessions, of the shorter length. The class's hours laid out, red with why when short.
+    expect(cm.getCell(13).text).toBe("2");
+    expect(cm.getCell(8).value).toBe(28);
+    expect(cm.getCell(8).note).toBe("CM part 1: 28 h laid out of 30 h, 2 h short (Ramadan's shorter sessions take 2 h)");
+    expect(classes.getCell(3, 13).note).toBe("Periods: Ramadan (Mon 8 Feb – Tue 9 Mar)\nShorter sessions: Ramadan");
     const waves = classes.getRow(7);
     expect(waves.getCell(2).value).toBe("PHYS-222");
     expect(waves.getCell(heads.indexOf("Lead's weeks") + 1).value).toBe("Not laid out. Typed: 1 session - weeks 2 to 10");

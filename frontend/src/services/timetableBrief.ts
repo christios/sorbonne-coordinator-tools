@@ -18,10 +18,13 @@ import {
   COMPONENTS,
   figure,
   heldOf,
+  hoursLaidOut,
   hoursWords,
   orderWords,
   rowWords,
   rowsOf,
+  shortenedBy,
+  usualIn,
   weekLengths,
   withWeeksOff,
   type Component,
@@ -40,7 +43,6 @@ import {
   isoPlus,
   isoWeekday,
   lengthWords,
-  notForWords,
   periodRules,
   shorterWords,
   teachingWeeks,
@@ -54,8 +56,11 @@ import { formatDayAndMonth } from "@/services/weekSchedule";
 
 // ------------------------------------------------------------------ what it says
 
-/** A column of the week strips: a teaching week, or a week off between two; each with the holidays in it. */
-export type BriefWeek = { number: number; monday: string; holidays: string[] } | { off: string; holidays: string[] };
+/**
+ * A column of the week strips: a teaching week, or a week off between two; each with the holidays
+ * in it. A teaching week a period's shorter sessions fall in (Ramadan) names that period.
+ */
+export type BriefWeek = { number: number; monday: string; holidays: string[]; shorter?: string } | { off: string; holidays: string[] };
 
 export type BriefClass = {
   /** "TD 1", "CM A": the class's type and its group. */
@@ -79,9 +84,18 @@ export type BriefStrip = {
   hours: string;
   /**
    * By week number: each session's length (0 where the course has no length yet), how many of
-   * them are exams, and whether one lasts other than usual.
+   * them are exams, whether one lasts other than usual, and the week's usual length — shorter in
+   * a week of Ramadan's shorter sessions.
    */
-  cells: Record<string, { lengths: number[]; exams: number; own: boolean }>;
+  cells: Record<string, { lengths: number[]; exams: number; own: boolean; usual: number }>;
+  /** The row's usual session length, said once above the strip, and what it lasts in a period's shorter weeks. */
+  usual: number | null;
+  inShorter: { label: string; length: number }[];
+  /** The hours its sessions add up to over the semester, and the hours it is due (8 Dec 2026). */
+  laidOut: number;
+  due: number | null;
+  /** What a period's shorter sessions take off it: `[{ label: "Ramadan", hours: 1.5 }]`. */
+  taken: { label: string; hours: number }[];
 };
 
 export type BriefCourse = {
@@ -104,8 +118,20 @@ export type BriefCourse = {
   typed: string[];
 };
 
-/** A period binding everybody (Ramadan), in words, with its dates to find the weeks it touches. */
-export type BriefPeriod = { label: string; from: string; to: string; words: string };
+/**
+ * A period binding everybody (Ramadan), in words, with its dates to find the weeks it touches.
+ * The teachers it is not for are left out (user, 8 Dec 2026: "no need to mention prof
+ * exceptions"). Its shorter sessions apart, for the warning before Part 1: each length and what it
+ * lasts, and the teaching weeks they fall in.
+ */
+export type BriefPeriod = {
+  label: string;
+  from: string;
+  to: string;
+  words: string;
+  shorter: { length: string; lasts: string }[];
+  weeks: number[];
+};
 
 /**
  * A holiday or a period for everybody, a row of the Excel brief's Dates sheet: a holiday of
@@ -121,8 +147,6 @@ export type BriefDate = {
   longest: string;
   between: string;
   dailyMax: string;
-  /** The teachers a period is not for, by name: "Sara Zaki, Hani Sayes"; "" when it binds everybody. */
-  notFor: string;
   /** Its shorter sessions (Ramadan, 7 Dec 2026): "1h30 → 1h15, 3h → 2h30"; "" for none. */
   shorter: string;
 };
@@ -205,7 +229,10 @@ function briefWeeks(plan: Plan | null, plans: CoursePlanSemester | null, wishes:
     : plans?.weeks.length
       ? plans.weeks
       : teachingWeeks(wishes?.calendar).map((week) => ({ week: week.number, monday: week.monday, holidays: [] }));
-  if (weeks.some((week) => !week.monday)) return weeks.map((week) => ({ number: week.week, monday: "", holidays: [] }));
+  // The server says which period's shorter sessions a week is in, as the course plans count them.
+  const shorterIn = new Map((plans?.weeks ?? []).filter((week) => week.shorter).map((week) => [week.week, week.shorter!.label]));
+  const shorter = (number: number) => (shorterIn.has(number) ? { shorter: shorterIn.get(number)! } : {});
+  if (weeks.some((week) => !week.monday)) return weeks.map((week) => ({ number: week.week, monday: "", holidays: [], ...shorter(week.week) }));
   return withWeeksOff(weeks).map((column) =>
     column.week
       ? {
@@ -214,6 +241,7 @@ function briefWeeks(plan: Plan | null, plans: CoursePlanSemester | null, wishes:
           holidays: plan
             ? inWeek(column.week.monday)
             : column.week.holidays.map((holiday) => `${dayWords(holiday.date)} ${holiday.label}`.trim()),
+          ...shorter(column.week.week),
         }
       : { off: column.off, holidays: inWeek(column.off) },
   );
@@ -221,17 +249,27 @@ function briefWeeks(plan: Plan | null, plans: CoursePlanSemester | null, wishes:
 
 /**
  * "Ramadan, 8 Feb – 9 Mar: classes end by 15:00 · longest class 1h30, Mon–Fri"; one date for a
- * period of a day, and the teachers it is not for: "…, Wed, not for Sara Zaki, Hani Sayes".
+ * period of a day. Never the teachers it is not for.
  */
-function periodOf(period: Period): BriefPeriod {
+function periodOf(period: Period, weeks: BriefWeek[]): BriefPeriod {
   const days = period.days.length && period.days.length < 7 ? `, ${daysWords(period.days)}` : "";
-  const rules = periodRules(period);
-  const notFor = notForWords(period);
+  const shorter = [...(period.shorter ?? [])]
+    .sort((a, b) => a.length - b.length)
+    .map((each) => ({ length: lengthWords(each.length), lasts: lengthWords(each.length - each.cut) }));
+  // The shorter sessions in words the PDF's font can set, without an arrow.
+  const rules = [
+    ...periodRules(period).filter((rule) => !rule.startsWith("sessions shorter")),
+    ...(shorter.length ? [`shorter sessions: ${shorter.map((each) => `${each.length} lasts ${each.lasts}`).join(", ")}`] : []),
+  ];
   return {
     label: period.label,
     from: period.from,
     to: period.to,
-    words: `${period.label}, ${periodDates(period)}${rules.length ? `: ${rules.join(" · ")}` : ""}${days}${notFor ? `, ${notFor}` : ""}`,
+    words: `${period.label}, ${periodDates(period)}${rules.length ? `: ${rules.join(" · ")}` : ""}${days}`,
+    shorter,
+    weeks: period.shorter?.length
+      ? weeks.flatMap((week) => ("number" in week && week.shorter === period.label ? [week.number] : []))
+      : [],
   };
 }
 
@@ -265,12 +303,13 @@ function ordinal(place: number): string {
 function planOf(
   plan: CoursePlan | undefined,
   typed: string[],
+  weeks: TeachingWeek[],
 ): { strip: BriefStrip[]; lines: string[]; exams: string[]; order: string; laidOut: boolean; typed: string[] } {
   const strip: BriefStrip[] = [];
   const exams: string[] = [];
   for (const row of plan ? rowsOf(plan) : []) {
-    const weeks = Object.entries(plan!.weeks[row.key] ?? {}).filter(([, count]) => count > 0);
-    if (!weeks.length) continue;
+    const laid = Object.entries(plan!.weeks[row.key] ?? {}).filter(([, count]) => count > 0);
+    if (!laid.length) continue;
     const examsOf = plan!.exams?.[row.key] ?? {};
     const own = plan!.lengths?.[row.key] ?? {};
     strip.push({
@@ -278,16 +317,28 @@ function planOf(
       label: rowWords(row.key),
       hours: hoursWords(row.component, row.held),
       cells: Object.fromEntries(
-        weeks.map(([week, count]) => [
+        laid.map(([week, count]) => [
           week,
           {
             // As each session counts: a usual one shorter in Ramadan's weeks (7 Dec 2026).
             lengths: weekLengths(plan!, plan!.lengths ?? {}, row.key, week, count),
             exams: (examsOf[week] ?? []).filter((place) => place <= count).length,
             own: Boolean(own[week]),
+            usual: usualIn(plan!, row.key, week),
           },
         ]),
       ),
+      usual: row.held.length ?? null,
+      inShorter: [
+        ...new Map(
+          weeks
+            .filter((week) => week.shorter && plan!.shorter?.[row.key]?.[String(week.week)] !== undefined)
+            .map((week) => [week.shorter!.label, plan!.shorter![row.key]![String(week.week)]]),
+        ).entries(),
+      ].map(([label, length]) => ({ label, length })),
+      laidOut: hoursLaidOut(plan!, plan!.weeks, row.key, plan!.lengths ?? {}),
+      due: row.held.hours ?? null,
+      taken: shortenedBy(plan!, plan!.weeks, row.key, plan!.lengths ?? {}, weeks).map(({ label, hours }) => ({ label, hours })),
     });
     for (const [week, places] of Object.entries(examsOf).sort((a, b) => Number(a[0]) - Number(b[0]))) {
       const count = plan!.weeks[row.key]?.[week] ?? 0;
@@ -374,7 +425,7 @@ function teacherRows(teacher: WishTeacher, numberOf: Map<string, number>): Brief
 /** The Semester plan's holidays, those of one name on following days as one, and its periods: earliest first. */
 function datesOf(plan: Plan | null): BriefDate[] {
   if (!plan) return [];
-  const none = { endsBy: "", longest: "", between: "", dailyMax: "", notFor: "", shorter: "" };
+  const none = { endsBy: "", longest: "", between: "", dailyMax: "", shorter: "" };
   const holidays: BriefDate[] = holidayRanges(plan.holidays ?? []).map((range) => {
     const count = rangeDays(range);
     return { kind: "Holiday", name: range.label, from: range.from, to: range.to, days: `${count} day${count === 1 ? "" : "s"}`, ...none };
@@ -391,7 +442,6 @@ function datesOf(plan: Plan | null): BriefDate[] {
       longest: period.longest ? lengthWords(period.longest) : "",
       between: period.blockFrom && period.blockTo ? `${period.blockFrom}–${period.blockTo}` : "",
       dailyMax: period.dailyMax ? lengthWords(period.dailyMax) : "",
-      notFor: (period.notFor ?? []).map((teacher) => teacher.name).join(", "),
       shorter: period.shorter?.length ? shorterWords(period.shorter) : "",
     }));
   return [...holidays, ...periods].sort((left, right) => left.from.localeCompare(right.from) || left.kind.localeCompare(right.kind));
@@ -465,7 +515,7 @@ export function briefOf(input: {
       name: sheet.heading,
       courses: [...courses.entries()].map(([code, held]) => {
         const course = byCourse.get(code.toUpperCase());
-        const laid = planOf(course, held.typed);
+        const laid = planOf(course, held.typed, plans?.weeks ?? []);
         return {
           code,
           title: held.title,
@@ -525,7 +575,7 @@ export function briefOf(input: {
         ? `Week 1 starts ${dayWords(first.monday, true)} · ${teachingOnly.length} teaching weeks · ends ${dayWords(isoPlus(last.monday, lastDay - 1), true)}`
         : "",
     weeks,
-    periods: (plan?.periods ?? []).filter((period) => period.from && period.to).map(periodOf),
+    periods: (plan?.periods ?? []).filter((period) => period.from && period.to).map((period) => periodOf(period, weeks)),
     holidays: [...(plan?.holidays ?? [])]
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((holiday) => `${dayWords(holiday.date, true)} — ${holiday.label}`),
@@ -680,64 +730,189 @@ function drawClassRow(pen: Pen, entry: BriefClass) {
   pen.y += height;
 }
 
-// The week strips: a label column, then a column a week, a narrow grey one for a week off.
-const STRIP_LABEL = 64;
+// The week strips: a label column, then a column a week, a narrow grey one for a week off, and
+// the row's hours laid out against its hours due.
+const STRIP_LABEL = 56;
+const STRIP_HOURS = 50;
 const OFF_WIDTH = 8;
 const STRIP_ROW = 14;
+/** A week with a holiday: its heading amber, as the Excel brief marks it. */
+const HOLIDAY_FILL: Rgb = [253, 233, 196];
+const HOLIDAY_INK: Rgb = [146, 64, 14];
+/** The strip's lighter ink: the × and + between a cell's figures. */
+const OPERATOR: Rgb = [160, 170, 186];
 
-function stripColumns(weeks: BriefWeek[]): { week: BriefWeek; x: number; width: number }[] {
+/** A colour mixed toward white: `share` of white. */
+function tint(color: Rgb, share = 0.84): Rgb {
+  return color.map((value) => Math.round(value + (255 - value) * share)) as Rgb;
+}
+
+/** Each period's colour, as the semester at a glance gives it, by name. */
+function periodColors(brief: Brief): Map<string, Rgb> {
+  return new Map(brief.periods.map((period, index) => [period.label, PERIOD_COLORS[index % PERIOD_COLORS.length]]));
+}
+
+type StripColumn = { week: BriefWeek; x: number; width: number; tint: Rgb | null };
+
+function stripColumns(weeks: BriefWeek[], colors: Map<string, Rgb>): StripColumn[] {
   const teaching = weeks.filter((week) => "number" in week).length;
   const offs = weeks.length - teaching;
-  const width = teaching ? (WIDTH - STRIP_LABEL - offs * OFF_WIDTH) / teaching : 0;
+  const width = teaching ? (WIDTH - STRIP_LABEL - STRIP_HOURS - offs * OFF_WIDTH) / teaching : 0;
   let x = PAGE.left + STRIP_LABEL;
   return weeks.map((week) => {
-    const column = { week, x, width: "number" in week ? width : OFF_WIDTH };
+    const color = "number" in week && week.shorter ? colors.get(week.shorter) : undefined;
+    const column = { week, x, width: "number" in week ? width : OFF_WIDTH, tint: color ? tint(color) : null };
     x += column.width;
     return column;
   });
 }
 
-function drawStripHead(pen: Pen, weeks: BriefWeek[], withDates: boolean) {
+/** A column's background: grey for a break, the period's tint where its sessions are shorter. */
+function columnFill(doc: JsPdf, column: StripColumn, y: number, height: number) {
+  const fill = !("number" in column.week) ? OFF_FILL : column.tint;
+  if (!fill) return;
+  doc.setFillColor(...fill);
+  doc.rect(column.x, y, column.width, height, "F");
+}
+
+function drawStripHead(pen: Pen, weeks: BriefWeek[], colors: Map<string, Rgb>) {
   const { doc } = pen;
-  const height = withDates ? 22 : 12;
+  const height = 12;
   doc.setFillColor(...HEAD_FILL);
   doc.rect(PAGE.left, pen.y, WIDTH, height, "F");
   font(doc, 7, "bold", SOFT);
   doc.text("Week", PAGE.left + CELL_PAD, pen.y + 8.5);
-  if (withDates) {
-    font(doc, 6, "normal", FAINT);
-    doc.text("Monday", PAGE.left + CELL_PAD, pen.y + 18);
-  }
-  for (const column of stripColumns(weeks)) {
+  for (const column of stripColumns(weeks, colors)) {
     if (!("number" in column.week)) {
-      doc.setFillColor(...OFF_FILL);
-      doc.rect(column.x, pen.y, column.width, height, "F");
+      columnFill(doc, column, pen.y, height);
       continue;
     }
-    font(doc, 7, "bold", column.week.holidays.length ? OWN : SOFT);
-    doc.text(String(column.week.number), column.x + column.width / 2, pen.y + 8.5, { align: "center" });
-    if (withDates && column.week.monday) {
-      font(doc, 5.5, "normal", FAINT);
-      doc.text(formatDayAndMonth(column.week.monday), column.x + column.width / 2, pen.y + 18, { align: "center" });
+    const holiday = column.week.holidays.length > 0;
+    if (holiday) {
+      doc.setFillColor(...HOLIDAY_FILL);
+      doc.rect(column.x, pen.y, column.width, height, "F");
+    } else columnFill(doc, column, pen.y, height);
+    // A period's shorter sessions: its colour across the top of the week.
+    const color = column.week.shorter ? colors.get(column.week.shorter) : undefined;
+    if (color) {
+      doc.setFillColor(...color);
+      doc.rect(column.x, pen.y, column.width, 1.6, "F");
     }
+    font(doc, 7, "bold", holiday ? HOLIDAY_INK : SOFT);
+    doc.text(String(column.week.number), column.x + column.width / 2, pen.y + 8.5, { align: "center" });
   }
+  weekDividers(doc, stripColumns(weeks, colors), pen.y, height);
+  font(doc, 6, "bold", SOFT);
+  doc.text("Laid out / due", PAGE.right - CELL_PAD, pen.y + 8.3, { align: "right" });
   pen.y += height;
 }
 
-function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip) {
+/**
+ * The pieces of a week's cell: how many sessions in bold, the × and + light, a length plain. `odd`
+ * marks a session lasting other than the week's usual length, shown apart.
+ */
+export type CellPart = { text: string; role: "count" | "operator" | "length"; odd: boolean };
+
+/**
+ * A week's sessions: how many, the usual length said once above the strip — "2" — and a session
+ * of another length with its length: "1 + 1 × 3h", one usual and one of 3 hours (user, 8 Dec
+ * 2026: "since session length is fairly regular, no need to repeat everywhere, mention it once
+ * above the table and only add exceptions"; and "use the actual multiplication symbol"). In a week
+ * of Ramadan's shorter sessions the usual length is the shorter one. The count alone while the
+ * course has no session length.
+ */
+export function cellParts(lengths: number[], usual: number): CellPart[] {
+  if (!lengths.length) return [];
+  if (lengths.some((length) => !length)) return [{ text: String(lengths.length), role: "count", odd: false }];
+  const isUsual = (length: number) => usual > 0 && Math.abs(length - usual) < 0.001;
+  const usualCount = lengths.filter(isUsual).length;
+  const others = new Map<number, number>();
+  for (const length of lengths.filter((each) => !isUsual(each))) others.set(length, (others.get(length) ?? 0) + 1);
+  const parts: CellPart[] = usualCount ? [{ text: String(usualCount), role: "count", odd: false }] : [];
+  for (const [length, count] of [...others.entries()].sort((a, b) => a[0] - b[0])) {
+    if (parts.length) parts.push({ text: " + ", role: "operator", odd: false });
+    parts.push({ text: String(count), role: "count", odd: true }, { text: " × ", role: "operator", odd: true }, { text: `${figure(length)}h`, role: "length", odd: true });
+  }
+  return parts;
+}
+
+export function cellWords(lengths: number[], usual: number): string {
+  return cellParts(lengths, usual)
+    .map((part) => part.text)
+    .join("");
+}
+
+/**
+ * "Each session lasts 1.5 h; 1.25 h in Ramadan's weeks": a course's usual lengths, said once above
+ * its strip — by row where they differ, "CM: 1.5 h · TD: 3 h" — then what they last in a period's
+ * shorter weeks, by row where that differs.
+ */
+export function sessionsLine(strip: BriefStrip[]): string {
+  const said = (length: number | null) => (length ? `${figure(length)} h` : "not set yet");
+  const usual = new Map<string, string[]>();
+  for (const row of strip) usual.set(said(row.usual), [...(usual.get(said(row.usual)) ?? []), row.label]);
+  const lasts =
+    usual.size === 1
+      ? `Each session lasts ${[...usual.keys()][0]}`
+      : `Each session lasts: ${[...usual.entries()].map(([length, labels]) => `${labels.join(", ")}: ${length}`).join(" · ")}`;
+  const periods = new Map<string, { label: string; length: number }[]>();
+  for (const row of strip) for (const each of row.inShorter) periods.set(each.label, [...(periods.get(each.label) ?? []), { label: row.label, length: each.length }]);
+  const shorter = [...periods.entries()].map(([period, rows]) =>
+    new Set(rows.map((row) => row.length)).size === 1
+      ? `${figure(rows[0].length)} h in ${period}'s weeks`
+      : `in ${period}'s weeks ${rows.map((row) => `${row.label} ${figure(row.length)} h`).join(", ")}`,
+  );
+  return `${[lasts, ...shorter].join("; ")}.`;
+}
+
+/**
+ * A cell's pieces side by side around `middle`, as large as `room` lets them: the count large and
+ * bold, the lengths smaller and lighter, the × and + smaller still and grey.
+ */
+const PART_SCALE: Record<CellPart["role"], number> = { count: 1, length: 0.82, operator: 0.78 };
+function drawParts(doc: JsPdf, parts: CellPart[], middle: number, y: number, room: number, exam = false) {
+  // A session of another length in brown; all of an exam's week purple.
+  const inkOf = (part: CellPart) => (exam ? EXAM : part.odd ? OWN : NAVY);
+  const styleOf = (part: CellPart) => (part.role === "count" ? "bold" : "normal");
+  const set = (part: CellPart, size: number) =>
+    font(doc, size * PART_SCALE[part.role], styleOf(part), part.role === "operator" ? OPERATOR : part.role === "length" ? tint(inkOf(part), 0.22) : inkOf(part));
+  const widthAt = (size: number) =>
+    parts.reduce((sum, part) => {
+      set(part, size);
+      return sum + doc.getTextWidth(part.text);
+    }, 0);
+  let size = 8.5;
+  while (size > 5 && widthAt(size) > room) size -= 0.25;
+  let x = middle - widthAt(size) / 2;
+  for (const part of parts) {
+    set(part, size);
+    doc.text(part.text, x, y);
+    x += doc.getTextWidth(part.text);
+  }
+}
+
+/** Faint lines between the weeks, so each week's cell reads on its own. */
+function weekDividers(doc: JsPdf, columns: StripColumn[], y: number, height: number) {
+  doc.setDrawColor(226, 230, 236);
+  doc.setLineWidth(0.3);
+  for (const column of columns.slice(1)) doc.line(column.x, y, column.x, y + height);
+  const last = columns[columns.length - 1];
+  if (last) doc.line(last.x + last.width, y, last.x + last.width, y + height);
+}
+
+/** "28.5 / 30", "28.5" without hours due: a strip row's hours, laid out and due. */
+function totalWords(row: BriefStrip): string {
+  return row.due ? `${figure(row.laidOut)} / ${figure(row.due)}` : figure(row.laidOut);
+}
+const offDue = (row: BriefStrip) => Boolean(row.due) && Math.abs(row.laidOut - (row.due ?? 0)) > 0.01;
+
+function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip, colors: Map<string, Rgb>) {
   const { doc } = pen;
   font(doc, 7.5, "bold", INK);
-  doc.text(printable(row.label), PAGE.left + CELL_PAD, pen.y + 9);
-  if (row.hours) {
-    font(doc, 6, "normal", FAINT);
-    doc.text(printable(row.hours), PAGE.left + STRIP_LABEL - CELL_PAD, pen.y + 9, { align: "right" });
-  }
-  for (const column of stripColumns(weeks)) {
-    if (!("number" in column.week)) {
-      doc.setFillColor(...OFF_FILL);
-      doc.rect(column.x, pen.y, column.width, STRIP_ROW, "F");
-      continue;
-    }
+  doc.text(fitted(doc, printable(row.label), STRIP_LABEL - 2 * CELL_PAD), PAGE.left + CELL_PAD, pen.y + 9);
+  for (const column of stripColumns(weeks, colors)) {
+    columnFill(doc, column, pen.y, STRIP_ROW);
+    if (!("number" in column.week)) continue;
     const cell = row.cells[String(column.week.number)];
     const middle = column.x + column.width / 2;
     if (!cell) {
@@ -745,17 +920,7 @@ function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip) {
       doc.text("·", middle, pen.y + 9.5, { align: "center" });
       continue;
     }
-    // The week's sessions with their lengths, set as large as the column lets them.
-    const said = cellWords(cell.lengths);
-    const room = column.width - (cell.exams ? 7 : 3);
-    let size = 7;
-    font(doc, size, "bold");
-    while (size > 4.5 && doc.getTextWidth(said) > room) {
-      size -= 0.25;
-      font(doc, size, "bold");
-    }
-    font(doc, size, "bold", cell.exams ? EXAM : cell.own ? OWN : NAVY);
-    doc.text(fitted(doc, said, room), cell.exams ? middle - 2 : middle, pen.y + 9.5, { align: "center" });
+    drawParts(doc, cellParts(cell.lengths, cell.usual), cell.exams ? middle - 2 : middle, pen.y + 9.5, column.width - (cell.exams ? 8 : 3), cell.exams > 0);
     if (cell.exams) {
       font(doc, 5, "bold", EXAM);
       doc.text("E", column.x + column.width - 3.2, pen.y + 6, { align: "right" });
@@ -764,17 +929,15 @@ function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip) {
       doc.roundedRect(column.x + 1, pen.y + 1.5, column.width - 2, STRIP_ROW - 3, 2, 2, "S");
     }
   }
+  weekDividers(doc, stripColumns(weeks, colors), pen.y, STRIP_ROW);
+  // The row's hours: red when they are not what it is due.
+  const off = offDue(row);
+  font(doc, 7.5, off ? "bold" : "normal", off ? HARD_INK : INK);
+  doc.text(`${totalWords(row)} h`, PAGE.right - CELL_PAD, pen.y + 9.5, { align: "right" });
   doc.setDrawColor(...RULE);
   doc.setLineWidth(0.3);
   doc.line(PAGE.left, pen.y + STRIP_ROW, PAGE.right, pen.y + STRIP_ROW);
   pen.y += STRIP_ROW;
-}
-
-/** "2×1.5h", "1.5+3h", or the count alone while the course has no session length. */
-export function cellWords(lengths: number[]): string {
-  if (!lengths.length) return "";
-  if (lengths.some((length) => !length)) return String(lengths.length);
-  return new Set(lengths).size === 1 ? `${lengths.length}×${figure(lengths[0])}h` : `${lengths.map(figure).join("+")}h`;
 }
 
 /** As much of the words as fits, cut with an ellipsis. */
@@ -785,9 +948,21 @@ function fitted(doc: JsPdf, text: string, width: number): string {
   return `${cut.trimEnd()}…`;
 }
 
-/** What is said under a course's weeks: its exams and order, why its weeks are uneven, its lead's note. */
+/**
+ * "TD: 19.5 h laid out of 21 h, 1.5 h short (Ramadan's shorter sessions take 1.5 h)": a strip row
+ * whose hours are not what it is due.
+ */
+export function offDueWords(row: BriefStrip): string {
+  if (!offDue(row)) return "";
+  const gap = row.laidOut - (row.due ?? 0);
+  const taken = gap < 0 && row.taken.length ? ` (${row.taken.map((each) => `${each.label}'s shorter sessions take ${figure(each.hours)} h`).join(", ")})` : "";
+  return `${row.label}: ${figure(row.laidOut)} h laid out of ${figure(row.due ?? 0)} h, ${figure(Math.abs(gap))} h ${gap < 0 ? "short" : "over"}${taken}`;
+}
+
+/** What is said under a course's weeks: rows off their hours, exams and order, why its weeks are uneven, its lead's note. */
 function courseLines(course: BriefCourse): { text: string; ink: Rgb }[] {
   return [
+    ...course.strip.map(offDueWords).filter(Boolean).map((text) => ({ text, ink: HARD_INK })),
     ...course.lines.map((text) => ({ text, ink: text.startsWith("Weeks not") ? FAINT : text.includes(" exam in ") ? EXAM : SOFT })),
     ...(course.paceReason ? [{ text: `Why the weeks are uneven: ${course.paceReason}`, ink: SOFT }] : []),
     ...(course.leadNote ? [{ text: `Lead's note: ${course.leadNote}`, ink: SOFT }] : []),
@@ -808,13 +983,13 @@ function courseHeight(doc: JsPdf, course: BriefCourse, weeks: BriefWeek[]): numb
     18 +
     13 +
     course.classes.reduce((sum, entry) => sum + classRowHeight(doc, entry), 0) +
-    (course.strip.length && weeks.length ? 6 + 12 + course.strip.length * STRIP_ROW : 0) +
+    (course.strip.length && weeks.length ? 6 + 12 + 12 + course.strip.length * STRIP_ROW : 0) +
     (lines ? 4 + lines * 9.5 : 0) +
     14
   );
 }
 
-function drawCourse(pen: Pen, course: BriefCourse, weeks: BriefWeek[]) {
+function drawCourse(pen: Pen, course: BriefCourse, weeks: BriefWeek[], colors: Map<string, Rgb>) {
   const { doc } = pen;
   const height = courseHeight(doc, course, weeks);
   // A course on one page when it fits one; a longer one at least starts with its heading and a row.
@@ -853,9 +1028,12 @@ function drawCourse(pen: Pen, course: BriefCourse, weeks: BriefWeek[]) {
   }
   if (course.strip.length && weeks.length) {
     pen.y += 6;
-    pen.need(12 + course.strip.length * STRIP_ROW);
-    drawStripHead(pen, weeks, false);
-    for (const row of course.strip) drawStripRow(pen, weeks, row);
+    pen.need(12 + 12 + course.strip.length * STRIP_ROW);
+    font(doc, 7.5, "normal", SOFT);
+    doc.text(fitted(doc, printable(sessionsLine(course.strip)), WIDTH), PAGE.left, pen.y + 8);
+    pen.y += 12;
+    drawStripHead(pen, weeks, colors);
+    for (const row of course.strip) drawStripRow(pen, weeks, row, colors);
   }
   const said = courseLines(course);
   if (said.length) {
@@ -1016,7 +1194,38 @@ const PERIOD_COLORS: Rgb[] = [
   [220, 104, 3],
   [192, 38, 211],
 ];
-const GLANCE = { week: 40, dates: 104, row: 13 };
+const GLANCE = { week: 40, dates: 104, row: 13, line: 10.5 };
+
+/** A thing said on a week of the semester at a glance: a break, a period with its chip, a holiday. */
+type GlanceItem = { text: string; ink: Rgb; bold: boolean; chip: Rgb | null };
+type Placed = { item: GlanceItem; text: string; x: number };
+
+/**
+ * The items of a week set in lines `width` wide, left to right, 10 pt apart: one that doesn't fit
+ * what is left of a line starts the next, and one longer than a line is wrapped.
+ */
+function glanceLines(doc: JsPdf, items: GlanceItem[], width: number): Placed[][] {
+  const lines: Placed[][] = [[]];
+  let x = 0;
+  for (const item of items) {
+    font(doc, 8, item.bold ? "bold" : "normal");
+    const lead = item.chip ? 6 : 0;
+    const pieces = wrap(doc, item.text, width - lead);
+    pieces.forEach((text, at) => {
+      const first = at === 0;
+      const textWidth = doc.getTextWidth(text);
+      if ((!first || x + lead + textWidth > width) && lines[lines.length - 1].length) {
+        lines.push([]);
+        x = 0;
+      }
+      // A wrapped item's next lines start under its words, past its chip.
+      const placedAt = first ? x : lead;
+      lines[lines.length - 1].push({ item: first ? item : { ...item, chip: null }, text, x: placedAt });
+      x = placedAt + (first ? lead : 0) + textWidth + 10;
+    });
+  }
+  return lines.filter((line) => line.length);
+}
 
 function chip(doc: JsPdf, color: Rgb, x: number, y: number) {
   doc.setFillColor(...color);
@@ -1062,13 +1271,29 @@ function drawGlance(pen: Pen, brief: Brief) {
   pen.y += 13;
 
   const notesX = PAGE.left + GLANCE.week + GLANCE.dates + CELL_PAD;
+  const notesWidth = PAGE.right - CELL_PAD - notesX;
   for (const week of brief.weeks) {
-    pen.need(GLANCE.row);
     const off = !("number" in week);
     const monday = off ? week.off : week.monday;
+    // What is on that week — a break, the periods it falls in, its holidays — set in lines,
+    // never cut (user, 8 Dec 2026: "rows in Semester at a glance may be truncated").
+    const items: GlanceItem[] = [
+      ...(off ? [{ text: "Break, no teaching", ink: SOFT, bold: true, chip: null }] : []),
+      ...touches(monday).map(({ period, color }) => ({
+        // "(shorter sessions)" on the weeks the course plans count them shorter, as the strips tint them.
+        text: printable(!off && week.shorter === period.label ? `${period.label} (shorter sessions)` : period.label),
+        ink: color,
+        bold: true,
+        chip: color,
+      })),
+      ...week.holidays.map((holiday) => ({ text: printable(`${holiday} (holiday)`), ink: HOLIDAY_INK, bold: false, chip: null })),
+    ];
+    const lines = glanceLines(doc, items, notesWidth);
+    const height = Math.max(GLANCE.row, lines.length * GLANCE.line + 3);
+    pen.need(height);
     if (off) {
       doc.setFillColor(...OFF_FILL);
-      doc.rect(PAGE.left, pen.y, WIDTH, GLANCE.row, "F");
+      doc.rect(PAGE.left, pen.y, WIDTH, height, "F");
     }
     font(doc, 8, "bold", off ? SOFT : INK);
     doc.text(off ? "—" : String(week.number), PAGE.left + CELL_PAD, pen.y + 9);
@@ -1076,33 +1301,18 @@ function drawGlance(pen: Pen, brief: Brief) {
       font(doc, 8, "normal", off ? SOFT : INK);
       doc.text(`${formatDayAndMonth(monday)} – ${formatDayAndMonth(isoPlus(monday, lastDay - 1))}`, PAGE.left + GLANCE.week + CELL_PAD, pen.y + 9);
     }
-    // What is on that week: a break, the periods it falls in, its holidays.
-    let x = notesX;
-    const room = () => PAGE.right - CELL_PAD - x;
-    if (off) {
-      font(doc, 8, "bold", SOFT);
-      doc.text("Break, no teaching", x, pen.y + 9);
-      x += doc.getTextWidth("Break, no teaching") + 10;
-    }
-    for (const { period, color } of touches(monday)) {
-      if (room() < 20) break;
-      chip(doc, color, x, pen.y + 2);
-      font(doc, 8, "bold", color);
-      const label = fitted(doc, printable(period.label), room() - 6);
-      doc.text(label, x + 6, pen.y + 9);
-      x += 6 + doc.getTextWidth(label) + 10;
-    }
-    for (const holiday of week.holidays) {
-      if (room() < 20) break;
-      font(doc, 8, "normal", OWN);
-      const said = fitted(doc, printable(`${holiday} (holiday)`), room());
-      doc.text(said, x, pen.y + 9);
-      x += doc.getTextWidth(said) + 10;
-    }
+    lines.forEach((line, at) => {
+      const y = pen.y + 9 + at * GLANCE.line;
+      for (const placed of line) {
+        if (placed.item.chip) chip(doc, placed.item.chip, notesX + placed.x, y - 7);
+        font(doc, 8, placed.item.bold ? "bold" : "normal", placed.item.ink);
+        doc.text(placed.text, notesX + placed.x + (placed.item.chip ? 6 : 0), y);
+      }
+    });
     doc.setDrawColor(...RULE);
     doc.setLineWidth(0.3);
-    doc.line(PAGE.left, pen.y + GLANCE.row, PAGE.right, pen.y + GLANCE.row);
-    pen.y += GLANCE.row;
+    doc.line(PAGE.left, pen.y + height, PAGE.right, pen.y + height);
+    pen.y += height;
   }
 
   // Each period's rules in full, then every holiday.
@@ -1138,6 +1348,148 @@ function drawGlance(pen: Pen, brief: Brief) {
   }
 }
 
+/** "weeks 3–6", "week 4", "weeks 3, 5–6": teaching weeks, those in a row as a range. */
+function weeksWords(numbers: number[]): string {
+  const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+  const runs: [number, number][] = [];
+  for (const number of sorted) {
+    const last = runs[runs.length - 1];
+    if (last && number === last[1] + 1) last[1] = number;
+    else runs.push([number, number]);
+  }
+  return `${sorted.length === 1 ? "week" : "weeks"} ${runs.map(([from, to]) => (from === to ? String(from) : `${from}–${to}`)).join(", ")}`;
+}
+
+/**
+ * The warning before Part 1 (user, 8 Dec 2026: "add a warning for shorted hours before section 1
+ * Courses"): each period with shorter sessions, its weeks and what each length lasts, then what
+ * that does to the hours below and the courses it leaves short. Nothing without one.
+ */
+export function shorterWarning(brief: Brief): { title: string; lines: string[] } | null {
+  const periods = brief.periods.filter((period) => period.shorter.length);
+  if (!periods.length) return null;
+  const short = brief.cohorts.flatMap((cohort) =>
+    cohort.courses.filter((course) => course.strip.some((row) => offDue(row) && row.laidOut < (row.due ?? 0) && row.taken.length)).map((course) => course.code),
+  );
+  return {
+    title: `Shorter sessions in ${periods.map((period) => period.label).join(" and ")}`,
+    lines: [
+      ...periods.map((period) => {
+        const when = [period.weeks.length ? weeksWords(period.weeks) : "", `${formatDayAndMonth(period.from)} – ${formatDayAndMonth(period.to)}`];
+        const lasts = period.shorter.map((each) => `a ${each.length} session lasts ${each.lasts}`).join(", ");
+        return `${period.label}, ${when[0] ? `${when[0]} (${when[1]})` : when[1]}: ${lasts}.`;
+      }),
+      "In those weeks every session is that much shorter (each course below gives its usual and its shorter length above its weeks), and each row's hours count it so. Where the course lead didn't make the time up in other weeks, the row is short of its hours, in red.",
+      ...(short.length ? [`Short of their hours because of it: ${[...new Set(short)].join(", ")}.`] : []),
+    ],
+  };
+}
+
+function drawWarning(pen: Pen, warning: { title: string; lines: string[] }) {
+  const { doc } = pen;
+  const inner = WIDTH - 16;
+  font(doc, 8.5);
+  const wrapped = warning.lines.map((line) => wrap(doc, line, inner));
+  const height = 10 + 13 + wrapped.reduce((sum, lines) => sum + lines.length * 11 + 3, 0) + 6;
+  pen.need(height);
+  doc.setFillColor(255, 244, 229);
+  doc.rect(PAGE.left, pen.y, WIDTH, height, "F");
+  doc.setFillColor(220, 104, 3);
+  doc.rect(PAGE.left, pen.y, 3, height, "F");
+  font(doc, 9.5, "bold", [154, 52, 18]);
+  doc.text(printable(warning.title), PAGE.left + 10, pen.y + 15);
+  let y = pen.y + 10 + 13 + 8;
+  font(doc, 8.5, "normal", INK);
+  for (const lines of wrapped) {
+    lines.forEach((line, at) => doc.text(line, PAGE.left + 10, y + at * 11));
+    y += lines.length * 11 + 3;
+  }
+  pen.y += height + 14;
+}
+
+/**
+ * The key to the course strips' colours (user, 8 Dec 2026: "the color coding of the table is not
+ * clear to me"): each drawn as it is in the strips, then what it means.
+ */
+function drawKey(pen: Pen, brief: Brief, colors: Map<string, Rgb>) {
+  const { doc } = pen;
+  const SWATCH = { width: 34, height: 12 };
+  type Key = { draw: (x: number, y: number) => void; words: string; width?: number };
+  const cell = (parts: CellPart[]) => (x: number, y: number) => drawParts(doc, parts, x + SWATCH.width / 2, y + 8.5, SWATCH.width - 3);
+  const keys: Key[] = [
+    { draw: cell(cellParts([1.5, 1.5], 1.5)), words: "two sessions that week, of the usual length said above the strip" },
+    { draw: cell(cellParts([1.5, 3], 1.5)), words: "one usual, one of 3 h", width: 44 },
+    {
+      draw: (x, y) => {
+        drawParts(doc, cellParts([1.5], 1.5), x + SWATCH.width / 2 - 2, y + 8.5, SWATCH.width - 8, true);
+        font(doc, 5, "bold", EXAM);
+        doc.text("E", x + SWATCH.width - 3.2, y + 5);
+        doc.setDrawColor(...EXAM);
+        doc.setLineWidth(0.6);
+        doc.roundedRect(x + 1, y + 0.5, SWATCH.width - 2, SWATCH.height - 1, 2, 2, "S");
+      },
+      words: "an exam",
+    },
+    {
+      draw: (x, y) => {
+        doc.setFillColor(...HOLIDAY_FILL);
+        doc.rect(x, y, SWATCH.width, SWATCH.height, "F");
+        font(doc, 7, "bold", HOLIDAY_INK);
+        doc.text("10", x + SWATCH.width / 2, y + 8.5, { align: "center" });
+      },
+      words: "a week with a holiday",
+    },
+    ...brief.periods
+      .filter((period) => period.shorter.length)
+      .map((period) => ({
+        draw: (x: number, y: number) => {
+          const color = colors.get(period.label) ?? SOFT;
+          doc.setFillColor(...tint(color));
+          doc.rect(x, y, SWATCH.width, SWATCH.height, "F");
+          doc.setFillColor(...color);
+          doc.rect(x, y, SWATCH.width, 1.6, "F");
+        },
+        words: `${period.label}: shorter sessions`,
+      })),
+    ...(brief.weeks.some((week) => !("number" in week))
+      ? [
+          {
+            draw: (x: number, y: number) => {
+              doc.setFillColor(...OFF_FILL);
+              doc.rect(x + SWATCH.width / 2 - OFF_WIDTH / 2, y, OFF_WIDTH, SWATCH.height, "F");
+            },
+            words: "a break",
+          },
+        ]
+      : []),
+    {
+      draw: (x, y) => {
+        font(doc, 7.5, "bold", HARD_INK);
+        doc.text("28.5 / 30 h", x, y + 8.5);
+      },
+      width: 40,
+      words: "hours laid out / due, red when they differ",
+    },
+  ];
+  font(doc, 7, "bold", SOFT);
+  doc.text("Key", PAGE.left, pen.y + 8.5);
+  let x = PAGE.left + 24;
+  pen.need(SWATCH.height + 4);
+  for (const key of keys) {
+    font(doc, 7.5, "normal", SOFT);
+    const width = (key.width ?? SWATCH.width) + 4 + doc.getTextWidth(key.words);
+    if (x + width > PAGE.right) {
+      x = PAGE.left + 24;
+      pen.y += SWATCH.height + 4;
+    }
+    key.draw(x, pen.y);
+    font(doc, 7.5, "normal", SOFT);
+    doc.text(key.words, x + (key.width ?? SWATCH.width) + 4, pen.y + 8.5);
+    x += width + 14;
+  }
+  pen.y += SWATCH.height + 14;
+}
+
 export async function buildBriefPdf(brief: Brief): Promise<ArrayBuffer> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "portrait" });
@@ -1165,7 +1517,7 @@ export async function buildBriefPdf(brief: Brief): Promise<ArrayBuffer> {
   pen.y += 13;
   font(doc, 8.5, "normal", INK);
   for (const line of [
-    "Part 1 lists each course with its classes and the weeks its course lead laid out. A week shows its sessions and their length: 2×1.5h is two sessions of 1.5 hours, 1.5+3h two sessions of different lengths. A framed week with an E holds an exam. Grey columns are breaks.",
+    "Part 1 lists each course with its classes and, for each CM, TD or TP, the weeks its course lead laid out. A line above the weeks gives the usual session length; a week then shows how many sessions it holds: 2 is two usual sessions, 1 + 1 × 3h one usual and one of 3 hours. The last column gives the hours laid out over the semester against the hours due. A key at the start of Part 1 says what each colour means.",
     "Part 2 lists each teacher of those classes with what they asked. Red is a hard constraint: they can't teach then. Yellow is a soft one: they would rather not, so keep it free if possible. A lighter block starts later in the semester.",
   ]) {
     pen.y += paragraph(doc, line, PAGE.left, pen.y + 8, WIDTH, 11) + 4;
@@ -1173,7 +1525,11 @@ export async function buildBriefPdf(brief: Brief): Promise<ArrayBuffer> {
   pen.y += 14;
 
   pen.page();
+  const warning = shorterWarning(brief);
+  if (warning) drawWarning(pen, warning);
   partHeading(pen, "1 · Courses", "Each cohort's courses, with what Groups & CRNs says of each class.");
+  const colors = periodColors(brief);
+  if (brief.cohorts.some((cohort) => cohort.courses.some((course) => course.strip.length))) drawKey(pen, brief, colors);
   if (!brief.cohorts.length) {
     font(doc, 9, "normal", SOFT);
     doc.text("No classes for this semester yet.", PAGE.left, pen.y + 8);
@@ -1181,7 +1537,7 @@ export async function buildBriefPdf(brief: Brief): Promise<ArrayBuffer> {
   }
   for (const cohort of brief.cohorts) {
     band(pen, cohort.name);
-    for (const course of cohort.courses) drawCourse(pen, course, brief.weeks);
+    for (const course of cohort.courses) drawCourse(pen, course, brief.weeks, colors);
   }
 
   if (brief.teachers.length) {

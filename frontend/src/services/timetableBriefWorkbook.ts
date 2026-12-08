@@ -13,7 +13,7 @@
 
 import type { Cell, Workbook, Worksheet } from "exceljs";
 
-import { cellWords, type Brief, type BriefClass, type BriefCourse, type BriefDate, type BriefStrip, type BriefWeek } from "@/services/timetableBrief";
+import { cellParts, cellWords, offDueWords, type Brief, type BriefClass, type BriefCourse, type BriefDate, type BriefStrip, type BriefWeek } from "@/services/timetableBrief";
 import { BAND_FILL, BODY_FONT, GRID, TITLE_FILL, WHITE, asNumber, ruled } from "@/services/timetableExport";
 import { DAY_NAMES, DAY_SHORT, clockOf, isoPlus, isoWeekday } from "@/services/teacherWishes";
 import { formatDayAndMonth } from "@/services/weekSchedule";
@@ -31,6 +31,9 @@ const SESSION = "FFDCE8F5";
 const EXAM = "FFF9D2AE";
 const EXAM_INK = "FF9A3412";
 const MUTED = "FF667085";
+const OPERATOR = "FF98A2B3";
+const OWN = "FF8A6116";
+const HARD_INK = "FFA6292F";
 const NAVY = "FF1F3864";
 
 const DATE_FORMAT = "ddd d mmm yyyy";
@@ -201,14 +204,13 @@ function datesSheet(book: Workbook, brief: Brief) {
     { name: "Longest class", width: 12, center: true },
     { name: "No classes between", width: 16, center: true },
     { name: "Most hours a day for a teacher", width: 16, center: true },
-    { name: "Not for", width: 30, wrap: true },
     { name: "Shorter sessions", width: 22, wrap: true },
   ];
   const ws = sheetOf(
     book,
     brief,
     "Dates",
-    "Every holiday (no classes) and every period for everybody (its rules bind every class on its days, except the classes of the teachers under Not for), earliest first. A holiday of several days is one row. A period's rule left blank does not apply.",
+    "Every holiday (no classes) and every period for everybody (its rules bind every class on its days), earliest first. A holiday of several days is one row. A period's rule left blank does not apply.",
     columns.length,
   );
   table(
@@ -225,7 +227,6 @@ function datesSheet(book: Workbook, brief: Brief) {
         date.longest,
         date.between,
         date.dailyMax,
-        date.notFor,
         date.shorter,
       ],
       style: (cell, index) => {
@@ -253,6 +254,29 @@ function leadsWeeks(course: BriefCourse, strip: BriefStrip | null): string {
 
 const mutualizedWord = (said: BriefCourse["mutualized"]) => (said === "yes" ? "Yes" : said === "no" ? "No" : "");
 
+/**
+ * A week's sessions as rich text, as the PDF sets them: how many in bold — of the class's usual
+ * length, in its Session column — and a session of another length with its length, in brown; the
+ * × and + smaller and grey; then E for an exam.
+ */
+function sessionsText(held: BriefStrip["cells"][string]) {
+  const runs = cellParts(held.lengths, held.usual).map((part) => ({
+    text: part.text,
+    font: {
+      ...BODY_FONT,
+      size: part.role === "count" ? 10 : part.role === "length" ? 9 : 8,
+      bold: part.role === "count",
+      italic: false,
+      color: { argb: part.role === "operator" ? OPERATOR : held.exams ? EXAM_INK : part.odd ? OWN : NAVY },
+    },
+  }));
+  if (held.exams) runs.push({ text: ` E${held.exams > 1 ? ` × ${held.exams}` : ""}`, font: { ...BODY_FONT, bold: true, italic: false, color: { argb: EXAM_INK } } });
+  return { richText: runs };
+}
+
+/** The Classes sheet's Laid out column, from 0. */
+const LAID_OUT = 7;
+
 function classesSheet(book: Workbook, brief: Brief) {
   const before: Column[] = [
     { name: "Cohort", width: 14, wrap: true },
@@ -262,6 +286,7 @@ function classesSheet(book: Workbook, brief: Brief) {
     { name: "CRN", width: 8, center: true },
     { name: "Teacher", width: 22, wrap: true },
     { name: "Hours", width: 7, center: true },
+    { name: "Laid out (h)", width: 9, center: true },
     { name: "Session (h)", width: 9, center: true },
     { name: "Students", width: 9, center: true },
   ];
@@ -282,7 +307,7 @@ function classesSheet(book: Workbook, brief: Brief) {
     book,
     brief,
     "Classes",
-    "A row per class, by cohort then course. Each week column holds that class's sessions as its course lead laid them out: 2×1.5h is two sessions of 1.5 h, 1.5+3h one of each, a bare number a count of sessions whose length isn't set. Orange with E: an exam that week (the Courses sheet says which session). Italic: sessions lasting other than usual. Grey: a break. A week heading's comment names its holidays and periods.",
+    "A row per class, by cohort then course. Each week column holds how many sessions that class has that week, as its course lead laid them out, each of the length under Session (h): 2 is two sessions. A session of another length is shown with it, in brown: 1 + 1 × 3h is one usual session and one of 3 h. In a week of shorter sessions (Ramadan, on the Dates sheet; its week heading's comment says so) the usual session is the shorter one. Orange with E: an exam that week (the Courses sheet says which session). Grey: a break. Laid out: the hours those sessions add up to, red when not what the course is due. A week heading's comment names its holidays and periods.",
     columns.length,
     { x: 5 },
   );
@@ -302,29 +327,32 @@ function classesSheet(book: Workbook, brief: Brief) {
             entry.crn ? asNumber(entry.crn) : "",
             entry.teacher,
             entry.hours ? asNumber(entry.hours) : "",
+            strip ? strip.laidOut : "",
             entry.length ? asNumber(entry.length) : "",
             entry.students,
-            ...cells.map((cell) => {
-              if (!cell?.lengths.length) return "";
-              const words = cellWords(cell.lengths);
-              return cell.exams ? `${words} E${cell.exams > 1 ? `×${cell.exams}` : ""}` : words;
-            }),
+            // The plain words; the cell is then set as rich text, as the PDF sets it.
+            ...cells.map((cell) => (cell?.lengths.length ? `${cellWords(cell.lengths, cell.usual)}${cell.exams ? " E" : ""}` : "")),
             course.lead,
             mutualizedWord(course.mutualized),
             leadsWeeks(course, strip),
             entry.notes,
           ],
           style: (cell, index) => {
+            if (index === LAID_OUT && strip) {
+              const off = offDueWords(strip);
+              if (off) {
+                cell.font = { ...BODY_FONT, bold: true, color: { argb: HARD_INK } };
+                cell.note = off;
+              }
+              return;
+            }
             const at = index - first;
             if (at < 0 || at >= brief.weeks.length) return;
             const held = cells[at];
             if (!("number" in brief.weeks[at])) cell.fill = solid(BREAK);
-            else if (held?.exams) {
-              cell.fill = solid(EXAM);
-              cell.font = { ...BODY_FONT, bold: true, color: { argb: EXAM_INK } };
-            } else if (held?.lengths.length) {
-              cell.fill = solid(SESSION);
-              if (held.own) cell.font = { ...BODY_FONT, italic: true };
+            else if (held?.lengths.length) {
+              cell.fill = solid(held.exams ? EXAM : SESSION);
+              cell.value = sessionsText(held);
             }
           },
         });
@@ -342,7 +370,8 @@ function classesSheet(book: Workbook, brief: Brief) {
     } else if (holidays) {
       cell.fill = solid("FFB7791F");
     }
-    const said = [holidays && `Holidays: ${holidays.replace(/\n/g, "; ")}`, periods && `Periods: ${periods.replace(/\n/g, "; ")}`].filter(Boolean).join("\n");
+    const shorter = "number" in week && week.shorter ? `Shorter sessions: ${week.shorter}` : "";
+    const said = [holidays && `Holidays: ${holidays.replace(/\n/g, "; ")}`, periods && `Periods: ${periods.replace(/\n/g, "; ")}`, shorter].filter(Boolean).join("\n");
     if (said) cell.note = said;
   });
   ws.getRow(HEAD).height = 30;
