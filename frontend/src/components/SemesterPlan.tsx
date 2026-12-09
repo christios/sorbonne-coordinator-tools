@@ -7,6 +7,7 @@ import { PlanClassDialog, ScopeDialog, type ClassDraft } from "@/components/Plan
 import { FilterMenu, FilterPills } from "@/components/PanelFilter";
 import { PeriodMark } from "@/components/PeriodMark";
 import { PlanPreferencesCard } from "@/components/PlanPreferencesCard";
+import { ProgrammeFilterWarning } from "@/components/ProgrammeFilterWarning";
 import { PlanWishesPanel, WISH_VIEWS, type WishView } from "@/components/PlanWishesPanel";
 import { ScreenLoading } from "@/components/ScreenLoading";
 import { TeachingWeek } from "@/components/SectionTimetable";
@@ -19,7 +20,7 @@ import { useCoursePrograms } from "@/components/useCoursePrograms";
 import { WeekTimeline, type GhostJudgement, type GridSlot, type Shade } from "@/components/WeekTimeline";
 import { useKeptNumber } from "@/services/keptNumber";
 import { programCode } from "@/services/programmes";
-import { withProgrammeColumn } from "@/services/coursePrograms";
+import { COURSE_PROGRAMME, STUDENTS_MAJOR, withProgrammeColumn } from "@/services/coursePrograms";
 import { optionsFor, type GridColumn } from "@/services/studentColumns";
 import { applyFilters, type FilterColumn, type FilterModel } from "@/services/tableFilter";
 import { HEIGHT, WIDTH } from "@/services/timelineZoom";
@@ -123,7 +124,8 @@ const column = (id: string, displayName: string, type: GridColumn<PlanRow>["type
  */
 const COLUMNS: GridColumn<PlanRow>[] = [
   column("cohort", "Cohort", "multiOption", (row) => row.cohort),
-  column("majors", "Major", "multiOption", (row) => row.majors),
+  // The students', beside the course's programme: the two are told apart by name (9 Dec 2026).
+  { ...column("majors", STUDENTS_MAJOR.displayName, "multiOption", (row) => row.majors), hint: STUDENTS_MAJOR.hint },
   column("subject", "Subject", "option", (row) => row.subject),
   column("code", "Course", "option", (row) => row.code),
   column("title", "Title", "text", (row) => row.title),
@@ -429,9 +431,12 @@ export function SemesterPlan({
       };
     });
   }, [data?.classes, data?.sections]);
-  // A Program filter beside Major, as the Semester Timetable has: by the course's programme.
+  // A Course programme filter beside the students' major, as the Semester Timetable has: by the course's programme.
   const coursePrograms = useCoursePrograms();
-  const columns = useMemo(() => withProgrammeColumn(COLUMNS, coursePrograms, (row) => row.code, "majors"), [coursePrograms]);
+  const columns = useMemo(
+    () => withProgrammeColumn(COLUMNS, coursePrograms, (row) => row.code, "majors", COURSE_PROGRAMME),
+    [coursePrograms],
+  );
   const searched = useMemo(() => {
     const words = query.trim().toLowerCase();
     if (!words) return rows;
@@ -918,6 +923,17 @@ export function SemesterPlan({
           <TableFilterBar columns={columns} filters={filters} optionsFor={(column) => optionsFor(rows, column)} onChange={setFilters} />
         </div>
       </div>
+      {/* While the students' major or the course programme narrows the week: what it leaves out (9 Dec 2026). */}
+      <ProgrammeFilterWarning
+        rows={searched}
+        columns={columns}
+        filters={filters}
+        setup={coursePrograms}
+        majorsOf={(row) => row.majors}
+        codeOf={(row) => row.code}
+        noun={{ one: "class", many: "classes" }}
+        noMajor="their group names no major on Groups & CRNs, as a group open to every cohort does"
+      />
 
       <div className="flex min-h-0 flex-1 gap-3">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">

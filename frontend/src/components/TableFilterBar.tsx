@@ -159,7 +159,10 @@ function AddFilter<C extends ColumnMeta>({
                   }}
                   className="flex w-full items-baseline justify-between gap-2 rounded px-2.5 py-1.5 text-left text-sm text-[#344054] hover:bg-[#f2f7fb]"
                 >
-                  <span>{column.displayName}</span>
+                  <span className="min-w-0">
+                    {column.displayName}
+                    {column.hint ? <span className="block text-[11px] leading-4 text-[#667085]">{column.hint}</span> : null}
+                  </span>
                   {/* Hidden columns are offered too; picking one shows it, and this says so. */}
                   {hidden?.has(column.id) ? <span className="text-[11px] text-[#98a2b3]">hidden · will show</span> : null}
                 </button>
@@ -191,7 +194,7 @@ function FilterChip<C extends ColumnMeta>({
 
   return (
     <span className="inline-flex items-stretch overflow-hidden rounded-md border border-[#cfe0ef] bg-white text-sm">
-      <span className="flex items-center bg-[#f2f7fb] px-2.5 py-1.5 font-semibold text-[#1f4e79]">
+      <span className="flex items-center bg-[#f2f7fb] px-2.5 py-1.5 font-semibold text-[#1f4e79]" title={column.hint}>
         {column.displayName}
       </span>
 

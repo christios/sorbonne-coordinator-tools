@@ -119,20 +119,31 @@ export function programmeName(code: string, setup: CoursePrograms = NO_COURSE_PR
 }
 
 /**
+ * The two filters of the Semester plan and the Semester Timetable that read alike (user, 9 Dec
+ * 2026). "Major" and "Program" offered the same two names, MATH and Mathematics, and parted on
+ * a shared course: MATH-114 CM 1 is sat by MATH and PHYS students and is a Mathematics course.
+ * Each is named for what it reads, and says it in the filter menu.
+ */
+export const STUDENTS_MAJOR = { displayName: "Students' major", hint: "Whose students sit in it" } as const;
+export const COURSE_PROGRAMME = { displayName: "Course programme", hint: "The programme its course is in, by the course code" } as const;
+
+/**
  * A page's filter columns with a Program column added — after `after`, or last — when the
  * department has programmes; the columns as they were when it has none, so a page never
  * offers a filter with nothing in it. The programme is the row's course's, by its code.
+ * `words` names it otherwise: "Course programme", beside the students' major.
  */
 export function withProgrammeColumn<TRow>(
   columns: GridColumn<TRow>[],
   setup: CoursePrograms,
   codeOf: (row: TRow) => string,
   after = "",
+  words: { displayName: string; hint?: string } = { displayName: "Program" },
 ): GridColumn<TRow>[] {
   if (!setup.programmes.length) return columns;
   const programme: GridColumn<TRow> = {
     id: "programme",
-    displayName: "Program",
+    ...words,
     type: "option",
     accessor: (row) => programmeName(programmeOf(codeOf(row), setup), setup),
     defaultWidth: 130,
