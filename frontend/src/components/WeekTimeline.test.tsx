@@ -82,6 +82,31 @@ describe("a class on the plan's week", () => {
     fireEvent(window, new Event("dragend"));
     expect(container.querySelector("[data-ghost]")).toBeNull();
   });
+
+  it("takes a class from the page's list even when the browser hides what the drag carries (9 Dec 2026)", () => {
+    // Ahmed Slimani's calendar refused every class from the list with a no-entry pointer.
+    const onDrop = vi.fn();
+    week({ dropType: DRAG, onDrop, carrying: "section-7" });
+    const tuesday = screen.getByLabelText(/Tue.*drag along the hours to place a class/);
+    const transfer = { types: [] as string[], getData: () => "", dropEffect: "none" };
+
+    const over = createEvent.dragOver(tuesday, { dataTransfer: transfer });
+    fireEvent(tuesday, over);
+    expect(over.defaultPrevented).toBe(true);
+    expect(transfer.dropEffect).toBe("copy");
+
+    const drop = createEvent.drop(tuesday, { dataTransfer: transfer });
+    fireEvent(tuesday, drop);
+    expect(onDrop).toHaveBeenCalledWith("section-7", expect.objectContaining({ date: "2027-01-12" }));
+  });
+
+  it("still refuses a drag that is nothing of the page's", () => {
+    week({ dropType: DRAG, onDrop: () => {} });
+    const tuesday = screen.getByLabelText(/Tue.*drag along the hours to place a class/);
+    const over = createEvent.dragOver(tuesday, { dataTransfer: { types: ["Files"], getData: () => "", dropEffect: "none" } });
+    fireEvent(tuesday, over);
+    expect(over.defaultPrevented).toBe(false);
+  });
 });
 
 describe("a class Ramadan shortens (7 Dec 2026)", () => {

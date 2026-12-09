@@ -344,6 +344,31 @@ export function SemesterPlan({
   }, []);
   // The class to place being dragged from the list, for the box that shows where it would land.
   const [dragging, setDragging] = useState("");
+  /*
+   * A drag from the list ends however the browser ends it — let go off the page, called off
+   * with Escape, or its item drawn again under it — and the item then never hears its own
+   * end. The page clears it all the same, so nothing stays picked up (9 Dec 2026).
+   */
+  const listDrag = useRef(false);
+  useEffect(() => {
+    const over = () => {
+      if (!listDrag.current) return;
+      listDrag.current = false;
+      setHeld("");
+      setDragging("");
+    };
+    // After the day's own drop has read what was dragged: the window hears it last.
+    const dropped = () => setTimeout(over, 0);
+    window.addEventListener("dragend", over);
+    window.addEventListener("drop", dropped);
+    // A new press means the last drag is over, whatever was missed.
+    window.addEventListener("mousedown", over);
+    return () => {
+      window.removeEventListener("dragend", over);
+      window.removeEventListener("drop", dropped);
+      window.removeEventListener("mousedown", over);
+    };
+  }, []);
   // What the panel beside the week shows: the classes to place, or the teachers' wishes.
   const [side, setSide] = usePageState<"tray" | "wishes">("semester-plan:side", "tray");
   const [wishView, setWishView] = usePageState<WishView>("semester-plan:wish-view", "week");
@@ -1040,6 +1065,7 @@ export function SemesterPlan({
                 if (Object.keys(changes).length) changeOne(entry, series, withUsualEnd(entry, changes, end));
               },
               dropType: SECTION_DRAG,
+              carrying: dragging || undefined,
               // At the class's own length, as it will be placed.
               dropSlot: (slot) => (dragging ? { ...slot, end: endOf(sectionsById.get(dragging), slot.start, slot.end) } : null),
               judge,
@@ -1270,15 +1296,18 @@ export function SemesterPlan({
                   draggable
                   onDragStart={(event) => {
                     event.dataTransfer.setData(SECTION_DRAG, section.id);
-                    event.dataTransfer.effectAllowed = "copy";
+                    event.dataTransfer.effectAllowed = "copyMove";
+                    listDrag.current = true;
                     setHeld(section.teacherId ?? "");
                     setDragging(section.id);
                   }}
                   onDragEnd={() => {
+                    listDrag.current = false;
                     setHeld("");
                     setDragging("");
                   }}
-                  className="cursor-grab px-3 py-2 hover:bg-[#f8fafc] active:cursor-grabbing"
+                  // Never a word of it selected: a drag that starts on selected text carries the text, not the class.
+                  className="cursor-grab select-none px-3 py-2 hover:bg-[#f8fafc] active:cursor-grabbing"
                 >
                   <div className="flex items-start gap-2">
                     <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: course?.color ?? "#1f4e79" }} />

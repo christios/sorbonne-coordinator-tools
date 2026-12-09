@@ -77,6 +77,13 @@ export type GridEditing = {
   /** A drag from elsewhere on the page, carrying data of this type, dropped on a day. */
   dropType?: string;
   onDrop?: (data: string, slot: GridSlot) => void;
+  /**
+   * What the page itself knows is being dragged in from its own list, whatever the browser
+   * says the drag carries. Some browsers and set-ups keep a page's own type of data out of
+   * sight until the drop, and the day then refused the class with a no-entry pointer — Ahmed
+   * Slimani's, 9 Dec 2026, while a click on the calendar still worked.
+   */
+  carrying?: string;
   /** A class picked up to move or stretch, from the press to the release: null once let go. */
   onHold?: (session: PlacedSession | null) => void;
   /**
@@ -794,8 +801,11 @@ export function WeekTimeline({
               onDragOver={
                 editing?.dropType
                   ? (event) => {
-                      if (!event.dataTransfer.types.includes(editing.dropType ?? "")) return;
+                      const ours = Array.from(event.dataTransfer.types ?? []).includes(editing.dropType ?? "") || Boolean(editing.carrying);
+                      if (!ours) return;
                       event.preventDefault();
+                      // Said outright, so a key held down (Shift, Cmd) never turns it into a move the list does not allow.
+                      event.dataTransfer.dropEffect = "copy";
                       const start = snapped(minuteAt(event.clientX, line.key));
                       if (!Number.isFinite(start)) return;
                       if (dropAt?.date !== line.key || dropAt.start !== start) setDropAt({ date: line.key, start });
@@ -814,7 +824,7 @@ export function WeekTimeline({
                 editing?.dropType && editing.onDrop
                   ? (event) => {
                       setDropAt(null);
-                      const data = event.dataTransfer.getData(editing.dropType ?? "");
+                      const data = event.dataTransfer.getData(editing.dropType ?? "") || editing.carrying || "";
                       if (!data) return;
                       event.preventDefault();
                       const start = snapped(minuteAt(event.clientX, line.key));
