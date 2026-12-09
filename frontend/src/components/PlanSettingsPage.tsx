@@ -11,7 +11,7 @@ import { TimeField } from "@/components/TimeField";
 import { fetchCoursePlans } from "@/services/coursePlans";
 import { cycleLabel, opensOnFor, periodContaining, periodLabel, PERIOD_OPENS_ON } from "@/services/payPeriods";
 import { fetchSemesterShortNames, setSemesterShortName } from "@/services/portalLists";
-import { WEEKDAY_NAMES, type Period, type Plan, type PlanSettings, type ShorterSession } from "@/services/semesterPlans";
+import { WEEKDAY_NAMES, type Period, type PeriodCohort, type Plan, type PlanSettings, type ShorterSession } from "@/services/semesterPlans";
 import {
   breaksOutside,
   daysWords,
@@ -33,6 +33,7 @@ import {
   type LengthInUse,
 } from "@/services/semesterSettings";
 import { useLeaveGuard } from "@/services/leaveGuard";
+import { ALL_COHORTS } from "@/services/studentDatabase";
 import { isoPlus, lengthWords } from "@/services/teacherWishes";
 import { fetchPayCycles, setPayCycle } from "@/services/teachers";
 import { formatDayAndMonth } from "@/services/weekSchedule";
@@ -289,6 +290,21 @@ export function PlanSettingsPage({
     () => lengthsInUse(Array.isArray(plan.sections) ? plan.sections : [], coursePlans.data?.courses ?? []),
     [plan.sections, coursePlans.data],
   );
+  /*
+   * The cohorts with classes this semester, for whom a period's shorter sessions needn't be made up
+   * (Foundation Year, 9 Dec 2026): from the plan's classes and the course plans, and any a period
+   * names already. "All cohorts" (the languages) is everybody's, so not one to choose.
+   */
+  const cohortOptions = useMemo(() => {
+    const found = new Map<string, string>();
+    for (const section of Array.isArray(plan.sections) ? plan.sections : []) {
+      for (const place of section.places ?? []) if (place.cohortId && place.cohort) found.set(place.cohortId, place.cohort);
+    }
+    for (const course of coursePlans.data?.courses ?? []) for (const cohort of course.cohorts ?? []) found.set(cohort.id, cohort.name);
+    for (const { period } of periods) for (const cohort of period.noMakeUp ?? []) if (!found.has(cohort.id)) found.set(cohort.id, cohort.name);
+    found.delete(ALL_COHORTS);
+    return [...found.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }, [plan.sections, coursePlans.data, periods]);
   const setNotFor = (key: number, joined: string) => {
     const ids = joined.split("\n").filter(Boolean);
     const notFor = ids.map((id) => ({ id, name: namesById.get(id) ?? id }));
@@ -621,7 +637,11 @@ export function PlanSettingsPage({
                         icon={period.icon}
                         inUse={inUse}
                         notFor={Boolean(period.notFor?.length)}
-                        onChange={(shorter) => setPeriod(key, { shorter })}
+                        cohorts={cohortOptions}
+                        noMakeUp={period.noMakeUp}
+                        // Unticked, the rule goes with whom it needn't be made up for.
+                        onChange={(shorter) => setPeriod(key, shorter === undefined ? { shorter, noMakeUp: undefined } : { shorter })}
+                        onNoMakeUp={(noMakeUp) => setPeriod(key, { noMakeUp: noMakeUp.length ? noMakeUp : undefined })}
                         // The clock is the icon by default: kept as none, so a period reads as it did.
                         onIcon={(icon) => setPeriod(key, { icon: icon === "clock" ? undefined : icon })}
                       />
@@ -736,8 +756,11 @@ function ShorterSessions({
   icon,
   inUse,
   notFor,
+  cohorts,
+  noMakeUp,
   onChange,
   onIcon,
+  onNoMakeUp,
 }: {
   shorter: ShorterSession[] | undefined;
   /** The icon its classes are marked with on the plan, by name; none for the clock. */
@@ -745,9 +768,14 @@ function ShorterSessions({
   inUse: LengthInUse[];
   /** The period names teachers it is not for: shorter sessions are still everybody's. */
   notFor: boolean;
+  /** The semester's cohorts, to say whose courses needn't make up the time (9 Dec 2026). */
+  cohorts: PeriodCohort[];
+  noMakeUp: PeriodCohort[] | undefined;
   onChange: (next: ShorterSession[] | undefined) => void;
   onIcon: (name: string) => void;
+  onNoMakeUp: (next: PeriodCohort[]) => void;
 }) {
+  const excused = new Set((noMakeUp ?? []).map((cohort) => cohort.id));
   const on = shorter !== undefined;
   const rows = shorter ?? [];
   const listed = new Set(rows.map((each) => each.length));
@@ -776,7 +804,7 @@ function ShorterSessions({
         <>
           <span className="text-xs text-[#667085]">
             Each length loses a fixed time off its end. A shorter session counts at its real length: course leads make the time up
-            in other weeks.
+            in other weeks, except for the cohorts chosen under &ldquo;No need to make up for&rdquo;.
           </span>
           {/* The icon its shorter classes are marked with on the plan, and on the course leads' weeks (7 Dec 2026). */}
           <div role="group" aria-label="Marked with" className="flex flex-wrap items-center gap-1">
@@ -859,6 +887,41 @@ function ShorterSessions({
           <button type="button" onClick={() => onChange(sorted([...rows, { length: another, cut: 15 }]))} className={`${ADD} text-xs`}>
             <Plus size={14} /> Add a session length
           </button>
+          {/*
+            * Whose courses needn't make the time up (user, 9 Dec 2026: Foundation Year doesn't). Their
+            * classes are shortened all the same; a course taken only by these cohorts counts the
+            * shorter sessions at their usual length, so no lead is asked to make them up.
+            */}
+          {cohorts.length ? (
+            <div className="grid gap-1">
+              <div role="group" aria-label="No need to make up for" className="flex flex-wrap items-center gap-1">
+                <span className="mr-1 text-xs font-medium text-[#344054]">No need to make up for</span>
+                {cohorts.map((cohort) => {
+                  const chosen = excused.has(cohort.id);
+                  return (
+                    <button
+                      key={cohort.id}
+                      type="button"
+                      aria-pressed={chosen}
+                      onClick={() =>
+                        onNoMakeUp(chosen ? (noMakeUp ?? []).filter((each) => each.id !== cohort.id) : [...(noMakeUp ?? []), cohort])
+                      }
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                        chosen ? "border-[#1f6f62] bg-[#e6f4f1] text-[#1f6f62]" : "border-[#d9dee7] bg-white text-[#667085] hover:bg-[#f8fafc]"
+                      }`}
+                    >
+                      {cohort.name}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="text-xs text-[#667085]">
+                {excused.size
+                  ? "Their classes are still shorter, but nobody is asked to make the time up: a course taken only by these cohorts counts those sessions at their usual length."
+                  : "Every course makes the time up. Choose a cohort whose courses needn't, such as the Foundation Year."}
+              </span>
+            </div>
+          ) : null}
           {notFor ? <span className="text-xs text-[#667085]">Sessions are shorter for everybody, the teachers below too.</span> : null}
         </>
       ) : null}

@@ -174,6 +174,9 @@ def _week_shortened(monday: date, holidays: set[str], periods: list[dict[str, An
         "label": best["label"],
         "cuts": [{"length": each["length"] / 60, "cut": each["cut"] / 60} for each in best["shorter"]],
     }
+    # The cohorts that needn't make up what it takes (Foundation Year, 9 Dec 2026).
+    if best.get("noMakeUp"):
+        shortened["noMakeUp"] = best["noMakeUp"]
     # The mark it is shown by, as chosen on the settings page (7 Dec 2026).
     if best.get("icon"):
         shortened["icon"] = best["icon"]
@@ -199,6 +202,30 @@ def _shortened_lengths(
             if cut:
                 shortened.setdefault(key, {})[str(week["week"])] = round(length - cut, 4)
     return shortened
+
+
+def _not_made_up(cohorts: list[dict[str, str]], weeks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The periods whose shorter sessions a course needn't make up, with their weeks and the
+    cohorts they excuse: ``[{"label": "Ramadan", "weeks": [3, 4, 5, 6], "for": ["FYS"]}]``.
+
+    Foundation Year doesn't make up the hours Ramadan takes (user, 9 Dec 2026). A course is
+    excused when every cohort whose sets ask it is: one shared with L1 still makes them up. Its
+    sessions are shortened all the same; its hours count them at their usual length."""
+    ids = {cohort["id"] for cohort in cohorts}
+    if not ids:
+        return []
+    by_label: dict[str, dict[str, Any]] = {}
+    for week in weeks:
+        period = week.get("shorter") or {}
+        excused = {cohort["id"]: cohort["name"] for cohort in period.get("noMakeUp") or []}
+        if not ids <= excused.keys():
+            continue
+        held = by_label.setdefault(period["label"], {"label": period["label"], "weeks": [], "for": []})
+        held["weeks"].append(week["week"])
+        for cohort in cohorts:
+            if cohort["name"] not in held["for"]:
+                held["for"].append(cohort["name"])
+    return list(by_label.values())
 
 
 _PLAIN = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*h?\s*$", re.IGNORECASE)
@@ -231,8 +258,9 @@ def groups_figures(connection: Connection, term: str) -> dict[str, dict[str, dic
         connection.execute(
             text("""SELECT sc.id, upper(trim(sc.code)) AS code,
                            upper(trim(coalesce(nullif(trim(sc.component), ''), cs.code))) AS component,
-                           sc.hours, sc.duration
+                           sc.hours, sc.duration, cs.cohort_id, coalesce(sco.name, cs.cohort_id) AS cohort
                     FROM scope_courses sc JOIN cohort_scopes cs ON cs.id = sc.scope_id
+                    LEFT JOIN student_cohorts sco ON sco.id = cs.cohort_id
                     WHERE cs.term_id = :plan
                        OR cs.term_id IN (SELECT term_id FROM term_links WHERE portal_term_code = :term)"""),
             {"plan": f"plan:{term}", "term": term},
@@ -240,6 +268,11 @@ def groups_figures(connection: Connection, term: str) -> dict[str, dict[str, dic
         .mappings()
         .all()
     )
+    # The cohorts whose sets ask each course (9 Dec 2026): a period's shorter sessions are not made
+    # up for a course every one of whose cohorts the period says needn't (Foundation Year).
+    cohorts: dict[str, dict[str, str]] = defaultdict(dict)
+    for row in rows:
+        cohorts[row["code"]][row["cohort_id"]] = row["cohort"]
     courses = {row["id"]: row for row in rows if row["component"] in COMPONENTS}
     if not courses:
         return {}
@@ -280,7 +313,13 @@ def groups_figures(connection: Connection, term: str) -> dict[str, dict[str, dic
             figures[code][component] = figure
     for (code, component, order), parts in split.items():
         figures[code].setdefault("parts", {})[f"{component}:{order}"] = _part_said(component, order, parts)
+    for code, held in cohorts.items():
+        figures[code]["cohorts"] = [{"id": key, "name": name} for key, name in sorted(held.items(), key=_by_name)]
     return figures
+
+
+def _by_name(cohort: tuple[str, str]) -> str:
+    return cohort[1]
 
 
 def _sections_said(
@@ -552,6 +591,10 @@ def _plan(
         "parts": (parts := _parts(row["course_code"], figures, components, names)),
         # A row's usual session in the weeks a period shortens it (Ramadan, 7 Dec 2026): {"TD": {"3": 1.25}}.
         "shorter": _shortened_lengths(components, parts, weeks or []),
+        # The cohorts whose sets ask the course, and the periods whose shorter sessions it needn't
+        # make up because every one of them is excused (Foundation Year in Ramadan, 9 Dec 2026).
+        "cohorts": (cohorts := figures.get(row["course_code"].upper(), {}).get("cohorts", [])),
+        "notMadeUp": _not_made_up(cohorts, weeks or []),
         "hoursUpdatedAt": row["hours_updated_at"] or "",
         "hoursUpdatedBy": name_for(row["hours_updated_by"]) if row["hours_updated_by"] else "",
         "leadId": row["lead_id"] or "",

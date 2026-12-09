@@ -34,7 +34,7 @@ import {
 } from "@/services/coursePlans";
 import type { Mutualized } from "@/services/portalLists";
 import type { Period, Plan } from "@/services/semesterPlans";
-import { holidayRanges, periodDates, rangeDays } from "@/services/semesterSettings";
+import { holidayRanges, noMakeUpWords, periodDates, rangeDays } from "@/services/semesterSettings";
 import {
   DAY_SHORT,
   answerLines,
@@ -131,6 +131,8 @@ export type BriefPeriod = {
   words: string;
   shorter: { length: string; lasts: string }[];
   weeks: number[];
+  /** The cohorts whose courses needn't make up its shorter sessions: ["FYS"] (9 Dec 2026); absent for none. */
+  noMakeUp?: string[];
 };
 
 /**
@@ -260,6 +262,7 @@ function periodOf(period: Period, weeks: BriefWeek[]): BriefPeriod {
   const rules = [
     ...periodRules(period).filter((rule) => !rule.startsWith("sessions shorter")),
     ...(shorter.length ? [`shorter sessions: ${shorter.map((each) => `${each.length} lasts ${each.lasts}`).join(", ")}`] : []),
+    ...(shorter.length && noMakeUpWords(period) ? [noMakeUpWords(period)] : []),
   ];
   return {
     label: period.label,
@@ -270,6 +273,7 @@ function periodOf(period: Period, weeks: BriefWeek[]): BriefPeriod {
     weeks: period.shorter?.length
       ? weeks.flatMap((week) => ("number" in week && week.shorter === period.label ? [week.number] : []))
       : [],
+    ...(period.shorter?.length && period.noMakeUp?.length ? { noMakeUp: period.noMakeUp.map((cohort) => cohort.name) } : {}),
   };
 }
 
@@ -442,7 +446,7 @@ function datesOf(plan: Plan | null): BriefDate[] {
       longest: period.longest ? lengthWords(period.longest) : "",
       between: period.blockFrom && period.blockTo ? `${period.blockFrom}–${period.blockTo}` : "",
       dailyMax: period.dailyMax ? lengthWords(period.dailyMax) : "",
-      shorter: period.shorter?.length ? shorterWords(period.shorter) : "",
+      shorter: period.shorter?.length ? [shorterWords(period.shorter), noMakeUpWords(period)].filter(Boolean).join("; ") : "",
     }));
   return [...holidays, ...periods].sort((left, right) => left.from.localeCompare(right.from) || left.kind.localeCompare(right.kind));
 }
@@ -1380,6 +1384,15 @@ export function shorterWarning(brief: Brief): { title: string; lines: string[] }
         return `${period.label}, ${when[0] ? `${when[0]} (${when[1]})` : when[1]}: ${lasts}.`;
       }),
       "In those weeks every session is that much shorter (each course below gives its usual and its shorter length above its weeks), and each row's hours count it so. Where the course lead didn't make the time up in other weeks, the row is short of its hours, in red.",
+      // Foundation Year doesn't make the time up (9 Dec 2026): its courses' hours count those sessions in full.
+      ...periods
+        .flatMap(({ label, noMakeUp = [] }) =>
+          noMakeUp.length
+            ? [
+                `No need to make up ${label}'s time for ${noMakeUp.join(", ")}: courses taken only by ${noMakeUp.length === 1 ? "that cohort" : "those cohorts"} count those sessions at their usual length.`,
+              ]
+            : [],
+        ),
       ...(short.length ? [`Short of their hours because of it: ${[...new Set(short)].join(", ")}.`] : []),
     ],
   };

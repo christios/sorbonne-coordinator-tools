@@ -30,6 +30,7 @@ import {
   clashesOf,
   endOf,
   uncutEnd,
+  withUsualEnd,
   fetchPlan,
   fetchPlans,
   groupWords,
@@ -702,14 +703,16 @@ export function SemesterPlan({
     }
     const weeksChanged = draft.weeks.join() !== series.weeks.join();
     const noteChanged = draft.note !== series.note;
+    // Moved, a class a period shortens goes at its usual length, as the window shows it (9 Dec 2026).
+    const moved = withUsualEnd(entry, own, draft.endsAt);
     if (weeksChanged || noteChanged) {
       change.mutate({
         series,
         scope: "all",
-        changes: { ...own, ...(weeksChanged ? { weeks: draft.weeks } : {}), ...(noteChanged ? { note: draft.note } : {}) },
+        changes: { ...moved, ...(weeksChanged ? { weeks: draft.weeks } : {}), ...(noteChanged ? { note: draft.note } : {}) },
       });
-    } else if (Object.keys(own).length) {
-      changeOne(entry, series, own);
+    } else if (Object.keys(moved).length) {
+      changeOne(entry, series, moved);
     } else {
       setDialog(null);
     }
@@ -944,7 +947,7 @@ export function SemesterPlan({
                 if (weekday !== entry.weekday) changes.weekday = weekday;
                 if (slot.start !== entry.startsAt) changes.startsAt = slot.start;
                 if (end !== (entry.shortened?.endsAt ?? entry.endsAt)) changes.endsAt = end;
-                if (Object.keys(changes).length) changeOne(entry, series, changes);
+                if (Object.keys(changes).length) changeOne(entry, series, withUsualEnd(entry, changes, end));
               },
               dropType: SECTION_DRAG,
               // At the class's own length, as it will be placed.

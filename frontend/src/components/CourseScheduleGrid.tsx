@@ -20,6 +20,7 @@ import {
   sessionsWords,
   sessionsOf,
   shortenedBy,
+  notMadeUpBy,
   spreadMakingUp,
   startsWithoutCm,
   usualIn,
@@ -92,7 +93,7 @@ export function CourseScheduleGrid({
   only,
   spreadable = false,
 }: {
-  plan: Pick<CoursePlan, "courseCode" | "components" | "parts" | "shorter">;
+  plan: Pick<CoursePlan, "courseCode" | "components" | "parts" | "shorter" | "notMadeUp">;
   weeks: TeachingWeek[];
   value: ScheduleDraft;
   /** Absent for the grid to read only. */
@@ -137,6 +138,13 @@ export function CourseScheduleGrid({
       const taken = shortenedBy(plan, layout, row.key, lengths, weeks);
       const left = (row.held.hours ?? 0) - hoursLaidOut(plan, layout, row.key, lengths);
       return taken.length && left > 0.01 ? [{ row: row.key, taken, left }] : [];
+    });
+  // What a period takes that the course needn't make up (Foundation Year in Ramadan, 9 Dec 2026): said, never asked for.
+  const excusedRows = rows
+    .filter((row) => row.held.length)
+    .flatMap((row) => {
+      const excused = notMadeUpBy(plan, layout, row.key, lengths, weeks);
+      return excused.length ? [{ row: row.key, excused }] : [];
     });
 
   /**
@@ -445,6 +453,21 @@ export function CourseScheduleGrid({
                   {taken.map((each) => `${each.label} takes ${figure(each.hours)} h off the ${rowWords(row)}`).join("; ")}
                 </b>
                 : add sessions in other weeks, or lengthen one ({figure(left)} h still to make up).
+              </p>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {excusedRows.length ? (
+        <div role="status" data-not-made-up="" className="mt-1.5 flex gap-2 rounded-md border border-[#cfe3de] bg-[#f6fbfa] px-3 py-2 text-sm text-[#1f6f62]">
+          <PeriodMark name={excusedRows[0].excused[0]?.icon} size={15} className="mt-0.5 shrink-0" />
+          <div>
+            {excusedRows.map(({ row, excused }) => (
+              <p key={row}>
+                {excused
+                  .map((each) => `${each.label} takes ${figure(each.hours)} h off the ${rowWords(row)}: no need to make it up for ${each.for.join(", ")}`)
+                  .join("; ")}
+                .
               </p>
             ))}
           </div>

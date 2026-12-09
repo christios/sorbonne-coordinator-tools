@@ -133,10 +133,17 @@ export function rulesShort(period: Period): string {
     period.blockFrom && period.blockTo ? `none ${period.blockFrom}–${period.blockTo}` : "",
     period.dailyMax ? `teacher ≤ ${lengthWords(period.dailyMax)}/day` : "",
     period.shorter?.length ? `shorter: ${shorterWords(period.shorter)}` : "",
+    period.shorter?.length && period.noMakeUp?.length ? noMakeUpWords(period) : "",
     notFor.length > 2 ? `not for ${notFor.length} teachers` : notFor.length ? `not for ${notFor.map((each) => each.name).join(", ")}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** "no need to make up for FYS": the cohorts whose courses needn't make up a period's shorter sessions (9 Dec 2026). */
+export function noMakeUpWords(period: Pick<Period, "noMakeUp">): string {
+  const names = (period.noMakeUp ?? []).map((cohort) => cohort.name).filter(Boolean);
+  return names.length ? `no need to make up for ${names.join(", ")}` : "";
 }
 
 /** "8 Feb – 9 Mar", "4 May": a period's dates. */

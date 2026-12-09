@@ -126,20 +126,22 @@ def _groups(  # noqa: PLR0913 - a course row of a set, and the sections under it
     length: str = "",
     sections: list[list[tuple[str, str]]] | None = None,
     term: str = TERM,
+    cohort: tuple[str, str] = ("cptest-cohort", "Test cohort"),
 ) -> None:
     """A set in Groups & CRNs asking `hours` of the course's `component`, sessions of `length`,
-    with a section for each entry of `sections` — its parts' (hours, length)."""
+    with a section for each entry of `sections` — its parts' (hours, length) — in a cohort's sets."""
     engine = engine_for(TEST_DATABASE_URL)
-    ident = f"{code}-{component}-{term}-{len(sections or [])}-{hours}-{length}".lower()
+    ident = f"{code}-{component}-{term}-{len(sections or [])}-{hours}-{length}-{cohort[0]}".lower()
     with engine.begin() as connection:
         connection.execute(
             text("""INSERT INTO student_cohorts (id, name, created_at, updated_at)
-                    VALUES ('cptest-cohort', 'Test cohort', 'x', 'x') ON CONFLICT DO NOTHING""")
+                    VALUES (:id, :name, 'x', 'x') ON CONFLICT DO NOTHING"""),
+            {"id": cohort[0], "name": cohort[1]},
         )
         connection.execute(
             text("""INSERT INTO cohort_scopes (id, cohort_id, code, name, term_id)
-                    VALUES (:id, 'cptest-cohort', :code, :code, :term)"""),
-            {"id": f"scope-{ident}", "code": f"S-{ident}"[:40], "term": f"plan:{term}"},
+                    VALUES (:id, :cohort, :code, :code, :term)"""),
+            {"id": f"scope-{ident}", "cohort": cohort[0], "code": f"S-{ident}"[:40], "term": f"plan:{term}"},
         )
         connection.execute(
             text("""INSERT INTO scope_courses (id, scope_id, code, component, hours, duration)
@@ -581,3 +583,33 @@ def test_a_period_with_shorter_sessions_shortens_the_usual_session_of_the_weeks_
     assert laid.json()["shorter"] == math["shorter"]
     # A week's usual length is still what is kept: the cut is the period's, never written in.
     assert laid.json()["lengths"] == {}
+
+
+def test_a_cohort_the_period_excuses_needn_t_make_up_what_its_shorter_sessions_take(client: TestClient):
+    """Foundation Year doesn't make up the hours Ramadan takes (user, 9 Dec 2026). Its sessions are
+    shortened all the same; the course plan says which periods it needn't make up, and for whom."""
+    ramadan = {"label": "Ramadan", "from": "2027-02-03", "to": "2027-03-03", "days": [1, 2, 3, 4, 5]}
+    ramadan |= {"shorter": [{"length": 90, "cut": 15}], "noMakeUp": [{"id": "cptest-fys", "name": "FYS"}]}
+    with engine_for(TEST_DATABASE_URL).begin() as connection:
+        connection.execute(
+            text("UPDATE plan_terms SET periods = :periods WHERE term_code = :t"),
+            {"periods": json.dumps([ramadan]), "t": TERM},
+        )
+    fys, l1 = ("cptest-fys", "FYS"), ("cptest-l1", "L1")
+    _groups(MATH, "CM", "24", "1.5", cohort=fys)
+    _groups(PHYS, "CM", "24", "1.5", cohort=fys)
+    _groups(PHYS, "TD", "20", "1.5", cohort=l1)
+    semester = client.get(f"{AT}/{TERM}").json()
+    week = next(week for week in semester["weeks"] if week["week"] == 4)
+    assert week["shorter"]["noMakeUp"] == [{"id": "cptest-fys", "name": "FYS"}]
+    math, phys = _course(semester, MATH), _course(semester, PHYS)
+    # Only FYS takes MATH: shortened, and nothing to make up in Ramadan's weeks.
+    assert math["cohorts"] == [{"id": "cptest-fys", "name": "FYS"}]
+    assert math["shorter"] == {"CM": {"4": 1.25, "5": 1.25, "6": 1.25}}
+    assert math["notMadeUp"] == [{"label": "Ramadan", "weeks": [4, 5, 6], "for": ["FYS"]}]
+    # L1 takes PHYS too: it makes the time up, as before.
+    assert [cohort["name"] for cohort in phys["cohorts"]] == ["FYS", "L1"]
+    assert phys["notMadeUp"] == []
+    # A course read on its own says it too, as after its weeks are laid out.
+    laid = client.put(f"{AT}/{TERM}/{MATH}/weeks", json={"weeks": {"CM": {"4": 1}}})
+    assert laid.json()["notMadeUp"] == math["notMadeUp"]
