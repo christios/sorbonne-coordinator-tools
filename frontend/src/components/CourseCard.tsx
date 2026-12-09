@@ -387,7 +387,9 @@ export function SectionDialog({
    * section says, when the row is the whole of it — and the highest number among them.
    */
   const siblings = Math.max(row.parts ?? 1, partsOf(row.section).length);
-  const lastPart = row.lastPart ?? Math.max(1, ...partsOf(row.section).map((each) => each.part || 1));
+  // A row with nothing saved yet holds no part, and is then part 1's to write: 0 hid the
+  // handover from a row opened as "nobody yet", while "Add a section in" offered it.
+  const lastPart = row.lastPart || Math.max(1, ...partsOf(row.section).map((each) => each.part || 1));
   /*
    * A part of a section taught in parts, rather than a section taught start to finish.
    *
@@ -477,9 +479,16 @@ export function SectionDialog({
    *
    * It writes an empty part rather than asking for its CRN here: the next part opens as a
    * card of its own beside this one, filled in the same way as every other section.
+   *
+   * This part is saved first, as the form has it, and written even when nothing is in it
+   * yet (9 Dec 2026). Pressed on a section nobody had started, the next part used to be
+   * written alone: the section held a part 2 and no part 1, the card showed one part where
+   * two were asked for, and a second press made parts 2 and 3 (PHYS-213's lab, live). A
+   * CRN or teacher chosen before pressing was dropped, since only the new part was written.
    */
   const split = useMutation({
     mutationFn: async () => {
+      await write({ keepEmpty: true });
       // Past the highest number, not the count: with part 1 of two taken off, part 2 is
       // still there, and a new "part 2" would be written over it.
       await updateSection(row.group.id, row.course.id, { ...EMPTY_PART, part: lastPart + 1, majorId });
@@ -506,41 +515,45 @@ export function SectionDialog({
     held.hours ? `${held.hours} h` : "",
   ].filter(Boolean).join(", ");
 
-  const save = useMutation({
-    mutationFn: async () => {
-      await resize();
-      if (row.notTaught && row.major && whose !== "not-taught") {
-        // Taught again: the sub-row's word is taken back, and the group's own section shows through.
-        await setGroupCrn(row.group.id, row.course.id, { crn: "", part: 1, majorId: row.major.id });
-      }
-      const crn = draft.crn.trim();
-      // Only the seats changed on a row nobody has started: no empty section is written for it.
-      if (!row.section && whose !== "not-taught" && JSON.stringify(draft) === JSON.stringify(held)) return;
-      if (whose === "not-taught" && row.major) {
-        // The sub-row's word about the course; it has no CRN and no request of its own.
-        await setGroupCrn(row.group.id, row.course.id, { crn: "", part, majorId: row.major.id, notTaught: true });
-        return;
-      }
-      if (divided && held.crn && !crn) {
-        // A part whose CRN is cleared comes off, where it is held. Its details are not
-        // written after: that wrote the part straight back, with no CRN and still its
-        // teacher and hours, so a part could not be removed at all (25 Nov 2026).
-        await setGroupCrn(row.group.id, row.course.id, { crn: "", part, majorId: held.majorId });
-        return;
-      }
-      // Moved from the shared cell to the sub-row's own, or back: the old one is not
-      // touched — a shared lecture stays the other sub-rows' — and the new one is written.
-      if (crn !== held.crn || majorId !== held.majorId || held.notTaught) {
-        await setGroupCrn(row.group.id, row.course.id, { crn, teacher: held.teacher, part, majorId });
-      }
-      const details: Partial<SectionPart> = { ...draft, part, majorId };
-      delete details.crn;
-      delete details.teacher;
-      delete details.notTaught;
-      await updateSection(row.group.id, row.course.id, details as Omit<SectionPart, "crn" | "teacher" | "notTaught">);
-    },
-    onSuccess: onSaved,
-  });
+  /*
+   * What the form says about this part, written. `keepEmpty` writes the part even on a row
+   * nobody has started and nothing was typed into: the first half of a handover, declared
+   * before its CRN or its teacher is known.
+   */
+  const write = async ({ keepEmpty = false } = {}) => {
+    await resize();
+    if (row.notTaught && row.major && whose !== "not-taught") {
+      // Taught again: the sub-row's word is taken back, and the group's own section shows through.
+      await setGroupCrn(row.group.id, row.course.id, { crn: "", part: 1, majorId: row.major.id });
+    }
+    const crn = draft.crn.trim();
+    // Only the seats changed on a row nobody has started: no empty section is written for it.
+    if (!keepEmpty && !row.section && whose !== "not-taught" && JSON.stringify(draft) === JSON.stringify(held)) return;
+    if (whose === "not-taught" && row.major) {
+      // The sub-row's word about the course; it has no CRN and no request of its own.
+      await setGroupCrn(row.group.id, row.course.id, { crn: "", part, majorId: row.major.id, notTaught: true });
+      return;
+    }
+    if (divided && held.crn && !crn) {
+      // A part whose CRN is cleared comes off, where it is held. Its details are not
+      // written after: that wrote the part straight back, with no CRN and still its
+      // teacher and hours, so a part could not be removed at all (25 Nov 2026).
+      await setGroupCrn(row.group.id, row.course.id, { crn: "", part, majorId: held.majorId });
+      return;
+    }
+    // Moved from the shared cell to the sub-row's own, or back: the old one is not
+    // touched — a shared lecture stays the other sub-rows' — and the new one is written.
+    if (crn !== held.crn || majorId !== held.majorId || held.notTaught) {
+      await setGroupCrn(row.group.id, row.course.id, { crn, teacher: held.teacher, part, majorId });
+    }
+    const details: Partial<SectionPart> = { ...draft, part, majorId };
+    delete details.crn;
+    delete details.teacher;
+    delete details.notTaught;
+    await updateSection(row.group.id, row.course.id, details as Omit<SectionPart, "crn" | "teacher" | "notTaught">);
+  };
+
+  const save = useMutation({ mutationFn: () => write(), onSuccess: onSaved });
 
   return (
     <Modal
@@ -568,13 +581,14 @@ export function SectionDialog({
               </button>
             ) : null}
             {/* Offered on the last part only, so a three-way split is made one hand-over
-                at a time rather than from whichever card happened to be open. */}
-            {part === lastPart ? (
+                at a time rather than from whichever card happened to be open; never on a
+                sub-row said not to be taught the course, which has no part to hand over. */}
+            {part === lastPart && whose !== "not-taught" ? (
               <button
                 type="button"
-                disabled={split.isPending}
+                disabled={split.isPending || save.isPending}
                 onClick={() => split.mutate()}
-                title="For a course handed from one professor to another partway through the semester"
+                title="Saves this part as it is, then adds the next one: for a course handed from one professor to another partway through the semester"
                 className="text-sm font-semibold text-[#1f4e79] disabled:text-[#9ba8b5]"
               >
                 {split.isPending ? "Adding…" : "Taught in another part"}
@@ -583,7 +597,7 @@ export function SectionDialog({
             <button type="button" onClick={onClose} className="text-sm font-semibold text-[#667085]">Cancel</button>
             <button
               type="button"
-              disabled={save.isPending}
+              disabled={save.isPending || split.isPending}
               onClick={() => save.mutate()}
               className="rounded-md bg-[#1f4e79] px-4 py-2 text-sm font-semibold text-white disabled:bg-[#9ba8b5]"
             >
@@ -767,6 +781,7 @@ export function SectionDialog({
         </label>
       </div>
       {save.error ? <p role="alert" className="mt-3 text-sm text-[#a6292f]">{(save.error as Error).message}</p> : null}
+      {split.error ? <p role="alert" className="mt-3 text-sm text-[#a6292f]">{(split.error as Error).message}</p> : null}
       {remove.error ? <p role="alert" className="mt-3 text-sm text-[#a6292f]">{(remove.error as Error).message}</p> : null}
       <ConfirmDialog
         open={removing}

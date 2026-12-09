@@ -453,6 +453,47 @@ describe("a section taught in more than one stretch", () => {
 
     await waitFor(() => expect(saveDetails).toHaveBeenCalledWith("td-1", "td-math", expect.objectContaining({ part: 3 })));
   });
+
+  /** TD 2 holds nothing for Algorithms yet: "Add a section in" offers it, as PHYS-213's lab was. */
+  const openSpare = async () => {
+    const courses = await screen.findByRole("navigation", { name: "Courses" });
+    fireEvent.click(within(courses).getByText("MATH011"));
+    fireEvent.click(await screen.findByRole("button", { name: "2" }));
+    await screen.findByRole("combobox", { name: "Teacher for TD 2 MATH011" });
+  };
+  const partsWritten = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map(([, , input]) => (input as { part: number }).part);
+
+  it("writes part 1 before part 2 on a section nobody has started (9 Dec 2026)", async () => {
+    // It wrote part 2 alone: the card showed one part where two were asked for, and pressing
+    // again made parts 2 and 3 with no part 1, as PHYS-213's lab held on live.
+    const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
+    vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    show();
+    await openSpare();
+
+    fireEvent.click(screen.getByRole("button", { name: "Taught in another part" }));
+
+    await waitFor(() => expect(partsWritten(saveDetails)).toEqual([1, 2]));
+    // Both empty, waiting for a CRN and a teacher each.
+    expect(saveDetails).toHaveBeenNthCalledWith(1, "td-2", "td-algo", expect.objectContaining({ part: 1, teacherId: "", hours: "" }));
+    expect(saveDetails).toHaveBeenNthCalledWith(2, "td-2", "td-algo", expect.objectContaining({ part: 2, teacherId: "" }));
+  });
+
+  it("keeps the teacher chosen before the next part is asked for", async () => {
+    // Only the new part was written: a teacher picked, then "Taught in another part", was lost.
+    const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
+    vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    show();
+    await openSpare();
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Teacher for TD 2 MATH011" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Jad Tarsissi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Taught in another part" }));
+
+    await waitFor(() => expect(partsWritten(saveDetails)).toEqual([1, 2]));
+    expect(saveDetails).toHaveBeenNthCalledWith(1, "td-2", "td-algo", expect.objectContaining({ part: 1, teacherId: "act-2" }));
+  });
 });
 
 describe("a set whose groups hold one major each", () => {
