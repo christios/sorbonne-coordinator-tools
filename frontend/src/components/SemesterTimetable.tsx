@@ -18,7 +18,7 @@ import { HEIGHT, WIDTH } from "@/services/timelineZoom";
 import { buildCards, cardSubRows, rowsPerPart, subRowLabel, teaches } from "@/services/courseCards";
 import { fetchActiveCrns, fetchFacilitySections, fetchTermCrns, type ActiveCrn, registerRow } from "@/services/portalLists";
 import { optionsFor, type GridColumn } from "@/services/studentColumns";
-import { applyFilters, type FilterColumn, type FilterModel } from "@/services/tableFilter";
+import { applyFilters, applyFiltersSparing, type FilterColumn, type FilterModel } from "@/services/tableFilter";
 import { DAY_NAMES, formatRoom, parseIsoDate } from "@/services/weekSchedule";
 import { programCode } from "@/services/programmes";
 import { COURSE_PROGRAMME, STUDENTS_MAJOR, withProgrammeColumn } from "@/services/coursePrograms";
@@ -38,7 +38,16 @@ import { fetchTimetableTerms, type TimetableTerm } from "@/services/timetables";
 const widthStart = () => (typeof window !== "undefined" && window.innerWidth < 640 ? 3.5 : WIDTH.start);
 
 /** A section as the filters read it: the entry, and what its cohort, majors, set and classes are. */
-type SectionRow = TimetableEntry & { cohorts: string[]; majors: string[]; subject: string; set: string; rooms: string[]; days: string[] };
+type SectionRow = TimetableEntry & {
+  cohorts: string[];
+  majors: string[];
+  subject: string;
+  set: string;
+  rooms: string[];
+  days: string[];
+  /** A language group: All cohorts' set, taught across every cohort and major. */
+  acrossAll: boolean;
+};
 
 /** The subject is the code's first segment: MATH-222 and MATH-351 are one subject. */
 const subjectOf = (code: string) => (code.split("-", 1)[0] || code).toUpperCase();
@@ -250,9 +259,10 @@ function SemesterWeek({ layout, term }: { layout: Layout; term: TimetableTerm })
     queryFn: () => fieldHeld("MAJOR_CODE_DESC"),
     staleTime: 60_000,
   });
-  const { groupOf, cohortOf, majorsOf } = useMemo(() => {
+  const { groupOf, cohortOf, majorsOf, acrossAll } = useMemo(() => {
     const majorOf = programmes.data ?? {};
     const groups = new Map<string, string>();
+    const across = new Set<string>();
     const whose = new Map<string, Set<string>>();
     const majors = new Map<string, Set<string>>();
     const everyCohort = cohortsRead.map((cohort) => cohort.name);
@@ -280,13 +290,15 @@ function SemesterWeek({ layout, term }: { layout: Layout; term: TimetableTerm })
            */
           const placedCohorts = students.map((student) => cohortsRead[student.cohort]?.name ?? "").filter(Boolean);
           const these = card.cohortId !== ALL_COHORTS ? [card.cohortName] : placedCohorts.length ? placedCohorts : everyCohort;
+          // Its course too, so a section of it the portal lists but no group holds yet is a language all the same.
+          if (card.cohortId === ALL_COHORTS) across.add(crn).add(`code:${card.code.toUpperCase()}`);
           whose.set(crn, new Set([...(whose.get(crn) ?? []), ...these]));
           if (groups.has(crn)) continue;
           groups.set(crn, `${set.scope.code} ${subRowLabel(row.group.label, row.major?.program ?? "", (row.group.majors ?? []).length)}`.trim());
         }
       }
     }
-    return { groupOf: groups, cohortOf: whose, majorsOf: majors };
+    return { groupOf: groups, cohortOf: whose, majorsOf: majors, acrossAll: across };
   }, [catalogues.data, cohortsRead, placed, programmes.data, term.id]);
 
   const all = useMemo<TimetableEntry[]>(() => {
@@ -338,9 +350,10 @@ function SemesterWeek({ layout, term }: { layout: Layout; term: TimetableTerm })
           set: (entry.group ?? "").split(" ", 1)[0] ?? "",
           rooms: [...new Set(classes.map((meeting) => formatRoom(meeting.room)).filter(Boolean))],
           days: [...new Set(classes.map((meeting) => dayOf(meeting.meetsOn)))],
+          acrossAll: acrossAll.has(entry.crn) || acrossAll.has(`code:${entry.code.toUpperCase()}`),
         };
       }),
-    [all, classesOf, cohortOf, majorsOf],
+    [all, classesOf, cohortOf, majorsOf, acrossAll],
   );
   // A Course programme filter beside the students' major: by the course's programme, where the major is the students'.
   const coursePrograms = useCoursePrograms();
@@ -358,7 +371,8 @@ function SemesterWeek({ layout, term }: { layout: Layout; term: TimetableTerm })
         .includes(words),
     );
   }, [rows, query]);
-  const shown = useMemo(() => applyFilters(searched, columns, filters), [searched, columns, filters]);
+  // The language groups answer every cohort, major and programme asked for (user, 9 Dec 2026).
+  const shown = useMemo(() => applyFiltersSparing(searched, columns, filters, (row) => row.acrossAll), [searched, columns, filters]);
   // The classes of a kept section that the room and weekday filters keep.
   const perClass = useMemo(() => filters.filter((filter) => filter.columnId === "rooms" || filter.columnId === "days"), [filters]);
   const sessionFilter = useMemo(
@@ -549,6 +563,7 @@ function SemesterWeek({ layout, term }: { layout: Layout; term: TimetableTerm })
         codeOf={(row) => row.code}
         noun={{ one: "section", many: "sections" }}
         noMajor="nobody is placed in them yet, or this browser does not hold their students' records"
+        alwaysShown={{ test: (row) => row.acrossAll, words: "The languages stay: they are taught across every cohort and major." }}
       />
 
       {held.isError ? (

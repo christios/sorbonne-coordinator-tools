@@ -22,7 +22,7 @@ import { useKeptNumber } from "@/services/keptNumber";
 import { programCode } from "@/services/programmes";
 import { COURSE_PROGRAMME, STUDENTS_MAJOR, withProgrammeColumn } from "@/services/coursePrograms";
 import { optionsFor, type GridColumn } from "@/services/studentColumns";
-import { applyFilters, type FilterColumn, type FilterModel } from "@/services/tableFilter";
+import { applyFilters, applyFiltersSparing, type FilterColumn, type FilterModel } from "@/services/tableFilter";
 import { HEIGHT, WIDTH } from "@/services/timelineZoom";
 import { useRooms } from "@/services/rooms";
 import {
@@ -143,21 +143,8 @@ const CLASS_COLUMNS: FilterColumn<{ rooms: string[]; days: string[] }>[] = [
   { id: "days", displayName: "Day", type: "multiOption", accessor: (row) => row.days },
 ];
 
-/**
- * The languages: a set open to every cohort is taught across them all, so neither the
- * students' major nor the course programme leaves its classes out — filtering on L2 and
- * Physics still shows the French groups L2 physicists sit (user, 9 Dec 2026).
- */
-const ACROSS_ALL = new Set(["majors", "programme"]);
+/** The languages: a set open to every cohort is taught across them all, and no cohort, major or programme filter leaves them out. */
 const acrossAll = (row: PlanRow) => row.section.places.some((place) => place.openToAll);
-function keptBy(rows: PlanRow[], columns: GridColumn<PlanRow>[], filters: FilterModel[]): PlanRow[] {
-  const across = rows.filter(acrossAll);
-  const others = rows.filter((row) => !acrossAll(row));
-  return [
-    ...applyFilters(others, columns, filters),
-    ...applyFilters(across, columns, filters.filter((filter) => !ACROSS_ALL.has(filter.columnId))),
-  ];
-}
 
 type TrayShow = "to-place" | "placed" | "over" | "no-teacher" | "no-crn" | "wishes" | "off-plan";
 type TraySort = "groups" | "course" | "left" | "teacher" | "cohort";
@@ -501,7 +488,7 @@ export function SemesterPlan({
     );
   }, [rows, query]);
   const shownIds = useMemo(
-    () => new Set(keptBy(searched, columns, filters).map((row) => row.section.id)),
+    () => new Set(applyFiltersSparing(searched, columns, filters, acrossAll).map((row) => row.section.id)),
     [searched, columns, filters],
   );
   /*
@@ -511,10 +498,11 @@ export function SemesterPlan({
   const placeableIds = useMemo(
     () =>
       new Set(
-        keptBy(
+        applyFiltersSparing(
           searched,
           columns,
           filters.filter((filter) => filter.columnId !== "rooms" && filter.columnId !== "days"),
+          acrossAll,
         ).map((row) => row.section.id),
       ),
     [searched, columns, filters],

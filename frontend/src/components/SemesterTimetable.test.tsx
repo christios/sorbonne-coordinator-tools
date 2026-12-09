@@ -169,7 +169,7 @@ describe("a semester's whole week", () => {
     expect(screen.getByRole("status").textContent).toContain("Students' major reads who sits the section, not its course");
   });
 
-  it("counts a language class for the cohorts whose students sit in it, and reads only its own semester", async () => {
+  it("keeps every language class under any cohort asked for, and reads only its own semester (9 Dec 2026)", async () => {
     // L1's lecture, and All cohorts' LANG: A1 holds an L1 student, A0 a Foundation Year one.
     const course = (id: string, code: string) => ({ id, code, name: code, component: "CM", request: database.EMPTY_REQUEST });
     const group = (id: string, crns: Record<string, string>) => ({
@@ -207,8 +207,9 @@ describe("a semester's whole week", () => {
     expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["FYS", "L1"]);
     fireEvent.click(screen.getByRole("option", { name: "L1" }));
 
-    // L1's lecture and the French class its student sits in — not A0, nor Semester 2's FYS.
-    expect(await screen.findByText("2 of 3")).toBeTruthy();
+    // L1's lecture and both French classes — A0 holds only a Foundation Year student, but the
+    // languages are taught across the cohorts. Not Semester 2's FYS lecture.
+    expect(await screen.findByText("3 of 3")).toBeTruthy();
   });
 
   it("searches the sections as a table does", async () => {

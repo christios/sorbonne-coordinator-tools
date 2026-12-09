@@ -294,6 +294,29 @@ export function passes<TRow>(row: TRow, column: FilterColumn<TRow>, filter: Filt
   }
 }
 
+/**
+ * The filters the languages always answer: a set open to every cohort is taught across them
+ * all, so asking for a cohort, a students' major or a course programme never leaves its
+ * classes out (user, 9 Dec 2026 — the Semester plan first, then the Semester Timetable).
+ */
+export const ACROSS_COHORTS_FILTERS: ReadonlySet<string> = new Set(["cohort", "majors", "programme"]);
+
+/**
+ * `applyFilters`, except that the rows `spared` says yes to skip the filters named in `ids`.
+ * The rows keep their order.
+ */
+export function applyFiltersSparing<TRow>(
+  rows: TRow[],
+  columns: FilterColumn<TRow>[],
+  filters: FilterModel[],
+  spared: (row: TRow) => boolean,
+  ids: ReadonlySet<string> = ACROSS_COHORTS_FILTERS,
+): TRow[] {
+  const kept = new Set(applyFilters(rows.filter((row) => !spared(row)), columns, filters));
+  const keptSpared = new Set(applyFilters(rows.filter(spared), columns, filters.filter((filter) => !ids.has(filter.columnId))));
+  return rows.filter((row) => kept.has(row) || keptSpared.has(row));
+}
+
 /** Every filter must pass — the chips read as "and", the way the call-reports table does. */
 export function applyFilters<TRow>(
   rows: TRow[],

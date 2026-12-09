@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyFilters,
+  applyFiltersSparing,
   dateFilterFn,
   determineNewOperator,
   invertOperator,
@@ -192,5 +193,32 @@ describe("two flat columns cannot correlate a set with a day", () => {
     ]);
 
     expect(both).toHaveLength(1);
+  });
+});
+
+describe("the languages answer every cohort, major and programme (9 Dec 2026)", () => {
+  type Row = { code: string; cohort: string[]; majors: string[]; lang: boolean };
+  const columns: FilterColumn<Row>[] = [
+    { id: "cohort", displayName: "Cohort", type: "multiOption", accessor: (row) => row.cohort },
+    { id: "majors", displayName: "Students' major", type: "multiOption", accessor: (row) => row.majors },
+    { id: "code", displayName: "Course", type: "option", accessor: (row) => row.code },
+  ];
+  const rows: Row[] = [
+    { code: "MATH-114", cohort: ["L1"], majors: ["MATH"], lang: false },
+    { code: "SCEN-101", cohort: ["FYS"], majors: [], lang: true },
+    { code: "PHYS-126", cohort: ["L1"], majors: ["PHYS"], lang: false },
+  ];
+  const asked = (columnId: string, values: string[], type: FilterModel["type"] = "multiOption"): FilterModel => ({
+    columnId, type, operator: type === "option" ? "is" : "include", values,
+  });
+
+  it("keeps a language row through the cohort and major filters, in its place", () => {
+    const kept = applyFiltersSparing(rows, columns, [asked("cohort", ["L1"]), asked("majors", ["MATH"])], (row) => row.lang);
+    expect(kept.map((row) => row.code)).toEqual(["MATH-114", "SCEN-101"]);
+  });
+
+  it("still holds it to every other filter", () => {
+    const kept = applyFiltersSparing(rows, columns, [asked("code", ["MATH-114"], "option")], (row) => row.lang);
+    expect(kept.map((row) => row.code)).toEqual(["MATH-114"]);
   });
 });
