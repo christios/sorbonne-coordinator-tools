@@ -369,3 +369,87 @@ def test_an_administrator_names_adds_and_takes_away_the_options_of_a_headship(cl
     client.put(f"{AT}/rules", json={"service": 190})
     hop = next(rule for rule in client.get(f"{AT}/rules").json()["rules"] if rule["kind"] == "hop")
     assert "data-science-programme" in [option["key"] for option in hop["options"]]
+
+
+def test_any_decimal_is_kept_and_added_as_it_was_typed(client: TestClient, store: HourReductions):
+    """9 Dec 2026: 0.5 or 2.5 students, 0.1 h — never refused, never rounded on the way."""
+    set_ = client.put(
+        f"{AT}/{YEAR}/{FT}",
+        json={"items": {"phd": {"amount": 0.5}, "project": {"amount": 0.1}, "innovation": {"amount": 0.2}}},
+    )
+    assert set_.status_code == status.HTTP_200_OK, set_.text
+    sheet = set_.json()
+    # Half a PhD student is 2.5 h; 0.1 h and 0.2 h make 0.3 h, not 0.30000000000000004.
+    assert (_item(sheet, "phd")["amount"], _item(sheet, "phd")["hours"]) == (0.5, 2.5)
+    assert (sheet["total"], sheet["owed"]) == (2.8, 189.2)
+
+    code = _invitee(client, FT, "lama@example.com")
+    declared = client.put(f"{DOOR}/{code}/reductions", json={"items": {"masters": {"amount": 2.5}}})
+    assert declared.status_code == status.HTTP_200_OK, declared.text
+    assert _item(declared.json()["reductions"], "masters")["hours"] == 2.5
+    with store.engine.connect() as connection:
+        amounts = dict(
+            connection.execute(
+                text("SELECT kind, amount::text FROM hour_reductions WHERE teacher_id = :id"), {"id": FT}
+            ).all()
+        )
+    assert (amounts["phd"], amounts["project"], amounts["masters"]) == ("0.5", "0.1", "2.5")
+
+
+def test_a_teacher_owes_their_own_service_the_rules_are_the_default(client: TestClient):
+    """9 Dec 2026: what a professor owes is theirs to set, the rules' 192 h unless set."""
+    client.put(f"{AT}/{YEAR}/{FT}", json={"items": {"new_joiner": {"amount": 1}}})
+    own = client.put(f"{AT}/{YEAR}/{FT}", json={"service": 160.5})
+    assert own.status_code == status.HTTP_200_OK, own.text
+    sheet = own.json()
+    assert (sheet["service"], sheet["serviceDefault"], sheet["ownService"]) == (160.5, 192, True)
+    assert (sheet["total"], sheet["owed"]) == (32, 128.5)
+    # Holding a figure is not declaring.
+    assert sheet["declaredAt"] == ""
+
+    # Figures sent without a service leave it as it is; the teacher sees their own.
+    client.put(f"{AT}/{YEAR}/{FT}", json={"items": {"accreditation": {"amount": 1}}})
+    listed = {row["teacherId"]: row for row in client.get(AT, params={"year": YEAR}).json()["teachers"]}
+    assert (listed[FT]["service"], listed[FT]["owed"]) == (160.5, 123.5)
+    code = _invitee(client, FT, "lama@example.com")
+    assert client.get(f"{DOOR}/{code}/form").json()["reductions"]["service"] == 160.5
+    declared = client.put(f"{DOOR}/{code}/reductions", json={"items": {"phd": {"amount": 1}}}).json()["reductions"]
+    assert (declared["service"], declared["owed"]) == (160.5, 118.5)
+
+    # The rules' own figure, or nothing, is the rules' again, and follows them.
+    back = client.put(f"{AT}/{YEAR}/{FT}", json={"service": 192}).json()
+    assert (back["service"], back["ownService"]) == (192, False)
+    client.put(f"{AT}/rules", json={"service": 180})
+    assert client.get(f"{DOOR}/{code}/form").json()["reductions"]["service"] == 180
+    client.put(f"{AT}/{YEAR}/{FT}", json={"service": 150})
+    assert client.put(f"{AT}/{YEAR}/{FT}", json={"service": None}).json()["service"] == 180
+
+    assert client.put(f"{AT}/{YEAR}/{FT}", json={"service": 600}).status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_an_account_given_the_head_of_department_role_sets_the_reductions(
+    client: TestClient, store: HourReductions, monkeypatch: pytest.MonkeyPatch
+):
+    """The role in Students and Timetables (9 Dec 2026), whatever address its holder signs in with."""
+    signed_in = "head@example.com"
+    with store.engine.begin() as connection:
+        connection.execute(text("DELETE FROM account_apps WHERE email = :email"), {"email": signed_in})
+        connection.execute(
+            text("INSERT INTO account_apps (email, app, role) VALUES (:email, 'database', 'hod')"), {"email": signed_in}
+        )
+    monkeypatch.setattr(
+        auth_gate, "user_for_request", lambda *_args, **_kwargs: StaffUser(email=signed_in, name="H", is_admin=False)
+    )
+    try:
+        seen = client.get(AT, params={"year": YEAR}).json()
+        assert (seen["canChange"], seen["canChangeRules"]) == (True, False)
+        assert client.put(f"{AT}/{YEAR}/{FT}", json={"service": 170}).status_code == status.HTTP_200_OK
+
+        # A Head of Programme reads.
+        with store.engine.begin() as connection:
+            connection.execute(text("UPDATE account_apps SET role = 'hop' WHERE email = :email"), {"email": signed_in})
+        assert client.get(AT, params={"year": YEAR}).json()["canChange"] is False
+        assert client.put(f"{AT}/{YEAR}/{FT}", json={"service": 180}).status_code == status.HTTP_403_FORBIDDEN
+    finally:
+        with store.engine.begin() as connection:
+            connection.execute(text("DELETE FROM account_apps WHERE email = :email"), {"email": signed_in})

@@ -48,6 +48,7 @@ describe("StaffMenu", () => {
     open(ADMIN, openSettings);
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Users",
+      "Roles",
       "API tokens",
       "Checks",
       "Programmes",

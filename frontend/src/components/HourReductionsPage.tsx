@@ -20,6 +20,7 @@ import {
   type ReductionState,
   type ReductionYear,
   fetchReductionYear,
+  hourFigure,
   hoursOf,
   noneWords,
   saveDepartmentReductions,
@@ -79,14 +80,16 @@ const SHORT_OPTION: Record<string, string> = {
 };
 
 type Teacher = ReductionYear["teachers"][number];
-/** One save: some of one teacher's kinds. */
-type Edit = { teacherId: string; name: string; items: Record<string, ReductionInput> };
+/** One save: some of one teacher's kinds, or their own yearly service (null: the rules'). */
+type Edit = { teacherId: string; name: string; items: Record<string, ReductionInput>; service?: number | null };
 /** `set` false: nobody has said anything — apart from a figure set to nothing, which is set. */
 type Draft = { amount: number; detail: string; validated: boolean; set: boolean };
 
 const SAVE_KEY = ["hour-reductions", "save"];
 
-const hoursText = (value: number) => `${Number.isInteger(value) ? value : value.toFixed(1)} h`;
+const hoursText = (value: number) => `${hourFigure(value)} h`;
+/** The most a yearly service can be, as the server takes it. */
+const MOST_SERVICE = 500;
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** What a kind's hours are made of, in the few words under its figure: "12 students", "Ethics". */
@@ -145,6 +148,12 @@ function applied(teacher: Teacher, items: Record<string, ReductionInput>): Teach
   });
   const total = next.reduce((sum, item) => sum + item.hours, 0);
   return { ...teacher, items: next, total, owed: Math.max(0, teacher.service - total) };
+}
+
+/** A teacher's year with their own yearly service, or the rules' again (null), worked out as the server will. */
+function withService(teacher: Teacher, service: number | null): Teacher {
+  const owes = service ?? teacher.serviceDefault;
+  return { ...teacher, service: owes, ownService: service !== null, owed: Math.max(0, owes - teacher.total) };
 }
 
 /** What a kind is given, keeping a research figure's validation as it stands unless said. */
@@ -212,6 +221,7 @@ function reductionColumns(rules: ReductionRule[]): GridColumn<Teacher>[] {
       return column(rule.kind, `${rule.label} (h)`, "number", (teacher) => itemOf(teacher, rule.kind)?.hours ?? 0);
     }),
     column("total", "Total (h)", "number", (teacher) => teacher.total),
+    column("service", "Yearly service (h)", "number", (teacher) => teacher.service),
     column("owed", "Teaching owed (h)", "number", (teacher) => teacher.owed),
   ];
 }
@@ -261,12 +271,18 @@ export function HourReductionsPage() {
 
   const save = useMutation({
     mutationKey: SAVE_KEY,
-    mutationFn: ({ teacherId, items }: Edit) => saveDepartmentReductions(held.data?.year ?? "", teacherId, items),
-    onMutate: async ({ teacherId, items }) => {
+    mutationFn: ({ teacherId, items, service }: Edit) =>
+      service === undefined
+        ? saveDepartmentReductions(held.data?.year ?? "", teacherId, items)
+        : saveDepartmentReductions(held.data?.year ?? "", teacherId, items, service),
+    onMutate: async ({ teacherId, items, service }) => {
       setProblem("");
       inFlight.current.set(teacherId, (inFlight.current.get(teacherId) ?? 0) + 1);
       await client.cancelQueries({ queryKey: key });
-      replace(teacherId, (teacher) => applied(teacher, items));
+      replace(teacherId, (teacher) => {
+        const changed = applied(teacher, items);
+        return service === undefined ? changed : withService(changed, service);
+      });
     },
     onSuccess: (sheet, { teacherId }) => {
       setSavedOnce(true);
@@ -302,7 +318,8 @@ export function HourReductionsPage() {
   // The teacher, a column per kind, the total and what is owed: fixed widths, the same on
   // the heading and on every row. Never narrower than they add up to: a narrow screen
   // scrolls the list sideways instead.
-  const widths = [...kinds.map((rule) => WIDTH[rule.kind] ?? "3.4rem"), "3rem", "3.2rem"];
+  // The last is what is owed, over "of 160.5": a yearly service may take a decimal now.
+  const widths = [...kinds.map((rule) => WIDTH[rule.kind] ?? "3.4rem"), "3rem", "4rem"];
   const least = 11 + widths.reduce((sum, width) => sum + Number.parseFloat(width), 0) + widths.length * 0.25 + 2;
   const columns = "gap-x-1 gap-y-1 px-4 items-center";
   // The teacher's column is as wide as a name needs and no wider; what is left goes to the
@@ -313,6 +330,8 @@ export function HourReductionsPage() {
   };
   const change = (teacher: Teacher, items: Record<string, ReductionInput>) =>
     save.mutate({ teacherId: teacher.teacherId, name: teacher.name, items });
+  const changeService = (teacher: Teacher, service: number | null) =>
+    save.mutate({ teacherId: teacher.teacherId, name: teacher.name, items: {}, service });
   const filterColumns = reductionColumns(year.rules);
   const sought = query.trim().toLowerCase();
   const searched = sought ? year.teachers.filter((teacher) => teacher.name.toLowerCase().includes(sought)) : year.teachers;
@@ -339,7 +358,7 @@ export function HourReductionsPage() {
           />
         </label>
         <p className="min-w-0 text-sm text-[#344054]">
-          <b className="text-[#171717]">{yearWords(year.year)}</b> · yearly service {year.service} h
+          <b className="text-[#171717]">{yearWords(year.year)}</b> · yearly service {hoursText(year.service)}
           {waiting ? <span className="text-[#8a6116]"> · {plural(waiting, "research figure")} to validate</span> : null}
         </p>
         <div className="ml-auto flex items-center gap-3">
@@ -433,7 +452,13 @@ export function HourReductionsPage() {
                 title="Teaching owed"
                 tip={
                   <>
-                    <TipPoint>The year&rsquo;s service, {year.service} h, less the total. Never below 0 h.</TipPoint>
+                    {year.canChange ? (
+                      <TipDo>Click a cell to give the teacher their own yearly service; empty, they owe the rules&rsquo;.</TipDo>
+                    ) : null}
+                    <TipPoint>
+                      The teacher&rsquo;s yearly service less the total, never below 0 h. The service is the rules&rsquo;{" "}
+                      {hoursText(year.service)} unless the teacher has their own, in blue under the figure.
+                    </TipPoint>
                     <TipPoint>Teaching loads shows it beside each full-timer&rsquo;s planned hours.</TipPoint>
                   </>
                 }
@@ -459,7 +484,13 @@ export function HourReductionsPage() {
                 ),
               )}
               <LabelledFigure value={hoursText(teacher.total)} tone="text-[#171717]" />
-              <LabelledFigure value={hoursText(teacher.owed)} label={`of ${teacher.service}`} tone="text-[#1f4e79]" />
+              {year.canChange ? (
+                <ServiceEditor teacher={teacher} onChange={(service) => changeService(teacher, service)} />
+              ) : (
+                <span aria-label={owedWords(teacher)} className="flex min-w-0">
+                  <OwedFace teacher={teacher} />
+                </span>
+              )}
             </RecordRow>
           ))}
         </RecordList>
@@ -469,8 +500,10 @@ export function HourReductionsPage() {
         <span className="font-semibold text-[#8a6116]">Amber, marked !</span>: declared by the teacher, still to validate with
         SAFIR. <Check size={11} className="inline align-[-1px] text-[#2e7d55]" aria-hidden="true" /> validated.
         {year.canChange
-          ? " Click a figure to change it: it is saved when it closes, and Escape leaves it as it was. A 0, No or None is kept as a figure; Clear leaves it not set."
+          ? " Click a figure to change it: it is saved when it closes, and Escape leaves it as it was. A 0, No or None is kept as a figure; Clear leaves it not set. Any decimal is taken, as typed."
           : ""}{" "}
+        <span className="font-semibold text-[#1f4e79]">Blue &ldquo;of&rdquo;</span> under what a teacher owes: their own yearly
+        service, apart from the rules&rsquo;.{year.canChange ? " Click it to change it." : ""}{" "}
         Full-time teachers declare theirs as the first step of the timetable preferences request.
       </p>
 
@@ -690,7 +723,9 @@ function FigureEditor({ teacher, item, onChange }: { teacher: Teacher; item: Red
           type="number"
           inputMode="decimal"
           min={0}
-          step={item.unit === "students" ? 1 : 0.5}
+          // Any decimal, students too (9 Dec 2026): a step of 1 or 0.5 made the browser refuse
+          // Done with "the two nearest valid values are…".
+          step="any"
           aria-label={item.unit === "students" ? "Students" : "Hours"}
           value={draft.set ? String(draft.amount) : ""}
           placeholder="Not set"
@@ -845,6 +880,151 @@ function FigureEditor({ teacher, item, onChange }: { teacher: Teacher; item: Red
   );
 }
 
+/** What a teacher owes, over the yearly service it is worked out from: blue where it is their own. */
+function OwedFace({ teacher }: { teacher: Teacher }) {
+  return (
+    <LabelledFigure
+      value={hoursText(teacher.owed)}
+      label={
+        <span className={teacher.ownService ? "text-[#1f4e79] underline decoration-dotted underline-offset-2" : undefined}>
+          of {hourFigure(teacher.service)}
+        </span>
+      }
+      tone="text-[#1f4e79]"
+    />
+  );
+}
+
+function owedWords(teacher: Teacher): string {
+  const service = teacher.ownService
+    ? `their own yearly service of ${hoursText(teacher.service)} (the rules say ${hoursText(teacher.serviceDefault)})`
+    : `the rules' yearly service of ${hoursText(teacher.service)}`;
+  return `Teaching owed, ${teacher.name}: ${hoursText(teacher.owed)} of ${service}`;
+}
+
+/**
+ * What a teacher owes, opened where it stands to give them a yearly service of their own (9 Dec
+ * 2026: not every professor owes the rules' 192 h). Empty, they owe the rules', and follow them
+ * if the rules change. Closing saves, as a figure does; Escape or Cancel leaves it as it was.
+ */
+function ServiceEditor({ teacher, onChange }: { teacher: Teacher; onChange: (service: number | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const keep = useRef(true);
+  const written = draft.trim().replace(",", ".");
+  const typed = written === "" ? null : Number(written);
+  const valid = typed === null || (Number.isFinite(typed) && typed >= 0 && typed <= MOST_SERVICE);
+  const service = typed ?? teacher.serviceDefault;
+  const owed = Math.max(0, service - teacher.total);
+
+  const openChange = (next: boolean) => {
+    if (next) {
+      setDraft(teacher.ownService ? String(teacher.service) : "");
+      keep.current = true;
+      setOpen(true);
+      return;
+    }
+    if (keep.current && valid) {
+      // The rules' own figure is the rules': the teacher goes back to following them.
+      const now = typed === null || typed === teacher.serviceDefault ? null : typed;
+      const was = teacher.ownService ? teacher.service : null;
+      if (now !== was) onChange(now);
+    }
+    setOpen(false);
+  };
+  const cancel = () => {
+    keep.current = false;
+    openChange(false);
+  };
+  const done = (event: FormEvent) => {
+    event.preventDefault();
+    if (valid) openChange(false);
+  };
+
+  return (
+    <Popover.Root open={open} onOpenChange={openChange}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-label={owedWords(teacher)}
+          className={`-mx-1 flex min-w-0 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-[#eef4fa] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d7e5f3] ${
+            open ? "bg-[#eef4fa]" : ""
+          }`}
+        >
+          <OwedFace teacher={teacher} />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          collisionPadding={12}
+          onEscapeKeyDown={() => {
+            keep.current = false;
+          }}
+          aria-label={`Yearly service, ${teacher.name}`}
+          className="z-[100] isolate w-72 rounded-lg border border-[#d9dee7] bg-white p-3 opacity-100 shadow-lg outline-none"
+        >
+          <form onSubmit={done}>
+            <p className="text-sm font-semibold text-[#171717]">Yearly service</p>
+            <p className="text-xs text-[#667085]">{teacher.name}</p>
+            <label className="mt-3 flex items-center gap-2 text-sm text-[#344054]">
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={MOST_SERVICE}
+                step="any"
+                aria-label="Yearly service in hours"
+                value={draft}
+                placeholder={hourFigure(teacher.serviceDefault)}
+                onChange={(event) => setDraft(event.target.value)}
+                className="h-8 w-24 rounded-md border border-[#b7bec8] bg-white px-2 text-sm tabular-nums text-[#171717] focus:border-[#1f4e79] focus:outline-none focus:ring-2 focus:ring-[#d7e5f3]"
+              />
+              h
+            </label>
+            <p className="mt-2 text-sm text-[#344054]">
+              Owes <b className="tabular-nums text-[#171717]">{hoursText(owed)}</b>, after {hoursText(teacher.total)} of
+              reductions.
+            </p>
+            <p className="mt-1 text-xs text-[#475467]">
+              Empty, the teacher owes the rules&rsquo; {hoursText(teacher.serviceDefault)}, and follows the rules if they change.
+            </p>
+            {valid ? null : (
+              <p role="alert" className="mt-1 text-xs text-[#a6292f]">
+                Between 0 and {MOST_SERVICE} h.
+              </p>
+            )}
+            <div className="mt-3 flex justify-end gap-2">
+              {teacher.ownService || draft ? (
+                <button
+                  type="button"
+                  onClick={() => setDraft("")}
+                  title="Owe the rules' yearly service again"
+                  className="mr-auto rounded-md px-1 py-1.5 text-sm font-semibold text-[#475467] underline-offset-2 hover:text-[#171717] hover:underline"
+                >
+                  Use the rules&rsquo;
+                </button>
+              ) : null}
+              <button type="button" onClick={cancel} className="rounded-md border border-[#b7bec8] px-3 py-1.5 text-sm font-semibold text-[#344054]">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!valid}
+                className="rounded-md bg-[#1f4e79] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                Done
+              </button>
+            </div>
+          </form>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 /** An option of a choice as the Rules window holds it: a new one has no key until it is saved. */
 type OptionDraft = { key: string; label: string; hours: number };
 
@@ -902,7 +1082,8 @@ function RulesDialog({ year, onClose }: { year: ReductionYear; onClose: () => vo
       <input
         type="number"
         min={0}
-        step={0.5}
+        step="any"
+        inputMode="decimal"
         aria-label={`${kind} ${label}`}
         value={figures[kind]?.[name] ?? 0}
         onChange={(event) => setFigures((current) => ({ ...current, [kind]: { ...current[kind], [name]: Number(event.target.value) || 0 } }))}
@@ -930,7 +1111,8 @@ function RulesDialog({ year, onClose }: { year: ReductionYear; onClose: () => vo
           <input
             type="number"
             min={0}
-            step={0.5}
+            step="any"
+            inputMode="decimal"
             aria-label={`${rule.label}: hours for option ${at + 1}`}
             value={option.hours}
             onChange={(event) => changeOption(rule.kind, at, { hours: Number(event.target.value) || 0 })}
@@ -991,11 +1173,13 @@ function RulesDialog({ year, onClose }: { year: ReductionYear; onClose: () => vo
       }
     >
       <label className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-[#344054]">
-        Yearly service
+        Yearly service, unless a teacher has their own
         <input
           type="number"
           aria-label="Yearly service in hours"
           min={1}
+          step="any"
+          inputMode="decimal"
           value={service}
           onChange={(event) => setService(Number(event.target.value) || 0)}
           className={`${field} w-20`}

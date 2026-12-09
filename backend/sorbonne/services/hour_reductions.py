@@ -31,6 +31,8 @@ SAFIR, DEPARTMENT = "safir", "department"
 #: A teacher's own word, not yet checked; checked with SAFIR; the Head of Department's own.
 DECLARED, VALIDATED, SET = "declared", "validated", "set"
 SERVICE_HOURS = 192
+#: The most a teacher's own yearly service can be, in hours.
+MOST_SERVICE = 500
 MOST_STUDENTS = 100
 NOTE_LENGTH = 1000
 _YEAR = re.compile(r"^(\d{4})-(\d{4})$")
@@ -184,6 +186,25 @@ def _number(value: Any) -> float:
     return float(value) if isinstance(value, (int, float, Decimal)) else 0.0
 
 
+def _dec(value: Any) -> Decimal:
+    """A figure as a decimal, as it was written: 0.1 + 0.2 makes 0.3 here, not 0.30000000000000004.
+
+    Reductions take any decimal (9 Dec 2026: 0.5 or 2.5 students, 2.25 hours), and the totals
+    add them as they were typed, never rounded on the way."""
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, bool):
+        return Decimal(int(value))
+    if isinstance(value, (int, float)):
+        return Decimal(str(value))
+    return Decimal(0)
+
+
+def _plain(value: Decimal) -> int | float:
+    """A decimal for a page: 192 as 192, 2.25 as 2.25."""
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
 def year_of(term_code: str) -> str:
     """The academic year a portal term is in: 262710 and 262720 are both "2026-2027"."""
     term = str(term_code or "").strip()
@@ -219,8 +240,8 @@ def full_time(staff_status: str | None) -> bool:
     return (staff_status or "").strip().upper() == "FT"
 
 
-def _fmt(value: float) -> str:
-    return f"{value:g}"
+def _fmt(value: float | Decimal) -> str:
+    return f"{_plain(_dec(value))}"
 
 
 def _rule_words(rule: dict[str, Any]) -> str:
@@ -246,7 +267,7 @@ class HourReductions:
             for row in connection.execute(text("SELECT kind, figures FROM hour_reduction_rules")).mappings()
         }
 
-    def _rules(self, connection: Any) -> tuple[list[dict[str, Any]], int]:
+    def _rules(self, connection: Any) -> tuple[list[dict[str, Any]], Decimal]:
         """The rules with an administrator's figures in, and the yearly service."""
         overrides = self._overrides(connection)
         rules = []
@@ -265,13 +286,13 @@ class HourReductions:
                     ]
             rule["rule"] = _rule_words(rule)
             rules.append(rule)
-        service = int(overrides.get("service", {}).get("hours", SERVICE_HOURS))
+        service = _dec(overrides.get("service", {}).get("hours", SERVICE_HOURS))
         return rules, service
 
     def rules(self) -> dict[str, Any]:
         with self.engine.connect() as connection:
             rules, service = self._rules(connection)
-        return {"service": service, "rules": [_shown_rule(rule) for rule in rules]}
+        return {"service": _plain(service), "rules": [_shown_rule(rule) for rule in rules]}
 
     def set_rules(self, given: dict[str, Any], actor: str = "") -> dict[str, Any]:
         """An administrator's figures. Only what differs from the department's rules is kept.
@@ -302,10 +323,10 @@ class HourReductions:
                     kept[kind] = changed
         if service is not None:
             hours = _number(service)
-            if not 1 <= hours <= 500:  # noqa: PLR2004 - a year's service, generously
-                raise InvalidReductions("The yearly service is between 1 and 500 hours.")
-            if int(hours) != SERVICE_HOURS:
-                kept["service"] = {"hours": int(hours)}
+            if not 1 <= hours <= MOST_SERVICE:
+                raise InvalidReductions(f"The yearly service is between 1 and {MOST_SERVICE} hours.")
+            if _dec(hours) != SERVICE_HOURS:
+                kept["service"] = {"hours": _plain(_dec(hours))}
         with self.engine.begin() as connection:
             connection.execute(text("DELETE FROM hour_reduction_rules"))
             for kind, changed in kept.items():
@@ -343,9 +364,9 @@ class HourReductions:
             held.setdefault(row["teacher_id"], {})[row["kind"]] = row
         return held
 
-    def _irg_before(self, connection: Any, year: str, teacher_id: str) -> float:
+    def _irg_before(self, connection: Any, year: str, teacher_id: str) -> Decimal:
         """IRG hours already given in the two years before: the project's three years share 80."""
-        return float(
+        return _dec(
             connection.execute(
                 text("""SELECT coalesce(sum(amount), 0) FROM hour_reductions
                         WHERE kind = 'irg' AND teacher_id = :id AND academic_year IN (:one, :two)"""),
@@ -360,48 +381,57 @@ class HourReductions:
         year: str,
         teacher_id: str,
         rules: list[dict[str, Any]],
-        service: int,
+        service: Decimal,
         held: dict[str, Any],
     ) -> dict[str, Any]:
         """One teacher's year: every kind, what they have, and what is left to teach."""
         irg = next(rule for rule in rules if rule["kind"] == "irg")
         # How much IRG this year may still take, the project's three years sharing their total.
-        irg_left = max(0.0, min(irg["cap"], irg["threeYears"] - self._irg_before(connection, year, teacher_id)))
+        irg_left = max(
+            Decimal(0), min(_dec(irg["cap"]), _dec(irg["threeYears"]) - self._irg_before(connection, year, teacher_id))
+        )
         items = []
+        total = Decimal(0)
         for rule in rules:
             row = held.get(rule["kind"])
-            amount = float(row["amount"]) if row else 0.0
+            amount = _dec(row["amount"]) if row else Decimal(0)
             detail = row["detail"] if row else ""
+            hours = _hours(rule, amount, detail)
+            total += hours
             items.append(
                 {
                     **_shown_rule(rule),
-                    "amount": amount,
+                    "amount": _plain(amount),
                     "detail": detail,
-                    "hours": _hours(rule, amount, detail),
+                    "hours": _plain(hours),
                     "state": row["state"] if row else "",
                     "updatedAt": row["updated_at"] if row else "",
                     "updatedBy": row["updated_by"] if row else "",
                     "validatedAt": row["validated_at"] if row else "",
-                    **({"available": irg_left} if rule["kind"] == "irg" else {}),
+                    **({"available": _plain(irg_left)} if rule["kind"] == "irg" else {}),
                 }
             )
-        total = sum(item["hours"] for item in items)
         declared = (
             connection.execute(
-                text("""SELECT declared_at, declared_by, note FROM hour_reduction_years
+                text("""SELECT declared_at, declared_by, note, service FROM hour_reduction_years
                         WHERE academic_year = :year AND teacher_id = :id"""),
                 {"year": year, "id": teacher_id},
             )
             .mappings()
             .first()
         )
+        # The teacher's own yearly service, where the Head of Department set one; the rules' otherwise.
+        own = declared is not None and declared["service"] is not None
+        owes = _dec(declared["service"]) if own else service
         return {
             "year": year,
-            "service": service,
+            "service": _plain(owes),
+            "serviceDefault": _plain(service),
+            "ownService": own,
             "items": items,
-            "total": total,
+            "total": _plain(total),
             # Never below nothing: a reduction past the service is a year with no teaching, not a debt.
-            "owed": max(0.0, service - total),
+            "owed": _plain(max(Decimal(0), owes - total)),
             "declaredAt": declared["declared_at"] if declared else "",
             "declaredBy": declared["declared_by"] if declared else "",
             "note": declared["note"] if declared else "",
@@ -449,7 +479,12 @@ class HourReductions:
                 for person in people
                 if full_time(person["staff_status"]) or person["id"] in held
             ]
-        return {"year": year, "service": service, "rules": [_shown_rule(rule) for rule in rules], "teachers": teachers}
+        return {
+            "year": year,
+            "service": _plain(service),
+            "rules": [_shown_rule(rule) for rule in rules],
+            "teachers": teachers,
+        }
 
     # ------------------------------------------------------------- writing
 
@@ -512,6 +547,34 @@ class HourReductions:
                 )
         return self.for_teacher(year, teacher_id)
 
+    def set_service(self, year: str, teacher_id: str, hours: Any) -> dict[str, Any]:
+        """The Head of Department's word on what one teacher owes in a year, before reductions.
+
+        Not everybody owes the rules' yearly service (9 Dec 2026). Given nothing, or the rules'
+        own figure, the teacher goes back to the rules' and follows them if they change.
+        """
+        year = _checked_year(year)
+        with self.engine.begin() as connection:
+            known = connection.execute(text("SELECT 1 FROM active_teachers WHERE id = :id"), {"id": teacher_id}).first()
+            if known is None:
+                raise InvalidReductions("Not a teacher on Active teachers.")
+            own: Decimal | None = None
+            if hours is not None:
+                if not isinstance(hours, (int, float, Decimal)) or isinstance(hours, bool):
+                    raise InvalidReductions("Give the yearly service in hours.")
+                if not 0 <= hours <= MOST_SERVICE:
+                    raise InvalidReductions(f"A yearly service is between 0 and {MOST_SERVICE} hours.")
+                _rules, service = self._rules(connection)
+                own = None if _dec(hours) == service else _dec(hours)
+            # A teacher's year may have no row yet: one is made, not declared, to hold the figure.
+            connection.execute(
+                text("""INSERT INTO hour_reduction_years (academic_year, teacher_id, service)
+                        VALUES (:year, :id, :service)
+                        ON CONFLICT (academic_year, teacher_id) DO UPDATE SET service = excluded.service"""),
+                {"year": year, "id": teacher_id, "service": own},
+            )
+        return self.for_teacher(year, teacher_id)
+
     def _write(  # noqa: PLR0913 - one kind, as the caller has it
         self,
         connection: Any,
@@ -569,7 +632,7 @@ class HourReductions:
                 "year": year,
                 "id": teacher_id,
                 "kind": rule["kind"],
-                "amount": amount,
+                "amount": _dec(amount),
                 "detail": detail,
                 "state": state,
                 "at": _now(),
@@ -586,9 +649,10 @@ class HourReductions:
         given = value if isinstance(value, dict) else {"amount": value}
         unit, label = rule["unit"], rule["label"]
         if unit == "students":
+            # Any decimal (9 Dec 2026): a co-supervised student is half of one.
             amount = _number(given.get("amount"))
-            if amount != int(amount) or not 0 <= amount <= MOST_STUDENTS:
-                raise InvalidReductions(f"{label}: give a whole number of students.")
+            if not 0 <= amount <= MOST_STUDENTS:
+                raise InvalidReductions(f"{label}: give between 0 and {MOST_STUDENTS} students.")
             return amount, ""
         if unit == "hours":
             amount = _number(given.get("amount"))
@@ -597,10 +661,11 @@ class HourReductions:
                 most = f"at most {_fmt(cap)} h" if cap is not None else "too many hours"
                 raise InvalidReductions(f"{label}: {most}.")
             if rule["kind"] == "irg":
-                left = rule["threeYears"] - self._irg_before(connection, year, teacher_id)
-                if amount > left:
+                left = _dec(rule["threeYears"]) - self._irg_before(connection, year, teacher_id)
+                if _dec(amount) > left:
+                    project = _fmt(rule["threeYears"])
                     raise InvalidReductions(
-                        f"{label}: {_fmt(max(0.0, left))} h are left of the project's {_fmt(rule['threeYears'])} h."
+                        f"{label}: {_fmt(max(Decimal(0), left))} h are left of the project's {project} h."
                     )
             return amount, ""
         if unit == "yes":
@@ -731,17 +796,20 @@ def _refuse_taking_away_in_use(
             )
 
 
-def _hours(rule: dict[str, Any], amount: float, detail: str) -> float:
+def _hours(rule: dict[str, Any], amount: Decimal, detail: str) -> Decimal:
+    """The hours a kind gives, in decimals: what is typed is added as it was typed."""
     unit = rule["unit"]
+    cap = _dec(rule["cap"]) if rule.get("cap") is not None else None
     if unit == "students":
-        return min(rule["cap"], amount * rule["per"])
+        given = _dec(amount) * _dec(rule["per"])
+        return min(cap, given) if cap is not None else given
     if unit == "hours":
-        return min(rule["cap"], amount) if rule.get("cap") is not None else amount
+        return min(cap, _dec(amount)) if cap is not None else _dec(amount)
     if unit == "yes":
-        return rule["per"] if amount else 0.0
+        return _dec(rule["per"]) if amount else Decimal(0)
     if unit == "committees":
-        return rule["per"] * len([name for name in detail.split(",") if name])
-    return next((float(option["hours"]) for option in rule["options"] if option["key"] == detail), 0.0)
+        return _dec(rule["per"]) * len([name for name in detail.split(",") if name])
+    return next((_dec(option["hours"]) for option in rule["options"] if option["key"] == detail), Decimal(0))
 
 
 def _shown_rule(rule: dict[str, Any]) -> dict[str, Any]:

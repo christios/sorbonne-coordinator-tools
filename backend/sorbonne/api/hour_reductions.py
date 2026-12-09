@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from sorbonne.config import config
-from sorbonne.services.account_access import AccountAccess, account_access, administers
+from sorbonne.services.account_access import ADMIN, HOD, AccountAccess, account_access
 from sorbonne.services.department_roles import DepartmentRoles
 from sorbonne.services.engine import engine_for
 from sorbonne.services.hour_reductions import HourReductions, InvalidReductions, year_of
@@ -47,10 +47,12 @@ class ItemInput(BaseModel):
 
 class SheetInput(BaseModel):
     items: dict[str, ItemInput] = Field(default_factory=dict, max_length=30)
+    # The teacher's own yearly service, in hours; null: back to the rules'. Left out: untouched.
+    service: float | None = Field(default=None, ge=0, le=500)
 
 
 class RulesInput(BaseModel):
-    service: int | None = Field(default=None, ge=1, le=500)
+    service: float | None = Field(default=None, ge=1, le=500)
     rules: dict[str, dict[str, Any]] = Field(default_factory=dict, max_length=30)
 
 
@@ -75,11 +77,13 @@ def _can_set(request: Request, reductions: HourReductions, access: AccountAccess
     Students and Timetables counts because the Head of Department is matched by the address on
     their teacher record, and people sign in with another one: Lama Tarsissi, named Head of
     Department, could not change a figure until she was made an administrator (16 Nov 2026).
+    Since 9 Dec 2026 an account can be given the Head of Department's role in Students and
+    Timetables itself, whatever address it signs in with.
     """
     staff = getattr(request.state, "staff_user", None)
     is_admin = bool(getattr(staff, "is_admin", False))
     email = str(getattr(staff, "email", "") or "")
-    if is_admin or (email and administers(access.apps_for(email), "database", platform_admin=False)):
+    if is_admin or (email and access.apps_for(email).get("database") in (ADMIN, HOD)):
         return True
     return _is_head(request, reductions)
 
@@ -149,9 +153,11 @@ def set_teacher(  # noqa: PLR0913 - the year, the teacher, the figures, two stor
     reductions: HourReductions = Depends(get_reductions),
     access: AccountAccess = Depends(get_account_access),
 ) -> dict[str, Any]:
-    """The Head of Department's word on one teacher's year."""
+    """The Head of Department's word on one teacher's year: their reductions, and what they owe."""
     actor = _setter(request, reductions, access)
     try:
+        if "service" in body.model_fields_set:
+            reductions.set_service(year, teacher_id, body.service)
         return reductions.set_by_department(
             year, teacher_id, {kind: item.given() for kind, item in body.items.items()}, actor
         )

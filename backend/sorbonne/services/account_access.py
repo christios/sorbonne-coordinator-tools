@@ -25,12 +25,19 @@ from sorbonne.config import config
 APPS = ("syllabus", "database", "handbook")
 ADMIN = "admin"
 MEMBER = "member"
+#: Students and Timetables' own (9 Dec 2026): a Head of Department and a Head of Programme.
+#: Each sees the pages Settings → Roles gives the role; a Head of Department also sets the
+#: full-timers' hour reductions.
+HOD = "hod"
+HOP = "hop"
 ROLES = frozenset({ADMIN, MEMBER})
+#: The roles an app gives beyond member and admin.
+APP_ROLES: dict[str, frozenset[str]] = {"database": frozenset({ADMIN, MEMBER, HOD, HOP})}
 
 
-def normalise_role(value: str | None) -> str:
+def normalise_role(value: str | None, app: str = "") -> str:
     written = (value or "").strip().lower()
-    return written if written in ROLES else MEMBER
+    return written if written in APP_ROLES.get(app, ROLES) else MEMBER
 
 
 class AccountAccess:
@@ -60,7 +67,7 @@ class AccountAccess:
     def set_apps(self, email: str, apps: dict[str, str]) -> dict[str, str]:
         """Replace what this person may open. An app left out is an app taken away."""
         address = email.strip().casefold()
-        wanted = {app: normalise_role(role) for app, role in apps.items() if app in APPS}
+        wanted = {app: normalise_role(role, app) for app, role in apps.items() if app in APPS}
         with self.engine.begin() as connection:
             connection.execute(text("DELETE FROM account_apps WHERE email = :email"), {"email": address})
             for app, role in wanted.items():

@@ -68,7 +68,18 @@ export function sampleReductions(found: ReductionRules, year: string): Reduction
       ...(rule.kind === "irg" ? { available: rule.cap ?? 0 } : {}),
     };
   });
-  return totalled({ year, service: found.service, items, total: 0, owed: 0, declaredAt: "", declaredBy: "", note: "" });
+  return totalled({
+    year,
+    service: found.service,
+    serviceDefault: found.service,
+    ownService: false,
+    items,
+    total: 0,
+    owed: 0,
+    declaredAt: "",
+    declaredBy: "",
+    note: "",
+  });
 }
 
 function totalled(sheet: ReductionSheet): ReductionSheet {
