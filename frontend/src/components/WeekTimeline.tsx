@@ -5,6 +5,7 @@ import { ClassFacts } from "@/components/ClassFacts";
 import { periodIcon } from "@/components/periodIcons";
 import { Tip, TipWishes } from "@/components/InfoTip";
 import { heightNeeded, linesIn } from "@/services/boxFit";
+import { textWidth } from "@/services/textWidth";
 import { fittedRowHeight } from "@/services/timelineFit";
 import {
   DAY_NAMES,
@@ -273,7 +274,6 @@ export function WeekTimeline({
   const detail = fills ? Math.min(1, Math.max(0, heightZoom)) : 1;
   // From the squeezed size to the full one with the zoom, so that no notch is a jump.
   const between = (squeezed: number, full: number) => squeezed + (full - squeezed) * detail;
-  const LABEL_WIDTH = (narrow ? SQUEEZED_LABEL : LABEL)[rowsBy].width;
   const LABEL_HEIGHT = between(SQUEEZED_LABEL[rowsBy].height, LABEL[rowsBy].height);
   // Between one stacked class and the next, and at a row's top and foot.
   const GAP = between(1, 3);
@@ -306,6 +306,26 @@ export function WeekTimeline({
           sessions: sessionsOnDay(inWeek, date),
         };
       });
+  /*
+   * The first column is as wide as its longest label, and never cuts one: by room, a name cut
+   * to "4.…" says nowhere (user, 9 Dec 2026). Measured on the semester's rooms, not the
+   * week's, so the grid holds still as the weeks go by; a room with no seat count is held
+   * room for a two-digit count of classes. A touch over the measure, as the screen's font is
+   * not quite Helvetica's.
+   */
+  const roomLabel = byRoom
+    ? Math.ceil(
+        Math.max(
+          0,
+          ...lines.map((line) => {
+            const seats = line.title && seatsOf ? seatsOf(line.title) : null;
+            const aside = seats !== null ? `${seats} seats` : "99";
+            return (textWidth(line.title, 12, true) + textWidth(aside, 11)) * 1.1 + 6 + 16;
+          }),
+        ),
+      )
+    : 0;
+  const LABEL_WIDTH = Math.max((narrow ? SQUEEZED_LABEL : LABEL)[rowsBy].width, roomLabel);
   const laid = lines.map((line) => {
     const boxes = bands.flatMap((band, index) =>
       laneOut(band === null ? line.sessions : line.sessions.filter((session) => session.date === band)).map((placed) => ({
@@ -723,7 +743,7 @@ export function WeekTimeline({
               }`}
               style={{ width: LABEL_WIDTH }}
             >
-              <span className="block min-w-0 truncate" title={line.title}>
+              <span className="block min-w-0 whitespace-nowrap" title={line.title}>
                 {line.title}
               </span>
               {(() => {

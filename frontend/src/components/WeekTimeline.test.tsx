@@ -282,3 +282,28 @@ describe("a class's hover on the plan (user, 9 Dec 2026)", () => {
     expect(bubble.textContent).toContain("Bilal Maaz’s preferences");
   });
 });
+
+describe("the rooms' first column (9 Dec 2026)", () => {
+  it("is as wide as its longest room name and what it seats, and never cuts a name", () => {
+    const { container } = render(
+      <WeekTimeline
+        weekStart={new Date(2027, 0, 11)}
+        sessions={[SESSION, { ...SESSION, room: "3.024-Oval" }, { ...SESSION, room: "4.009/.011" }]}
+        courses={new Map([["22229", COURSE]])}
+        today="2027-01-01"
+        widthZoom={1}
+        heightZoom={1}
+        rowsBy="room"
+        day="2027-01-12"
+        squeeze={{ width: true }}
+        seatsOf={(room) => (room === "3.024-Oval" ? 154 : 24)}
+      />,
+    );
+    const names = [...container.querySelectorAll("div.sticky > span[title]:first-child")] as HTMLElement[];
+    expect(names.map((name) => name.textContent)).toEqual(["3.024-Oval", "4.009/.011", "5.111"]);
+    for (const name of names) expect(name.className).not.toContain("truncate");
+    // Squeezed to fit the screen it was 96 px: "3.024-Oval" and "154 seats" need more.
+    const width = parseFloat((names[0].parentElement as HTMLElement).style.width);
+    expect(width).toBeGreaterThan(130);
+  });
+});
