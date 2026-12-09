@@ -436,6 +436,38 @@ describe("a section taught in more than one stretch", () => {
     expect(saveDetails).not.toHaveBeenCalled();
   });
 
+  /** "Taught in another part" is chosen where taught or not is, then saved (9 Dec 2026). */
+  const handOver = () => {
+    fireEvent.click(screen.getByRole("radio", { name: /^Taught in another part/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Save and add part / }));
+  };
+
+  it("asks a group with no sub-rows whether the course is handed over, beside Taught (9 Dec 2026)", async () => {
+    // The handover was a button at the foot of the card, and a group with no sub-rows had no
+    // section at all: the choice now sits with Taught, and Save says what it will do.
+    show();
+    fireEvent.click(await screen.findByLabelText("Edit TD 1 MATH001"));
+    const choice = await screen.findByRole("radiogroup", { name: /Whose cell/ });
+    expect(within(choice).getAllByRole("radio").map((radio) => (radio.closest("label")?.textContent ?? "").split(/The|Handed/)[0])).toEqual([
+      "Taught",
+      "Taught in another part",
+    ]);
+    expect((within(choice).getByRole("radio", { name: /^Taught(?! in)/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+    fireEvent.click(within(choice).getByRole("radio", { name: /^Taught in another part/ }));
+    expect(screen.getByRole("button", { name: "Save and add part 2" })).toBeTruthy();
+    fireEvent.click(within(choice).getByRole("radio", { name: /^Taught(?! in)/ }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+  });
+
+  it("asks nothing on a part another one follows, on a group with no sub-rows", async () => {
+    vi.spyOn(database, "fetchCourseCards").mockResolvedValue(withSection(split()));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Edit TD 1 MATH001, part 1/ }));
+    await screen.findByRole("combobox", { name: "CRN for TD 1 MATH001" });
+    expect(screen.queryByRole("radiogroup", { name: /Whose cell/ })).toBeNull();
+  });
+
   it("numbers a new part past the highest one held, so it never lands on one that is there", async () => {
     // Part 1 of two taken off: what is left is part 2, and a new part numbered by the count
     // ("part 2") would have been written over it.
@@ -449,7 +481,7 @@ describe("a section taught in more than one stretch", () => {
     fireEvent.click(await screen.findByLabelText("Edit TD 1 MATH001"));
     expect(await screen.findByDisplayValue("7-14")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Remove this part" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Taught in another part" }));
+    handOver();
 
     await waitFor(() => expect(saveDetails).toHaveBeenCalledWith("td-1", "td-math", expect.objectContaining({ part: 3 })));
   });
@@ -472,7 +504,7 @@ describe("a section taught in more than one stretch", () => {
     show();
     await openSpare();
 
-    fireEvent.click(screen.getByRole("button", { name: "Taught in another part" }));
+    handOver();
 
     await waitFor(() => expect(partsWritten(saveDetails)).toEqual([1, 2]));
     // Both empty, waiting for a CRN and a teacher each.
@@ -489,7 +521,7 @@ describe("a section taught in more than one stretch", () => {
 
     fireEvent.click(screen.getByRole("combobox", { name: "Teacher for TD 2 MATH011" }));
     fireEvent.click(await screen.findByRole("option", { name: "Jad Tarsissi" }));
-    fireEvent.click(screen.getByRole("button", { name: "Taught in another part" }));
+    handOver();
 
     await waitFor(() => expect(partsWritten(saveDetails)).toEqual([1, 2]));
     expect(saveDetails).toHaveBeenNthCalledWith(1, "td-2", "td-algo", expect.objectContaining({ part: 1, teacherId: "act-2" }));
@@ -567,7 +599,7 @@ describe("a set whose groups hold one major each", () => {
     const choice = await screen.findByRole("radiogroup", { name: /Whose cell/ });
     expect((within(choice).getByRole("radio", { name: /^Not taught/ }) as HTMLInputElement).checked).toBe(true);
 
-    fireEvent.click(within(choice).getByRole("radio", { name: /^Taught/ }));
+    fireEvent.click(within(choice).getByRole("radio", { name: /^Taught(?! in)/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     // The sub-row's word is taken back; the group's own section shows through again.
@@ -580,11 +612,12 @@ describe("a set whose groups hold one major each", () => {
 
     fireEvent.click(await screen.findByLabelText("Edit CM Mathematics MATH001"));
     const choice = await screen.findByRole("radiogroup", { name: /Whose cell/ });
-    expect(within(choice).getAllByRole("radio").map((radio) => (radio.closest("label")?.textContent ?? "").split(/The|No /)[0])).toEqual([
+    expect(within(choice).getAllByRole("radio").map((radio) => (radio.closest("label")?.textContent ?? "").split(/The|No |Handed/)[0])).toEqual([
       "Taught",
+      "Taught in another part",
       "Not taught",
     ]);
-    expect((within(choice).getByRole("radio", { name: /^Taught/ }) as HTMLInputElement).checked).toBe(true);
+    expect((within(choice).getByRole("radio", { name: /^Taught(?! in)/ }) as HTMLInputElement).checked).toBe(true);
     // No programme's name on a button, and no department's word for a shared class.
     expect(choice.textContent).not.toMatch(/Mathematics|mutuali/i);
   });

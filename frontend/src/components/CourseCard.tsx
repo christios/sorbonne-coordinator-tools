@@ -413,6 +413,14 @@ export function SectionDialog({
   // A group with one sub-row: taught or not, and taught keeps the cell where it already is.
   const alone = (row.group.majors ?? []).length < 2;
   const taughtAs: Whose = row.major && held.majorId === row.major.id && !held.notTaught ? "own" : "everyone";
+  /*
+   * "Taught in another part", chosen in the same place as taught or not (user, 9 Dec 2026):
+   * Save then keeps this part as the form has it and adds the next one. Offered on the last
+   * part only, so a three-way split is made one hand-over at a time rather than from
+   * whichever card happened to be open. The next part is for the same people as this one.
+   */
+  const [handover, setHandover] = useState(false);
+  const canHandOver = part === lastPart;
 
   /*
    * The seats, set here rather than on Group schema: the schema says what the groups are,
@@ -580,81 +588,91 @@ export function SectionDialog({
                 Remove this part
               </button>
             ) : null}
-            {/* Offered on the last part only, so a three-way split is made one hand-over
-                at a time rather than from whichever card happened to be open; never on a
-                sub-row said not to be taught the course, which has no part to hand over. */}
-            {part === lastPart && whose !== "not-taught" ? (
-              <button
-                type="button"
-                disabled={split.isPending || save.isPending}
-                onClick={() => split.mutate()}
-                title="Saves this part as it is, then adds the next one: for a course handed from one professor to another partway through the semester"
-                className="text-sm font-semibold text-[#1f4e79] disabled:text-[#9ba8b5]"
-              >
-                {split.isPending ? "Adding…" : "Taught in another part"}
-              </button>
-            ) : null}
             <button type="button" onClick={onClose} className="text-sm font-semibold text-[#667085]">Cancel</button>
             <button
               type="button"
               disabled={save.isPending || split.isPending}
-              onClick={() => save.mutate()}
+              onClick={() => (handover ? split.mutate() : save.mutate())}
               className="rounded-md bg-[#1f4e79] px-4 py-2 text-sm font-semibold text-white disabled:bg-[#9ba8b5]"
             >
-              {save.isPending ? "Saving…" : "Save"}
+              {save.isPending || split.isPending ? "Saving…" : handover ? `Save and add part ${lastPart + 1}` : "Save"}
             </button>
           </div>
         </div>
       }
     >
-      {row.major ? (
+      {(() => {
         /*
-         * Whose cell this is, on a group with sub-rows, in words that fit any department: the
+         * Whose cell this is and whether it is taught, in words that fit any department: the
          * sub-row is named in the title above, not on every button.
          *
          * With one sub-row, "the whole group" and "this sub-row" are the same people, so the
-         * only question left is whether the group is taught the course at all.
+         * question is only whether the group is taught the course. A group with no sub-rows
+         * cannot be marked not taught — that word is a sub-row's — so it is asked only
+         * whether the course is handed over partway, and on its last part.
          */
-        <div className="mb-4">
-          <span className={fieldLabel}>{alone ? "Is this group taught the course?" : "This section is for"}</span>
-          <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label={`Whose cell ${label} is`}>
-            {(alone
-              ? ([
-                  ["taught", "Taught", "The group takes this course."],
-                  ["not-taught", "Not taught", "No class and no CRN for this group."],
-                ] as const)
-              : ([
-                  ["everyone", "Whole group", "One section for every sub-row."],
-                  ["own", "This sub-row only", "Its own section; the other sub-rows keep theirs."],
-                  ["not-taught", "Not taught to this sub-row", "No class and no CRN for it."],
-                ] as const)
-            ).map(([value, title, hint]) => {
-              const chosen = value === "taught" ? whose !== "not-taught" : whose === value;
-              return (
-                <label
-                  key={value}
-                  className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm ${
-                    chosen ? "border-[#1f4e79] bg-[#f2f7fb]" : "border-[#d9dee7] bg-white"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="whose-cell"
-                    value={value}
-                    checked={chosen}
-                    onChange={() => setWhose(value === "taught" ? taughtAs : value)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    <span className="block font-medium text-[#344054]">{title}</span>
-                    <span className="block text-[11px] text-[#98a2b3]">{hint}</span>
-                  </span>
-                </label>
-              );
-            })}
+        type Choice = Whose | "taught" | "handover";
+        const nextPart = `Save adds part ${lastPart + 1}`;
+        const handoverHint = alone
+          ? `Handed to another teacher partway through. ${nextPart}.`
+          : `Handed over partway through. ${nextPart}, ${whose === "own" ? "for this sub-row only" : "for the whole group"}.`;
+        const choices: (readonly [Choice, string, string])[] = [
+          ...(alone
+            ? ([["taught", "Taught", "The group takes this course."]] as const)
+            : ([
+                ["everyone", "Whole group", "One section for every sub-row."],
+                ["own", "This sub-row only", "Its own section; the other sub-rows keep theirs."],
+              ] as const)),
+          ...(canHandOver ? ([["handover", "Taught in another part", handoverHint]] as const) : []),
+          ...(row.major
+            ? alone
+              ? ([["not-taught", "Not taught", "No class and no CRN for this group."]] as const)
+              : ([["not-taught", "Not taught to this sub-row", "No class and no CRN for it."]] as const)
+            : []),
+        ];
+        if (choices.length < 2) return null;
+        const isChosen = (value: Choice) =>
+          value === "handover"
+            ? handover
+            : !handover && (value === "taught" ? whose !== "not-taught" : whose === value);
+        const choose = (value: Choice) => {
+          setHandover(value === "handover");
+          if (value === "handover") {
+            if (whose === "not-taught") setWhose(taughtAs);
+          } else setWhose(value === "taught" ? taughtAs : value);
+        };
+        return (
+          <div className="mb-4">
+            <span className={fieldLabel}>{alone ? "Is this group taught the course?" : "This section is for"}</span>
+            <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label={`Whose cell ${label} is`}>
+              {choices.map(([value, title, hint]) => {
+                const chosen = isChosen(value);
+                return (
+                  <label
+                    key={value}
+                    className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm ${
+                      chosen ? "border-[#1f4e79] bg-[#f2f7fb]" : "border-[#d9dee7] bg-white"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="whose-cell"
+                      value={value}
+                      checked={chosen}
+                      onChange={() => choose(value)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="block font-medium text-[#344054]">{title}</span>
+                      <span className="block text-[11px] text-[#98a2b3]">{hint}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ) : null}
+        );
+      })()}
       <div className={`grid gap-4 sm:grid-cols-2 ${whose === "not-taught" ? "pointer-events-none opacity-40" : ""}`}>
         <div>
           <span className={fieldLabel}>CRN</span>
