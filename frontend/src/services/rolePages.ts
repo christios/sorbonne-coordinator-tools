@@ -13,7 +13,8 @@ export type RolePages = Record<PagedRole, string[] | null>;
 
 /** The roles, in the order Settings lists them, and what each is. */
 export const PAGED_ROLES: { role: PagedRole; name: string; short: string; about: string }[] = [
-  { role: "member", name: "Member", short: "Member", about: "Everybody given Students and Timetables as a member." },
+  // Called a coordinator on screen (user, 9 Dec 2026); still "member" underneath, as Settings → Users keeps it.
+  { role: "member", name: "Coordinator", short: "Coordinator", about: "Everybody given Students and Timetables as a coordinator." },
   {
     role: "hod",
     name: "Head of Department",

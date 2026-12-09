@@ -71,7 +71,7 @@ describe("the wishes the plan breaks", () => {
     // Chosen, it is a pill under the search, let go with its ✕.
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: "Stop filtering: With a comment" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search preferences" }), { target: { value: "phys-118" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search constraints" }), { target: { value: "phys-118" } });
     expect(list().getAllByRole("listitem")).toHaveLength(1);
     expect(list().getByText(/Valerie Le Guyon/)).toBeTruthy();
   });

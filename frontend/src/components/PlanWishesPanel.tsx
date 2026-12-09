@@ -258,10 +258,10 @@ export function PlanWishesPanel({
             <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#667085]" aria-hidden="true" />
             <input
               type="search"
-              aria-label="Search preferences"
+              aria-label="Search constraints"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Teacher, course or preference"
+              placeholder="Teacher, course or constraint"
               className="w-full rounded-md border border-[#d3d9e2] bg-white py-1.5 pl-8 pr-2 text-sm"
             />
           </label>
@@ -304,7 +304,7 @@ export function PlanWishesPanel({
         {!shown.length ? (
           <li className="px-3 py-6 text-center text-xs text-[#98a2b3]">
             {items.length
-              ? "No preference here matches."
+              ? "No constraint here matches."
               : view === "teachers"
                 ? "No teacher with classes here has answered yet."
                 : collection || breaches.length

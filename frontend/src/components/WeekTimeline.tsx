@@ -203,6 +203,12 @@ type WeekTimelineProps = {
    * bubble rather than the browser's line of text, and a bubble can hold a list.
    */
   about?: (session: PlacedSession) => ReactNode;
+  /**
+   * The class the pointer is on, and null when it leaves: the plan shades that class's
+   * teacher's constraints on the week while it is there (user, 9 Dec 2026). Not while
+   * anything is being drawn, moved or dropped.
+   */
+  onHover?: (session: PlacedSession | null) => void;
 };
 
 /**
@@ -263,6 +269,7 @@ export function WeekTimeline({
   editing: editingGiven,
   shading,
   about,
+  onHover,
 }: WeekTimelineProps) {
   const days = weekDays(weekStart, sessions);
   const inWeek = sessionsInRange(sessions, days[0], days[days.length - 1]);
@@ -1004,6 +1011,7 @@ export function WeekTimeline({
                     about={about ? () => about(session) : undefined}
                     // Shut while anything is being drawn or dragged: a bubble over every class passed.
                     quiet={gesture !== null || dropping}
+                    onHover={onHover && gesture === null && !dropping ? (over) => onHover(over ? session : null) : undefined}
                     {...(editing
                       ? {
                           onGrab: (event: ReactPointerEvent) => startMove(event, session),
@@ -1067,6 +1075,7 @@ function Class({
   dimmed = false,
   about,
   quiet = false,
+  onHover,
 }: {
   session: PlacedSession;
   course?: CalendarCourse;
@@ -1095,6 +1104,8 @@ function Class({
   about?: () => ReactNode;
   /** Its hover kept shut, while a class is being drawn, moved or dropped. */
   quiet?: boolean;
+  /** The pointer coming onto it, and leaving it. */
+  onHover?: (over: boolean) => void;
 }) {
   const color = course?.color ?? "#1f4e79";
   const outline = course?.tone === "outline";
@@ -1158,6 +1169,8 @@ function Class({
       data-line={line}
       data-box={name}
       onPointerDown={onGrab}
+      onPointerEnter={onHover ? () => onHover(true) : undefined}
+      onPointerLeave={onHover ? () => onHover(false) : undefined}
       className={`absolute flex flex-col justify-center overflow-hidden px-1.5 py-0.5 text-left ${
         oneLine ? "rounded-sm" : "rounded-md"
       } ${

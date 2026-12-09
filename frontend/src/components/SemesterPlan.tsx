@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Plus, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PlanClassDialog, ScopeDialog, type ClassDraft } from "@/components/PlanDialogs";
@@ -312,6 +312,20 @@ export function SemesterPlan({
   // Whose wishes are shaded: the class being moved, else the class last opened, else the teacher filtered to.
   const [held, setHeld] = useState("");
   const [picked, setPicked] = useState("");
+  /*
+   * The teacher of the class the pointer is on: their constraints shaded on the week while it
+   * is there, as for a class opened (user, 9 Dec 2026). A moment's wait either way, so that
+   * passing across the week does not flicker a teacher's shading in and out at every class.
+   */
+  const [hovered, setHovered] = useState("");
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverSoon = (teacherId: string) => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setHovered(teacherId), 120);
+  };
+  useEffect(() => () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+  }, []);
   // The class to place being dragged from the list, for the box that shows where it would land.
   const [dragging, setDragging] = useState("");
   // What the panel beside the week shows: the classes to place, or the teachers' wishes.
@@ -602,15 +616,15 @@ export function SemesterPlan({
 
   /*
    * Whose wishes the grid shades: the teacher of the class being moved, from the list or
-   * across the week; else of the class last opened, until something is drawn; else the one
-   * teacher the plan is filtered to.
+   * across the week; else of the class the pointer is on; else of the class last opened,
+   * until something is drawn; else the one teacher the plan is filtered to.
    */
   const wishTeachers = wishSemester.data?.teachers ?? [];
   const filteredTeacherName = filters.find((filter) => filter.columnId === "staff" && filter.values.length === 1)?.values[0] ?? "";
   const filteredTeacher = filteredTeacherName
     ? (data.sections.find((section) => section.teacherName === filteredTeacherName && section.teacherId)?.teacherId ?? "")
     : "";
-  const focusId = held || picked || filteredTeacher;
+  const focusId = held || hovered || picked || filteredTeacher;
   const focusRow = wishTeachers.find((row) => row.teacherId === focusId) ?? null;
   const focusName = focusRow?.name ?? data.sections.find((section) => section.teacherId === focusId)?.teacherName ?? "";
   const shading = (date: string): Shade[] => {
@@ -970,6 +984,14 @@ export function SemesterPlan({
                   }
                 : undefined
             }
+            onHover={
+              wishSemester.data?.collection
+                ? (session) => {
+                    const entry = session ? entryOf(session) : undefined;
+                    hoverSoon(entry ? (sectionsById.get(entry.sectionId)?.teacherId ?? "") : "");
+                  }
+                : undefined
+            }
             editing={{
               onHold: (session) => {
                 const entry = session ? entryOf(session) : undefined;
@@ -1027,7 +1049,7 @@ export function SemesterPlan({
               ) : (
                 <span>{focusName} hasn&rsquo;t given their preferences for this semester.</span>
               )}
-              {!held && picked ? (
+              {!held && !hovered && picked ? (
                 <button type="button" onClick={() => setPicked("")} className="font-semibold text-[#1f4e79] underline">
                   Hide
                 </button>
@@ -1056,7 +1078,7 @@ export function SemesterPlan({
             {(
               [
                 { value: "tray", title: "Classes to place", count: toPlace.length, alarm: false },
-                { value: "wishes", title: "Teacher preferences broken this week", count: thisWeekBroken, alarm: thisWeekBroken > 0 },
+                { value: "wishes", title: "Teachers' constraints broken this week", count: thisWeekBroken, alarm: thisWeekBroken > 0 },
               ] as const
             ).map((tab) => (
               <button
@@ -1077,7 +1099,7 @@ export function SemesterPlan({
             ))}
           </aside>
         ) : (
-        <aside className="hidden min-h-0 w-[28rem] shrink-0 flex-col lg:flex" aria-label={side === "wishes" ? "Teacher preferences" : "Classes to place"}>
+        <aside className="hidden min-h-0 w-[28rem] shrink-0 flex-col lg:flex" aria-label={side === "wishes" ? "Teachers' constraints" : "Classes to place"}>
           <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-[#d9dee7] bg-white">
           {/*
             * Beside the week: the classes to place, or what the plan does to the teachers' wishes.
@@ -1095,7 +1117,7 @@ export function SemesterPlan({
                   count: trayShown.length !== toPlace.length ? `${trayShown.length} of ${toPlace.length}` : String(toPlace.length),
                   alarm: false,
                 },
-                { value: "wishes", label: "Preferences", title: "Teacher preferences broken this week", count: String(thisWeekBroken), alarm: thisWeekBroken > 0 },
+                { value: "wishes", label: "Constraints", title: "Teachers' constraints broken this week", count: String(thisWeekBroken), alarm: thisWeekBroken > 0 },
               ] as const
             ).map((tab) => {
               const on = side === tab.value;
@@ -1125,8 +1147,20 @@ export function SemesterPlan({
               );
             })}
           </div>
+          <button
+            type="button"
+            aria-label="Fold the side panel away"
+            title="Fold the side panel away"
+            onClick={() => setSideOpen(false)}
+            className={`ml-auto shrink-0 rounded p-1 text-[#667085] hover:bg-[#f2f4f7] hover:text-[#344054]`}
+          >
+            <ChevronsRight size={16} aria-hidden="true" />
+          </button>
+          </div>
+          <div id="plan-side-panel" role="tabpanel" aria-labelledby={`plan-side-${side}`} className="flex min-h-0 flex-1 flex-col">
           {side === "wishes" ? (
-            <div role="group" aria-label="Which preferences" className="ml-auto flex rounded-md bg-[#f2f4f7] p-0.5">
+            <div className="shrink-0 border-b border-[#eef1f5] px-3 py-2">
+            <div role="group" aria-label="Which constraints" className="flex rounded-md bg-[#f2f4f7] p-0.5">
               {WISH_VIEWS.map((option) => {
                 const on = wishView === option.value;
                 return (
@@ -1135,7 +1169,7 @@ export function SemesterPlan({
                     type="button"
                     aria-pressed={on}
                     onClick={() => setWishView(option.value)}
-                    className={`whitespace-nowrap rounded px-1 py-0.5 text-[11px] font-semibold ${
+                    className={`flex-1 whitespace-nowrap rounded px-1 py-0.5 text-[11px] font-semibold ${
                       on ? "bg-white text-[#1f4e79] shadow-sm" : "text-[#667085] hover:text-[#344054]"
                     }`}
                   >
@@ -1144,18 +1178,8 @@ export function SemesterPlan({
                 );
               })}
             </div>
+            </div>
           ) : null}
-          <button
-            type="button"
-            aria-label="Fold the side panel away"
-            title="Fold the side panel away"
-            onClick={() => setSideOpen(false)}
-            className={`${side === "wishes" ? "" : "ml-auto"} shrink-0 rounded p-1 text-[#667085] hover:bg-[#f2f4f7] hover:text-[#344054]`}
-          >
-            <ChevronsRight size={16} aria-hidden="true" />
-          </button>
-          </div>
-          <div id="plan-side-panel" role="tabpanel" aria-labelledby={`plan-side-${side}`} className="flex min-h-0 flex-1 flex-col">
           {side === "wishes" ? (
             <PlanWishesPanel
               check={wishCheck}

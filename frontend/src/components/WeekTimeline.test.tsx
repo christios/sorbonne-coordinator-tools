@@ -307,3 +307,25 @@ describe("the rooms' first column (9 Dec 2026)", () => {
     expect(width).toBeGreaterThan(130);
   });
 });
+
+describe("a class the pointer is on (9 Dec 2026)", () => {
+  it("is told to the plan as the pointer comes onto it, and again as it leaves", () => {
+    const onHover = vi.fn();
+    const { container } = render(
+      <WeekTimeline
+        weekStart={new Date(2027, 0, 11)}
+        sessions={[SESSION]}
+        courses={new Map([["22229", COURSE]])}
+        today="2027-01-01"
+        widthZoom={1}
+        heightZoom={1}
+        onHover={onHover}
+      />,
+    );
+    const box = container.querySelector("[data-box]") as HTMLElement;
+    fireEvent.pointerEnter(box);
+    expect(onHover).toHaveBeenLastCalledWith(SESSION);
+    fireEvent.pointerLeave(box);
+    expect(onHover).toHaveBeenLastCalledWith(null);
+  });
+});

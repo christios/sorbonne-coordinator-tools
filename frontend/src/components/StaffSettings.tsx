@@ -838,7 +838,8 @@ const ROLE_CHOICES: readonly (readonly [string, string, AppRole | undefined, str
 ];
 const DATABASE_CHOICES: readonly (readonly [string, string, AppRole | undefined, string])[] = [
   ROLE_CHOICES[0],
-  ROLE_CHOICES[1],
+  // A member of Students and Timetables is called a coordinator (user, 9 Dec 2026): who it is for.
+  ["member", "Coordinator", "member", "Sees the pages Settings → Roles gives coordinators."],
   ["hop", "HoP", "hop", "Head of Programme: sees the pages Settings → Roles gives Heads of Programme."],
   ["hod", "HoD", "hod", "Head of Department: sees the pages Settings → Roles gives the role, and sets hour reductions."],
   ROLE_CHOICES[2],
