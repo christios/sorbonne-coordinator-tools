@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaffSettings } from "@/components/StaffSettings";
 import { StaffContext } from "@/components/useStaffUser";
 import * as lists from "@/services/portalLists";
+import * as rolePages from "@/services/rolePages";
 import * as directory from "@/services/staffDirectory";
 
 const ADMIN = { email: "coordinator@sorbonne.ae", name: "Coordinator", isAdmin: true };
@@ -290,5 +291,51 @@ describe("Claude, reading as you", () => {
 
     expect(await screen.findByText("Claude is not connected yet.")).toBeTruthy();
     expect(screen.getByText("Everybody's connections")).toBeTruthy();
+  });
+});
+
+describe("roles in Students and Timetables (9 Dec 2026)", () => {
+  it("gives a colleague the Head of Programme's role", async () => {
+    const update = vi.spyOn(directory, "updateCoordinator").mockResolvedValue({ ...COLLEAGUE, apps: { database: "hop" } });
+    renderSettings();
+
+    await screen.findByText("Dr Colleague");
+    // The invitation offers the roles too; the colleague's row is the last.
+    const hop = screen.getAllByRole("button", { name: "HoP" });
+    expect(screen.getAllByRole("button", { name: "HoD" })).toHaveLength(hop.length);
+    fireEvent.click(hop[hop.length - 1]);
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith(COLLEAGUE.email, { apps: { database: "hop" } }));
+  });
+
+  it("chooses the pages each role sees, saving each tick", async () => {
+    window.history.replaceState(null, "", "#/settings/roles");
+    vi.spyOn(directory, "fetchStaffList").mockResolvedValue({
+      accounts: [{ ...COLLEAGUE, apps: { database: "hop" } }],
+      owners: [],
+    });
+    vi.spyOn(rolePages, "fetchRolePages").mockResolvedValue({ member: null, hod: null, hop: ["plan"] });
+    const save = vi.spyOn(rolePages, "saveRolePages").mockResolvedValue({ member: null, hod: null, hop: ["course-plans", "plan"] });
+    renderSettings();
+
+    const hop = await screen.findByRole("region", { name: "Head of Programme" });
+    expect(within(hop).getByText(/^1 of \d+ pages$/)).toBeTruthy();
+    expect(within(hop).getByText("Dr Colleague")).toBeTruthy();
+    expect((within(hop).getByRole("checkbox", { name: "HoP: Semester plan" }) as HTMLInputElement).checked).toBe(true);
+    expect((within(hop).getByRole("checkbox", { name: "HoP: Hour reductions" }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(within(hop).getByRole("checkbox", { name: "HoP: Active courses" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith("hop", ["course-plans", "plan"]));
+    // A Head of Department sees every page until told otherwise.
+    const hod = screen.getByRole("region", { name: "Head of Department" });
+    expect((within(hod).getByRole("checkbox", { name: "Every page, the ones added later too" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("is an administrator's alone", async () => {
+    window.history.replaceState(null, "", "#/settings/roles");
+    renderSettings({ ...ADMIN, isAdmin: false });
+
+    await screen.findByText("Settings");
+    expect(screen.queryByRole("button", { name: /Roles/ })).toBeNull();
   });
 });

@@ -24,7 +24,7 @@ const sheetOf = (phd: Partial<ReductionItem>, hod: Partial<ReductionItem>) => {
     { ...RULES[1], amount: 0, detail: "", hours: 0, state: "", updatedAt: "", updatedBy: "", validatedAt: "", ...hod },
   ];
   const total = items.reduce((sum, item) => sum + item.hours, 0);
-  return { year: "2026-2027", service: 192, items, total, owed: 192 - total, declaredAt: "", declaredBy: "", note: "" };
+  return { year: "2026-2027", service: 192, serviceDefault: 192, ownService: false, items, total, owed: 192 - total, declaredAt: "", declaredBy: "", note: "" };
 };
 const YEAR = (canChange: boolean, canChangeRules = canChange): ReductionYear => ({
   year: "2026-2027",
@@ -277,5 +277,60 @@ describe("the hours a rule gives", () => {
 
     expect(await screen.findByRole("button", { name: /^PhD students, Lama Tarsissi/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Rules/ })).toBeNull();
+  });
+});
+
+describe("decimals, and a teacher's own yearly service (9 Dec 2026)", () => {
+  const open = async (name: RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
+
+  it("takes any decimal, half a student included, and saves it as typed", async () => {
+    vi.spyOn(reductions, "fetchReductionYear").mockResolvedValue(YEAR(true));
+    const save = vi.spyOn(reductions, "saveDepartmentReductions").mockResolvedValue(sheetOf({ amount: 2.25, hours: 11.25, state: "declared" }, {}));
+    page();
+
+    await open(/^PhD students, Grace Younes/);
+    const box = screen.getByRole("spinbutton", { name: "Students" }) as HTMLInputElement;
+    // No step for the browser to hold a decimal to ("the two nearest valid values are…").
+    expect(box.step).toBe("any");
+    fireEvent.change(box, { target: { value: "2.25" } });
+    expect(screen.getByText("students =").textContent).toContain("11.25 h");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith("2026-2027", "t-grace", { phd: { amount: 2.25, detail: "", validated: false } }));
+    const grace = screen.getByText("Grace Younes").closest("[role=listitem]") as HTMLElement;
+    await waitFor(() => expect(within(grace).getByText("180.75 h")).toBeTruthy());
+  });
+
+  it("gives a teacher a yearly service of their own, and puts them back on the rules'", async () => {
+    vi.spyOn(reductions, "fetchReductionYear").mockResolvedValue(YEAR(true));
+    const own = { ...sheetOf({}, {}), service: 160.5, ownService: true, owed: 160.5 };
+    const save = vi.spyOn(reductions, "saveDepartmentReductions").mockResolvedValue(own);
+    page();
+
+    await open(/^Teaching owed, Grace Younes/);
+    const box = screen.getByRole("spinbutton", { name: "Yearly service in hours" }) as HTMLInputElement;
+    // Empty is the rules', shown as the box's placeholder.
+    expect([box.value, box.placeholder]).toEqual(["", "192"]);
+    fireEvent.change(box, { target: { value: "160.5" } });
+    expect(within(screen.getByRole("dialog", { name: "Yearly service, Grace Younes" })).getByText(/^Owes/).textContent).toContain("160.5 h");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith("2026-2027", "t-grace", {}, 160.5));
+    const grace = screen.getByText("Grace Younes").closest("[role=listitem]") as HTMLElement;
+    expect(await within(grace).findByText("of 160.5")).toBeTruthy();
+
+    save.mockResolvedValue(sheetOf({}, {}));
+    await open(/^Teaching owed, Grace Younes: 160.5 h of their own yearly service/);
+    fireEvent.click(screen.getByRole("button", { name: /Use the rules/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith("2026-2027", "t-grace", {}, null));
+  });
+
+  it("lets nobody but those who change reductions change a service", async () => {
+    vi.spyOn(reductions, "fetchReductionYear").mockResolvedValue(YEAR(false));
+    page();
+
+    expect(await screen.findByLabelText(/^Teaching owed, Grace Younes: 192 h of the rules' yearly service/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Teaching owed/ })).toBeNull();
   });
 });

@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from sorbonne.config import config
 from sorbonne.services.account_access import AccountAccess, granted
+from sorbonne.services.role_pages import pages_seen, role_pages
 from sorbonne.services import coordinator_directory
 from sorbonne.services.api_tokens import DEFAULT_LIFETIME_DAYS, MAX_LIFETIME_DAYS, ApiTokenStore, TokenRejected
 from sorbonne.services.connector_auth import MCP_PATH, ConnectorStore, GrantRejected, public_base
@@ -44,6 +45,7 @@ def _profile(user: StaffUser) -> dict[str, Any]:
 
     `apps` is what the workspace offers this person and what they may do in each, so the
     browser shows only the apps they were given rather than hiding the rest afterwards.
+    `pages` is which pages of Students and Timetables their role sees: null, every page.
     """
     name = coordinator_directory.name_for(user.email, user.name)
     access = AccountAccess(config.database_url).apps_for(user.email)
@@ -52,6 +54,7 @@ def _profile(user: StaffUser) -> dict[str, Any]:
         "name": name,
         "isAdmin": user.is_admin,
         "apps": granted(access, platform_admin=user.is_admin),
+        "pages": pages_seen(role_pages(), access, platform_admin=user.is_admin),
     }
 
 

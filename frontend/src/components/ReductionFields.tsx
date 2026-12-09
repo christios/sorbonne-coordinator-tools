@@ -1,9 +1,9 @@
 import { ArrowDown, Lock, PenLine, TriangleAlert } from "lucide-react";
 
 import { type ReductionDraft } from "@/components/useReductionDraft";
-import { type ReductionItem, type ReductionState, heldWords, hoursOf, noneWords, stateWords } from "@/services/hourReductions";
+import { type ReductionItem, type ReductionState, heldWords, hourFigure, hoursOf, noneWords, stateWords } from "@/services/hourReductions";
 
-const hours = (value: number) => `${Number.isInteger(value) ? value : value.toFixed(1)} h`;
+const hours = (value: number) => `${hourFigure(value)} h`;
 
 const STATE_LOOK: Record<ReductionState, string> = {
   "": "",
@@ -43,7 +43,10 @@ function Control({
           aria-label={label}
           min={0}
           max={most}
-          step={item.unit === "students" ? 1 : 0.5}
+          // Any decimal, students too (9 Dec 2026): a step made the browser refuse 2.25 h or
+          // half a student with "the two nearest valid values are…".
+          step="any"
+          inputMode="decimal"
           value={value.amount || ""}
           placeholder="0"
           onChange={(event) => onChange({ amount: Math.max(0, Number(event.target.value) || 0) })}
@@ -310,7 +313,7 @@ export function ReductionTotals({ total, owed, service }: { total: number; owed:
         Reductions <b className="text-base tabular-nums text-[#171717]">{hours(total)}</b>
       </p>
       <p className="text-sm text-[#344054]">
-        Teaching owed <b className="text-base tabular-nums text-[#171717]">{hours(owed)}</b> of {service} h
+        Teaching owed <b className="text-base tabular-nums text-[#171717]">{hours(owed)}</b> of {hours(service)}
       </p>
       {total > service ? <p className="text-xs text-[#7a5410]">More than the year&rsquo;s service: nothing is left to teach.</p> : null}
     </div>

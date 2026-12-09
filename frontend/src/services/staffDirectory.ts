@@ -3,8 +3,12 @@ import type { AppId } from "@/routes/apps";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
-/** What somebody may do inside one app. An app they were not given is one they cannot open. */
-export type AppRole = "admin" | "member";
+/**
+ * What somebody may do inside one app. An app they were not given is one they cannot open.
+ * Students and Timetables also has a Head of Department and a Head of Programme (9 Dec 2026),
+ * each seeing the pages Settings → Roles gives the role.
+ */
+export type AppRole = "admin" | "member" | "hod" | "hop";
 export type AppAccess = Partial<Record<AppId, AppRole>>;
 
 export type CoordinatorAccount = {

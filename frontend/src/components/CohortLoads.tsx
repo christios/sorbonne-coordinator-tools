@@ -32,6 +32,7 @@ import {
 } from "@/services/cohortLoads";
 import type { Card } from "@/services/courseCards";
 import { NO_COURSE_PROGRAMS, programmeName, type CoursePrograms } from "@/services/coursePrograms";
+import { hourFigure } from "@/services/hourReductions";
 import type { ActiveTeacher } from "@/services/portalLists";
 import { TEACHING_LOADS_HIDDEN, TEACHING_LOADS_PROGRAM } from "@/services/remembered";
 import { optionsFor, type GridColumn } from "@/services/studentColumns";
@@ -557,15 +558,16 @@ function TeacherList({
  * hours planned for them are from it: short in amber, over in blue, as owed in green.
  */
 function OwedTag({ planned, due }: { planned: number; due: TeachingOwed[string] }) {
-  const gap = Math.round((planned - due.owed) * 10) / 10;
+  // To the hundredth, as reductions are typed (9 Dec 2026): 128.25 owed is not 128.3.
+  const gap = Math.round((planned - due.owed) * 100) / 100;
   const tone = gap < 0 ? "bg-[#fdebc8] text-[#5c3305] ring-[#e3ab52]" : gap > 0 ? "bg-[#dbe8f6] text-[#1f3f63] ring-[#8fb2d8]" : "bg-[#d7f0e5] text-[#064e3b] ring-[#6cc5a0]";
-  const said = gap < 0 ? `${hours(-gap)} short` : gap > 0 ? `${hours(gap)} over` : "as owed";
+  const said = gap < 0 ? `${hourFigure(-gap)} short` : gap > 0 ? `${hourFigure(gap)} over` : "as owed";
   return (
     <span
-      title={`Owes ${hours(due.owed)} h this year: ${hours(due.service)} h of service less ${hours(due.reductions)} h of hour reductions (Budget → Hour reductions). ${hours(planned)} h are planned.`}
+      title={`Owes ${hourFigure(due.owed)} h this year: ${hourFigure(due.service)} h of service less ${hourFigure(due.reductions)} h of hour reductions (Budget → Hour reductions). ${hours(planned)} h are planned.`}
       className="whitespace-nowrap text-xs tabular-nums text-[#475467]"
     >
-      owes {hours(due.owed)}
+      owes {hourFigure(due.owed)}
       <span className={`ml-1.5 inline-block rounded px-1.5 py-px font-semibold ring-1 ring-inset ${tone}`}>{said}</span>
     </span>
   );

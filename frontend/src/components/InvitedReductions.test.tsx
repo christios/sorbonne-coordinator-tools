@@ -19,6 +19,8 @@ const item = (over: Partial<ReductionItem> & Pick<ReductionItem, "kind" | "group
 const SHEET: ReductionSheet = {
   year: "2026-2027",
   service: 192,
+  serviceDefault: 192,
+  ownService: false,
   items: [
     item({ kind: "phd", group: "safir", label: "PhD students", unit: "students", per: 5, cap: 20,
       rule: "5 h for each PhD student inscribed in or financed by SAFIR, up to 20 h." }),

@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { PartCard, ReductionFields, ReductionTotals } from "@/components/ReductionFields";
 import { useReductionDraft } from "@/components/useReductionDraft";
-import { type ReductionInput, type ReductionSheet, yearWords } from "@/services/hourReductions";
+import { type ReductionInput, type ReductionSheet, hourFigure, yearWords } from "@/services/hourReductions";
 
 /**
  * A full-timer's first step of the preferences request: their hour reductions for the year.
@@ -39,8 +39,8 @@ export function ReductionsStep({
       <div>
         <h2 className="text-base font-semibold text-[#171717]">Your hour reductions for {yearWords(sheet.year)}</h2>
         <p className="mt-1 text-sm text-[#475467]">
-          Your yearly service is <b className="text-[#171717]">{sheet.service} h</b> of teaching. Reductions take hours off
-          it. This step has two parts:
+          Your yearly service is <b className="text-[#171717]">{hourFigure(sheet.service)} h</b> of teaching. Reductions
+          take hours off it. This step has two parts:
         </p>
         {/* Whose each part is, said before either is shown, in each part's own colours
             (17 and 18 Nov 2026: the second was taken for the teacher's to fill in). */}

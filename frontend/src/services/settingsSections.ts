@@ -15,6 +15,7 @@ import {
   MessageSquareText,
   MinusCircle,
   SlidersHorizontal,
+  UserCog,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -23,6 +24,9 @@ import type { SettingsSection } from "@/routes/toolRoute";
 
 export const SETTINGS_SECTIONS: { section: SettingsSection; label: string; Icon: LucideIcon; adminOnly: boolean }[] = [
   { section: "users", label: "Users", Icon: Users, adminOnly: true },
+  // Which pages of Students and Timetables a member, a Head of Department and a Head of
+  // Programme see (9 Dec 2026); an administrator's to choose.
+  { section: "roles", label: "Roles", Icon: UserCog, adminOnly: true },
   { section: "tokens", label: "API tokens", Icon: KeyRound, adminOnly: true },
   { section: "checks", label: "Checks", Icon: SlidersHorizontal, adminOnly: false },
   // The students' programmes — official names, the codes that mean the same, the courses under

@@ -20,8 +20,13 @@ export type StaffUser = {
   email: string;
   name: string;
   isAdmin: boolean;
-  /** Absent means nothing has been granted: the workspace offers what it was told to. */
-  apps?: Partial<Record<AppId, "admin" | "member">>;
+  /**
+   * Absent means nothing has been granted: the workspace offers what it was told to. Students
+   * and Timetables also has a Head of Department ("hod") and a Head of Programme ("hop").
+   */
+  apps?: Partial<Record<AppId, "admin" | "member" | "hod" | "hop">>;
+  /** The pages of Students and Timetables their role sees (Settings → Roles); null or absent: every page. */
+  pages?: string[] | null;
 };
 
 async function detail(response: Response, fallback: string): Promise<string> {

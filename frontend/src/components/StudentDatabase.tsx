@@ -34,6 +34,7 @@ import { placeOf, rememberPlace } from "@/services/lastPlace";
 import { ViewBar } from "@/components/ViewBar";
 import { usePageState } from "@/components/usePageState";
 import { useRemembered } from "@/components/useRemembered";
+import { useStaffUser } from "@/components/useStaffUser";
 import { detailFromLocation, locationFor, pageFromLocation, type SettingsSection } from "@/routes/toolRoute";
 import { fetchCohorts, fetchCohortsWithAll, fetchDiscrepancyRules, fetchStudents, fetchViews } from "@/services/studentDatabase";
 import { fetchTimetableStatus } from "@/services/timetables";
@@ -41,8 +42,9 @@ import { SCHEMA_TERM } from "@/services/remembered";
 
 // Two families of page in one pane: what this application knows about students, and what
 // the Student Hub shows them. They belong together because they are the same job —
-// the CRNs a cohort is taught in are the CRNs its timetable is built from.
-const PAGES = [
+// the CRNs a cohort is taught in are the CRNs its timetable is built from. Settings → Roles
+// lists them too, to choose which a role sees.
+export const PAGES = [
   /*
    * Registrar validation: every page here holds what the department believes against what
    * the registrar's portal says — the students, the cohorts they were put in, the courses
@@ -112,13 +114,13 @@ const PAGES = [
   { id: "teaching-loads", name: "Teaching loads", icon: Scale, group: "Budget" },
 ] as const;
 
-type PageId = (typeof PAGES)[number]["id"];
+export type PageId = (typeof PAGES)[number]["id"];
 
 /**
  * Pages kept but left out of the menu. The Student Hub is hidden for now (6 November 2026):
  * Announcements only ever edited the Hub. Its address still opens it.
  */
-const HIDDEN_PAGES = new Set<PageId>(["announcements"]);
+export const HIDDEN_PAGES = new Set<PageId>(["announcements"]);
 
 /**
  * Pages that were folded into another one, and the address that still points at them.
@@ -240,6 +242,16 @@ const TITLES: Record<PageId, { title: string; blurb?: string }> = {
  * missing — while the roster pages, which are this application's own, carry on regardless.
  */
 export function StudentDatabase({ onOpenSettings }: { onOpenSettings?: (section: SettingsSection) => void } = {}) {
+  /*
+   * The pages this person's role sees (9 Dec 2026): a Head of Programme the Semester plan, say.
+   * Chosen in Settings → Roles; an admin of the app sees every page. A page left out is not in
+   * the sidebar, and an address naming it lands on the first page the role does see.
+   */
+  const user = useStaffUser();
+  const seen = user?.pages ?? null;
+  const sees = useCallback((id: PageId) => !seen || seen.includes(id), [seen]);
+  const offered = PAGES.filter(({ id }) => !HIDDEN_PAGES.has(id) && sees(id));
+  const landing = offered[0]?.id ?? null;
   const cohorts = useQuery({ queryKey: ["cohorts"], queryFn: fetchCohorts });
   const views = useQuery({ queryKey: ["views"], queryFn: fetchViews });
   /*
@@ -284,6 +296,8 @@ export function StudentDatabase({ onOpenSettings }: { onOpenSettings?: (section:
 
   const openPage = useCallback(
     (asked: PageId, at?: string) => {
+      // A page the role does not see is not opened, from a link inside another page either.
+      if (!sees(asked)) return;
       // Where this page was left, unless the coordinator is already on it: pressing the
       // page you are on is how you ask for its front door, and a memory that overrode that
       // would leave no way back to the list but the open screen's own.
@@ -299,8 +313,13 @@ export function StudentDatabase({ onOpenSettings }: { onOpenSettings?: (section:
       // remounts underneath the choice.
       window.history.replaceState(null, "", `#${locationFor("database", next, back)}`);
     },
-    [page],
+    [page, sees],
   );
+  // Landed on a page the role does not see (a link, the place this browser remembers): on to
+  // the first one it does.
+  useEffect(() => {
+    if (landing && !sees(page)) openPage(landing, "");
+  }, [landing, page, sees, openPage]);
 
   /** Say what is now open within this page: written to the address, and remembered. */
   const openDetail = useCallback(
@@ -399,6 +418,8 @@ export function StudentDatabase({ onOpenSettings }: { onOpenSettings?: (section:
    * so this is the same fetch, made earlier.
    */
   useEffect(() => {
+    // Not for a role that sees neither list: a Head of Programme has no use for three thousand rows.
+    if (!sees("students") && !sees("cohorts")) return;
     void client.prefetchQuery({ queryKey: ["students", ""], queryFn: () => fetchStudents(""), staleTime: 5 * 60_000 });
     if (viewId) {
       void client.prefetchQuery({
@@ -407,17 +428,27 @@ export function StudentDatabase({ onOpenSettings }: { onOpenSettings?: (section:
         staleTime: 5 * 60_000,
       });
     }
-  }, [client, viewId]);
+  }, [client, viewId, sees]);
 
   const knownCohorts = cohorts.data ?? [];
   const settingUp = withAll.data ?? knownCohorts;
+
+  if (!landing) {
+    return (
+      <p className="m-6 rounded-lg border border-[#d9dee7] bg-white px-6 py-10 text-center text-sm text-[#475467]">
+        Your role sees no page of Students and Timetables yet. An administrator chooses them in Settings → Roles.
+      </p>
+    );
+  }
+  // On its way to the first page the role sees: nothing of a page it does not.
+  if (!sees(page)) return null;
 
   return (
     <div className="flex min-h-0 flex-1">
       <SidePane
         label="Students and timetables pages"
         heading="Students and timetables"
-        items={PAGES.filter(({ id }) => !HIDDEN_PAGES.has(id)).map(({ id, name, icon, group, ...rest }) => ({ id, name, icon, group, ...rest }))}
+        items={offered.map(({ id, name, icon, group, ...rest }) => ({ id, name, icon, group, ...rest }))}
         activeId={page}
         // Through the leave guard: a page holding unsaved work asks first (8 Dec 2026).
         onSelect={(id) => leave(() => openPage(id as PageId))}

@@ -361,3 +361,25 @@ describe("keeping your place", () => {
     expect(await screen.findByRole("button", { name: /New semester/ })).toBeTruthy();
   });
 });
+
+describe("a role sees its own pages (9 Dec 2026)", () => {
+  it("shows a Head of Programme the Semester plan alone, and lands them on it", async () => {
+    window.history.replaceState(null, "", "#/database/students");
+    renderApp({ ...COLLEAGUE, apps: { database: "hop" }, pages: ["plan"] } as typeof ADMIN);
+    const pane = await screen.findByRole("complementary", { name: /students and timetables/i });
+
+    expect(within(pane).getByRole("button", { name: "Semester plan" })).toBeTruthy();
+    for (const name of ["Portal students", "Groups & CRNs", "Hour reductions"]) {
+      expect(within(pane).queryByRole("button", { name })).toBeNull();
+    }
+    await waitFor(() => expect(window.location.hash).toContain("/plan"));
+    // Nothing of the pages it does not see is read for it.
+    expect(database.fetchStudents).not.toHaveBeenCalled();
+  });
+
+  it("says so when the role sees no page at all", async () => {
+    renderApp({ ...COLLEAGUE, pages: [] } as typeof ADMIN);
+
+    expect(await screen.findByText(/Your role sees no page of Students and Timetables yet/)).toBeTruthy();
+  });
+});

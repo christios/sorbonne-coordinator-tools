@@ -57,7 +57,12 @@ export type ReductionItem = ReductionRule & {
 /** One teacher's year. */
 export type ReductionSheet = {
   year: string;
+  /** What the teacher owes before reductions: their own, where it was set, else the rules'. */
   service: number;
+  /** The rules' yearly service, which everybody owes unless given their own. */
+  serviceDefault: number;
+  /** Whether the Head of Department gave this teacher a service of their own this year. */
+  ownService: boolean;
   items: ReductionItem[];
   total: number;
   /** What is left to teach: never below nothing. */
@@ -89,6 +94,14 @@ export type ReductionRules = { service: number; rules: ReductionRule[] };
 
 /** "2026–2027", as a page says a year. */
 export const yearWords = (year: string) => year.replace("-", "–");
+
+/**
+ * A number of hours as it was typed: 192, 2.5, 2.25 — never rounded to one decimal, and with
+ * the float's dust taken off a sum (0.1 + 0.2 reads 0.3). Reductions take any decimal (9 Dec 2026).
+ */
+export function hourFigure(value: number): string {
+  return String(Math.round(value * 1000) / 1000);
+}
 
 /** The hours a kind gives for what it is given, as the server works them out. */
 export function hoursOf(rule: ReductionRule, amount: number, detail: string): number {
@@ -161,8 +174,11 @@ export async function saveDepartmentReductions(
   year: string,
   teacherId: string,
   items: Record<string, ReductionInput>,
+  /** The teacher's own yearly service; null puts them back on the rules'. Left out: untouched. */
+  service?: number | null,
 ): Promise<ReductionSheet> {
-  return answer(await apiFetch(`${BASE}/${encodeURIComponent(year)}/${encodeURIComponent(teacherId)}`, json("PUT", { items })));
+  const body = service === undefined ? { items } : { items, service };
+  return answer(await apiFetch(`${BASE}/${encodeURIComponent(year)}/${encodeURIComponent(teacherId)}`, json("PUT", body)));
 }
 
 export async function fetchReductionRules(): Promise<ReductionRules> {

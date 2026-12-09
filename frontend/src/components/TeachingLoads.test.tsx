@@ -54,7 +54,7 @@ beforeEach(() => {
     rules: [],
     canChange: false,
     teachers: [
-      { teacherId: "act-1", name: "Bilal Maaz", fullTime: true, head: false, year: "2026-2027", service: 192, items: [], total: 92, owed: 100, declaredAt: "", declaredBy: "", note: "" },
+      { teacherId: "act-1", name: "Bilal Maaz", fullTime: true, head: false, year: "2026-2027", service: 192, serviceDefault: 192, ownService: false, items: [], total: 92, owed: 100, declaredAt: "", declaredBy: "", note: "" },
     ],
   } as ReductionYear);
   vi.spyOn(lists, "fetchActiveCrns").mockResolvedValue([]);

@@ -4,6 +4,7 @@ export type ToolId = "roster" | "syllabus" | "database" | "settings";
 /** The pages of Settings, each its own entry in the account menu and its own address. */
 export type SettingsSection =
   | "users"
+  | "roles"
   | "tokens"
   | "checks"
   | "programmes"

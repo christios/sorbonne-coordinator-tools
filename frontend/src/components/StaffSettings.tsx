@@ -8,6 +8,7 @@ import { ProgrammesPanel } from "@/components/ProgrammesPanel";
 import { HeadOfDepartmentPanel } from "@/components/HeadOfDepartmentPanel";
 import { OutcomeModePanel } from "@/components/OutcomeModePanel";
 import { PayRatesPanel } from "@/components/PayRatesPanel";
+import { RolePagesPanel } from "@/components/RolePagesPanel";
 import { ThisBrowser } from "@/components/ThisBrowser";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { InfoTip } from "@/components/InfoTip";
@@ -91,6 +92,8 @@ export function StaffSettings() {
 
       {page === "users" ? (
         <StaffDirectory />
+      ) : page === "roles" ? (
+        <AppRoles />
       ) : page === "tokens" ? (
         <ApiTokens />
       ) : page === "programmes" ? (
@@ -138,6 +141,23 @@ function AppChecks() {
         department and save as you change them.
       </PageHeading>
       <ChecksPanel canChange={Boolean(user?.isAdmin)} />
+    </section>
+  );
+}
+
+/**
+ * What each role sees in Students and Timetables (9 Dec 2026): a member, a Head of Department,
+ * a Head of Programme. Given to people in Users; their pages chosen here.
+ */
+function AppRoles() {
+  return (
+    <section className="mt-6 max-w-4xl">
+      <PageHeading title="What each role sees in Students and Timetables" about="How roles work">
+        Give somebody a role in Users, on their Students and Timetables access. Here, choose the pages each role sees: the
+        others are left out of their sidebar. The data behind a page is not locked page by page, since one page reads what
+        others hold.
+      </PageHeading>
+      <RolePagesPanel />
     </section>
   );
 }
@@ -808,7 +828,22 @@ function OwnerRow({
  * Three states per app rather than two, because "no access" and "access" are not the whole
  * story: whoever maintains the syllabus catalogue is doing something different from whoever
  * writes a syllabus in it, and that difference lives here rather than in a platform-wide flag.
+ * Students and Timetables has two more (9 Dec 2026): a Head of Programme and a Head of
+ * Department, each seeing the pages Settings → Roles gives the role.
  */
+const ROLE_CHOICES: readonly (readonly [string, string, AppRole | undefined, string])[] = [
+  ["none", "No access", undefined, "They will not see this app at all."],
+  ["member", "Member", "member", "Sees the pages Settings → Roles gives members."],
+  ["admin", "Admin", "admin", "Sees every page and administers the app."],
+];
+const DATABASE_CHOICES: readonly (readonly [string, string, AppRole | undefined, string])[] = [
+  ROLE_CHOICES[0],
+  ROLE_CHOICES[1],
+  ["hop", "HoP", "hop", "Head of Programme: sees the pages Settings → Roles gives Heads of Programme."],
+  ["hod", "HoD", "hod", "Head of Department: sees the pages Settings → Roles gives the role, and sets hour reductions."],
+  ROLE_CHOICES[2],
+];
+
 function AppAccessEditor({
   value,
   onChange,
@@ -837,15 +872,12 @@ function AppAccessEditor({
           >
             <legend className="px-1 text-[11px] font-semibold text-[#667085]">{app.name}</legend>
             <div className="flex gap-0.5">
-              {([
-                ["none", "No access", undefined],
-                ["member", "Member", "member"],
-                ["admin", "Admin", "admin"],
-              ] as const).map(([key, label, wanted]) => (
+              {(app.id === "database" ? DATABASE_CHOICES : ROLE_CHOICES).map(([key, label, wanted, about]) => (
                 <button
                   key={key}
                   type="button"
                   disabled={disabled}
+                  title={about}
                   aria-pressed={(role ?? undefined) === wanted}
                   onClick={() => set(app.id, wanted)}
                   className={`rounded px-2 py-0.5 text-[11px] font-semibold disabled:opacity-50 ${
