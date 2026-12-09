@@ -8,6 +8,7 @@ import { ScreenLoading } from "@/components/ScreenLoading";
 import { RoomsEditor } from "@/components/RoomsEditor";
 import { SemesterExport } from "@/components/SemesterExport";
 import { SectionTimetable, type TimetableEntry } from "@/components/SectionTimetable";
+import { ProgrammeFilterWarning } from "@/components/ProgrammeFilterWarning";
 import { TableFilterBar } from "@/components/TableFilterBar";
 import { usePageState } from "@/components/usePageState";
 import { useCoursePrograms } from "@/components/useCoursePrograms";
@@ -20,7 +21,7 @@ import { optionsFor, type GridColumn } from "@/services/studentColumns";
 import { applyFilters, type FilterColumn, type FilterModel } from "@/services/tableFilter";
 import { DAY_NAMES, formatRoom, parseIsoDate } from "@/services/weekSchedule";
 import { programCode } from "@/services/programmes";
-import { withProgrammeColumn } from "@/services/coursePrograms";
+import { COURSE_PROGRAMME, STUDENTS_MAJOR, withProgrammeColumn } from "@/services/coursePrograms";
 import { fieldHeld } from "@/services/rosterStore";
 import { ALL_COHORTS, fetchAssignmentMajors, fetchAssignments, fetchCourseCards } from "@/services/studentDatabase";
 import { fetchTermWeeks } from "@/services/termWeeks";
@@ -55,7 +56,8 @@ const column = (id: string, displayName: string, type: GridColumn<SectionRow>["t
 const COLUMNS: GridColumn<SectionRow>[] = [
   // Several for a language class: the cohorts whose students sit in it.
   column("cohort", "Cohort", "multiOption", (row) => row.cohorts),
-  column("majors", "Major", "multiOption", (row) => row.majors),
+  // The students', beside the course's programme: the two are told apart by name (9 Dec 2026).
+  { ...column("majors", STUDENTS_MAJOR.displayName, "multiOption", (row) => row.majors), hint: STUDENTS_MAJOR.hint },
   column("subject", "Subject", "option", (row) => row.subject),
   column("code", "Course", "option", (row) => row.code),
   column("title", "Title", "text", (row) => row.title),
@@ -340,9 +342,12 @@ function SemesterWeek({ layout, term }: { layout: Layout; term: TimetableTerm })
       }),
     [all, classesOf, cohortOf, majorsOf],
   );
-  // A Program filter beside Major: by the course's programme, where Major is the students'.
+  // A Course programme filter beside the students' major: by the course's programme, where the major is the students'.
   const coursePrograms = useCoursePrograms();
-  const columns = useMemo(() => withProgrammeColumn(COLUMNS, coursePrograms, (row) => row.code, "majors"), [coursePrograms]);
+  const columns = useMemo(
+    () => withProgrammeColumn(COLUMNS, coursePrograms, (row) => row.code, "majors", COURSE_PROGRAMME),
+    [coursePrograms],
+  );
   const searched = useMemo(() => {
     const words = query.trim().toLowerCase();
     if (!words) return rows;
@@ -534,6 +539,17 @@ function SemesterWeek({ layout, term }: { layout: Layout; term: TimetableTerm })
       <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
         <TableFilterBar columns={columns} filters={filters} optionsFor={(column) => optionsFor(rows, column)} onChange={setFilters} />
       </div>
+      {/* While the students' major or the course programme narrows the week: what it leaves out (9 Dec 2026). */}
+      <ProgrammeFilterWarning
+        rows={searched}
+        columns={columns}
+        filters={filters}
+        setup={coursePrograms}
+        majorsOf={(row) => row.majors}
+        codeOf={(row) => row.code}
+        noun={{ one: "section", many: "sections" }}
+        noMajor="nobody is placed in them yet, or this browser does not hold their students' records"
+      />
 
       {held.isError ? (
         <p className="rounded-md border border-[#e8d9ac] bg-[#fdf9ee] px-4 py-3 text-sm text-[#8a6116]">

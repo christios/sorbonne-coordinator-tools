@@ -44,6 +44,11 @@ export type ColumnMeta = {
    * sits on every heading at once.
    */
   window?: string;
+  /**
+   * What the column means, in a few words, under its name in the filter menu: for two that
+   * read alike, such as the students' major and the course's programme (user, 9 Dec 2026).
+   */
+  hint?: string;
 };
 
 export const SOURCE_WORDS: Record<ColumnSource, string> = {

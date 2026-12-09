@@ -156,14 +156,17 @@ describe("a semester's whole week", () => {
     await screen.findByText("3 of 3");
 
     fireEvent.click(screen.getByRole("button", { name: /^(Filter|Add filter)$/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Major" }));
-    fireEvent.click(await screen.findByRole("combobox", { name: "Major value" }));
+    // Named for whose it is, beside the course's programme (9 Dec 2026), its meaning under it in the menu.
+    fireEvent.click(await screen.findByRole("button", { name: "Students' major Whose students sit in it" }));
+    fireEvent.click(await screen.findByRole("combobox", { name: "Students' major value" }));
     // By code: the registrar's description is a label, and MAT is filed under MATH.
     expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["MATH", "PHYS"]);
     fireEvent.click(screen.getByRole("option", { name: "MATH" }));
 
     // The mathematicians' lecture only: Foundation Year's is open to them, but none sits in it.
     expect(await screen.findByText("1 of 3")).toBeTruthy();
+    // And a line under the filters saying what the filter reads.
+    expect(screen.getByRole("status").textContent).toContain("Students' major reads who sits the section, not its course");
   });
 
   it("counts a language class for the cohorts whose students sit in it, and reads only its own semester", async () => {

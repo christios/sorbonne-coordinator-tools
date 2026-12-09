@@ -157,3 +157,128 @@ describe("periods over the same hours", () => {
     expect(parseFloat(meeting.style.width)).toBeCloseTo(60 * perMinute - 8, 1);
   });
 });
+
+// jsdom has no PointerEvent: a mouse event of the pointer's name carries where it is.
+const pointer = (target: Window | Element, type: string, at: { clientX: number; clientY: number; button?: number }) =>
+  fireEvent(target, new MouseEvent(type, { bubbles: true, ...at }));
+
+/** The grid's box as a screen would size it: jsdom lays nothing out. */
+function sized<T>(width: number, height: number, run: () => T): T {
+  const sizes = { clientWidth: width, clientHeight: height };
+  const held = Object.fromEntries(Object.keys(sizes).map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)]));
+  for (const [key, value] of Object.entries(sizes)) Object.defineProperty(HTMLElement.prototype, key, { configurable: true, get: () => value });
+  try {
+    return run();
+  } finally {
+    for (const [key, descriptor] of Object.entries(held)) if (descriptor) Object.defineProperty(HTMLElement.prototype, key, descriptor);
+  }
+}
+const rect = (top: number, height: number) =>
+  ({ top, bottom: top + height, left: 0, right: 900, height, width: 900, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+
+describe("a class picked up on the plan (user, 9 Dec 2026)", () => {
+  // Five days sharing 626 high: each about 120, the class 40 of it.
+  const plan = () =>
+    render(
+      <WeekTimeline
+        fills
+        weekStart={new Date(2027, 0, 11)}
+        sessions={[SESSION]}
+        courses={new Map([["22229", COURSE]])}
+        today="2027-01-01"
+        widthZoom={1}
+        heightZoom={0}
+        editing={{ onDraw: () => {}, onMove: () => {}, onOpen: () => {} }}
+      />,
+    );
+
+  // The box under the pointer was the whole day's height: ten classes tall on a busy Tuesday.
+  it("keeps its own width and height while it is moved, hanging from where it was pressed", () =>
+    sized(1000, 626, () => {
+      const { container } = plan();
+      const box = container.querySelector("[data-box]") as HTMLElement;
+      const tuesday = screen.getByLabelText(/Tue.*drag along the hours to place a class/);
+      const day = parseFloat(tuesday.style.height);
+      vi.spyOn(tuesday, "getBoundingClientRect").mockReturnValue(rect(200, day));
+      vi.spyOn(box, "getBoundingClientRect").mockReturnValue(rect(210, 40));
+      pointer(box, "pointerdown", { button: 0, clientX: 500, clientY: 220 });
+      pointer(window, "pointermove", { clientX: 560, clientY: 260 });
+      const ghost = container.querySelector("[data-ghost]") as HTMLElement;
+      expect(ghost.style.height).toBe("40px");
+      expect(ghost.style.width).toBe(box.style.width);
+      // Pressed 10 below its top, the pointer 60 down the day: its top is 50 down.
+      expect(ghost.style.top).toBe("50px");
+      // Never out of its day: dragged past its foot, it stops at it.
+      pointer(window, "pointermove", { clientX: 560, clientY: 600 });
+      const top = parseFloat((container.querySelector("[data-ghost]") as HTMLElement).style.top);
+      expect(top + 40).toBeLessThanOrEqual(day);
+      expect(top + 40).toBeGreaterThan(day - 10);
+      fireEvent(window, new Event("pointercancel"));
+    }));
+
+  it("keeps its height while it is made longer", () =>
+    sized(1000, 626, () => {
+      const { container } = plan();
+      const box = container.querySelector("[data-box]") as HTMLElement;
+      const tuesday = screen.getByLabelText(/Tue.*drag along the hours to place a class/);
+      vi.spyOn(tuesday, "getBoundingClientRect").mockReturnValue(rect(200, parseFloat(tuesday.style.height)));
+      vi.spyOn(box, "getBoundingClientRect").mockReturnValue(rect(230, 40));
+      // Its right-hand end, pulled 60 further along the day.
+      const end = parseFloat(box.style.left) + parseFloat(box.style.width);
+      pointer(box.querySelector(".cursor-ew-resize") as HTMLElement, "pointerdown", { button: 0, clientX: end, clientY: 240 });
+      pointer(window, "pointermove", { clientX: end + 60, clientY: 240 });
+      const ghost = container.querySelector("[data-ghost]") as HTMLElement;
+      expect(ghost.style.height).toBe("40px");
+      expect(ghost.style.top).toBe("30px");
+      expect(parseFloat(ghost.style.width)).toBeGreaterThan(parseFloat(box.style.width));
+      fireEvent(window, new Event("pointercancel"));
+    }));
+});
+
+describe("a week with no classes (user, 9 Dec 2026)", () => {
+  it("is as big as a busy one: its days share the height it is given, its line over them", () =>
+    sized(1000, 626, () => {
+      const { container } = render(
+        <WeekTimeline
+          fills
+          weekStart={new Date(2027, 0, 11)}
+          // The semester's classes, none of them this week.
+          sessions={[{ ...SESSION, date: "2027-02-02" }]}
+          courses={new Map([["22229", COURSE]])}
+          today="2027-01-01"
+          widthZoom={1}
+          heightZoom={1}
+          editing={{ onDraw: () => {}, onMove: () => {}, onOpen: () => {} }}
+        />,
+      );
+      const days = screen.getAllByLabelText(/drag along the hours to place a class/);
+      const height = days.reduce((total, day) => total + parseFloat(day.style.height), 0);
+      // The 626 less the hours across the top (26) and a line between days.
+      expect(height).toBeGreaterThan(590);
+      expect(container.querySelector("[data-nothing]")?.textContent).toBe("No classes this week.");
+    }));
+});
+
+describe("a class's hover on the plan (user, 9 Dec 2026)", () => {
+  it("is a bubble with the class and what more there is, rather than a line of text", async () => {
+    const { container } = render(
+      <WeekTimeline
+        weekStart={new Date(2027, 0, 11)}
+        sessions={[{ ...SESSION, wish: undefined }]}
+        courses={new Map([["22229", COURSE]])}
+        today="2027-01-01"
+        widthZoom={1}
+        heightZoom={1}
+        editing={{ onDraw: () => {}, onMove: () => {}, onOpen: () => {} }}
+        about={() => <span>Bilal Maaz’s preferences</span>}
+      />,
+    );
+    const box = container.querySelector("[data-box]") as HTMLElement;
+    expect(box.getAttribute("title")).toBeNull();
+    fireEvent.focus(box);
+    const bubble = await screen.findByRole("tooltip");
+    expect(bubble.textContent).toContain("MATH-002 · GA");
+    expect(bubble.textContent).toContain("CRN 22229");
+    expect(bubble.textContent).toContain("Bilal Maaz’s preferences");
+  });
+});

@@ -6,6 +6,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PlanClassDialog, ScopeDialog, type ClassDraft } from "@/components/PlanDialogs";
 import { FilterMenu, FilterPills } from "@/components/PanelFilter";
 import { PeriodMark } from "@/components/PeriodMark";
+import { PlanPreferencesCard } from "@/components/PlanPreferencesCard";
+import { ProgrammeFilterWarning } from "@/components/ProgrammeFilterWarning";
 import { PlanWishesPanel, WISH_VIEWS, type WishView } from "@/components/PlanWishesPanel";
 import { ScreenLoading } from "@/components/ScreenLoading";
 import { TeachingWeek } from "@/components/SectionTimetable";
@@ -18,7 +20,7 @@ import { useCoursePrograms } from "@/components/useCoursePrograms";
 import { WeekTimeline, type GhostJudgement, type GridSlot, type Shade } from "@/components/WeekTimeline";
 import { useKeptNumber } from "@/services/keptNumber";
 import { programCode } from "@/services/programmes";
-import { withProgrammeColumn } from "@/services/coursePrograms";
+import { COURSE_PROGRAMME, STUDENTS_MAJOR, withProgrammeColumn } from "@/services/coursePrograms";
 import { optionsFor, type GridColumn } from "@/services/studentColumns";
 import { applyFilters, type FilterColumn, type FilterModel } from "@/services/tableFilter";
 import { HEIGHT, WIDTH } from "@/services/timelineZoom";
@@ -83,6 +85,9 @@ import {
 import { periodDates } from "@/services/semesterSettings";
 import { checkWishes, describeBlock, fetchWishSemester, isoPlus, mondayOfIso, periodShades, shadingFor, shorterWords } from "@/services/teacherWishes";
 
+/** A class that breaks none of its teacher's preferences. */
+const NOTHING_BROKEN: ReadonlySet<string> = new Set();
+
 /** "09:45", for 585 minutes into the day. */
 const clockAt = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
@@ -120,7 +125,8 @@ const column = (id: string, displayName: string, type: GridColumn<PlanRow>["type
  */
 const COLUMNS: GridColumn<PlanRow>[] = [
   column("cohort", "Cohort", "multiOption", (row) => row.cohort),
-  column("majors", "Major", "multiOption", (row) => row.majors),
+  // The students', beside the course's programme: the two are told apart by name (9 Dec 2026).
+  { ...column("majors", STUDENTS_MAJOR.displayName, "multiOption", (row) => row.majors), hint: STUDENTS_MAJOR.hint },
   column("subject", "Subject", "option", (row) => row.subject),
   column("code", "Course", "option", (row) => row.code),
   column("title", "Title", "text", (row) => row.title),
@@ -268,6 +274,19 @@ export function SemesterPlan({
     () => (data ? checkWishes(data, wishSemester.data?.teachers ?? []) : null),
     [data, wishSemester.data],
   );
+  // For a class's hover: each teacher's answer, and the preferences each placed class breaks.
+  const wishRowOf = useMemo(
+    () => new Map((wishSemester.data?.teachers ?? []).map((row) => [row.teacherId, row])),
+    [wishSemester.data],
+  );
+  const brokenOf = useMemo(() => {
+    const found = new Map<PlanClass, Set<string>>();
+    for (const breach of wishCheck?.breaches ?? []) {
+      if (breach.about !== "teacher") continue;
+      for (const entry of breach.classes) found.set(entry, (found.get(entry) ?? new Set<string>()).add(breach.key));
+    }
+    return found;
+  }, [wishCheck]);
   /*
    * The course plans: each course's hours and the weeks its lead laid them out in. Placing a
    * class proposes its weeks, and a class that keeps to other weeks or other hours a week is
@@ -413,9 +432,12 @@ export function SemesterPlan({
       };
     });
   }, [data?.classes, data?.sections]);
-  // A Program filter beside Major, as the Semester Timetable has: by the course's programme.
+  // A Course programme filter beside the students' major, as the Semester Timetable has: by the course's programme.
   const coursePrograms = useCoursePrograms();
-  const columns = useMemo(() => withProgrammeColumn(COLUMNS, coursePrograms, (row) => row.code, "majors"), [coursePrograms]);
+  const columns = useMemo(
+    () => withProgrammeColumn(COLUMNS, coursePrograms, (row) => row.code, "majors", COURSE_PROGRAMME),
+    [coursePrograms],
+  );
   const searched = useMemo(() => {
     const words = query.trim().toLowerCase();
     if (!words) return rows;
@@ -904,6 +926,17 @@ export function SemesterPlan({
           <TableFilterBar columns={columns} filters={filters} optionsFor={(column) => optionsFor(rows, column)} onChange={setFilters} />
         </div>
       </div>
+      {/* While the students' major or the course programme narrows the week: what it leaves out (9 Dec 2026). */}
+      <ProgrammeFilterWarning
+        rows={searched}
+        columns={columns}
+        filters={filters}
+        setup={coursePrograms}
+        majorsOf={(row) => row.majors}
+        codeOf={(row) => row.code}
+        noun={{ one: "class", many: "classes" }}
+        noMajor="their group names no major on Groups & CRNs, as a group open to every cohort does"
+      />
 
       <div className="flex min-h-0 flex-1 gap-3">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -919,6 +952,24 @@ export function SemesterPlan({
             atLeast={{ startMinute: 8 * 60, endMinute: 19 * 60 }}
             seatsOf={(room) => roomOf(room)?.seats ?? null}
             shading={shading}
+            // The teacher's preferences on a class's hover (user, 9 Dec 2026), once the semester asks for them.
+            about={
+              wishSemester.data?.collection
+                ? (session) => {
+                    const entry = entryOf(session);
+                    const section = entry ? sectionsById.get(entry.sectionId) : undefined;
+                    if (!entry || !section) return null;
+                    return (
+                      <PlanPreferencesCard
+                        teacherName={section.teacherName}
+                        teacher={section.teacherId ? (wishRowOf.get(section.teacherId) ?? null) : null}
+                        monday={mondayOfIso(entry.meetsOn)}
+                        broken={brokenOf.get(entry) ?? NOTHING_BROKEN}
+                      />
+                    );
+                  }
+                : undefined
+            }
             editing={{
               onHold: (session) => {
                 const entry = session ? entryOf(session) : undefined;
