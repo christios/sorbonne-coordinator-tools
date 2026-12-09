@@ -285,4 +285,31 @@ describe("a period's shorter sessions (7 Dec 2026)", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Shorter sessions" }));
     expect(screen.queryByRole("list", { name: "Session lengths it shortens" })).toBeNull();
   });
+
+  it("name the cohorts whose courses needn't make the time up, Foundation Year (9 Dec 2026)", () => {
+    const place = (cohortId: string, cohort: string) => ({ cohortId, cohort });
+    const placed = [
+      { courseCode: "MATH-002", duration: "2", gone: false, places: [place("fys", "FYS")] },
+      { courseCode: "MATH-177", duration: "2", gone: false, places: [place("l1", "L1")] },
+      { courseCode: "SCEN-101", duration: "1.5", gone: false, places: [place("all-cohorts", "All cohorts")] },
+    ];
+    const { onSave } = page({ ...BARE, sections: placed, periods: [{ ...ramadan, shorter: [{ length: 120, cut: 15 }] }] } as unknown as Plan);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ramadan" }));
+    const choices = within(screen.getByRole("group", { name: "No need to make up for" }));
+    // The semester's cohorts, the languages' "All cohorts" not one of them.
+    expect(choices.getAllByRole("button").map((button) => button.textContent)).toEqual(["FYS", "L1"]);
+    expect(screen.getByText(/Every course makes the time up/)).toBeTruthy();
+    fireEvent.click(choices.getByRole("button", { name: "FYS" }));
+    expect(choices.getByRole("button", { name: "FYS" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/nobody is asked to make the time up/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Fold Ramadan" }).textContent).toContain("no need to make up for FYS");
+    save();
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ periods: [expect.objectContaining({ noMakeUp: [{ id: "fys", name: "FYS" }] })] }),
+    );
+    // Taken off again: every course makes the time up, as before.
+    fireEvent.click(choices.getByRole("button", { name: "FYS" }));
+    expect(choices.getByRole("button", { name: "FYS" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "Fold Ramadan" }).textContent).not.toContain("no need to make up");
+  });
 });

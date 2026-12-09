@@ -611,6 +611,20 @@ def test_a_period_shortens_sessions_a_fixed_cut_per_length(client: TestClient):
     assert "icon" not in kept
     wrong_icon = {**RAMADAN, "shorter": shorter, "icon": "<script>"}
     assert client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [wrong_icon]}).status_code == 422
+    # The cohorts that needn't make up the time (9 Dec 2026): kept with the rule, each once; without it, not at all.
+    fys = {"id": "fys", "name": "FYS"}
+    excused = {**RAMADAN, "shorter": shorter, "noMakeUp": [fys, fys]}
+    kept_too = client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [excused]})
+    assert kept_too.status_code == 200, kept_too.text
+    assert kept_too.json()["periods"][0]["noMakeUp"] == [fys]
+    assert "noMakeUp" not in kept
+    alone = client.put(
+        f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [{**RAMADAN, "endsBy": "15:00", "noMakeUp": [fys]}]}
+    )
+    assert "noMakeUp" not in alone.json()["periods"][0]
+    for wrong in ("FYS", [{"id": "fys"}], ["fys"]):
+        given = {"name": "S2", "periods": [{**RAMADAN, "shorter": shorter, "noMakeUp": wrong}]}
+        assert client.put(f"{AT}/{TERM}/settings", json=given).status_code == 422, wrong
     # A period without it keeps no such rule, so one from before reads as it always did.
     plain = client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "periods": [{**RAMADAN, "endsBy": "15:00"}]})
     assert "shorter" not in plain.json()["periods"][0]
@@ -664,3 +678,58 @@ def test_a_class_in_a_period_with_shorter_sessions_ends_earlier_by_its_lengths_c
     thursday = next(entry for entry in client.get(f"{AT}/{TERM}").json()["classes"] if entry["meetsOn"] == "2027-01-28")
     assert (thursday["startsAt"], thursday["endsAt"]) == ("08:30", "09:45")
     assert two_hours["endsAt"] == "15:00"
+
+
+def test_a_class_shortened_by_hand_to_the_periods_length_is_read_as_shortened_by_it(client, section):
+    """MATH-177, 9 Dec 2026: its lead saved each Ramadan week's 2 h CM on its own at 1h45, Ramadan's
+    length for it. Read as a 1h45 class, which Ramadan doesn't cut, it had no mark and no dashed tail.
+    A class moved on its own to its series' length less the period's cut is the period's shortened
+    class: marked, ending as saved, and said to usually end at its series' length from where it starts."""
+    settled = client.put(
+        f"{AT}/{TERM}/settings",
+        json={
+            "name": "Semester 2 2026-27",
+            "weekOne": "2027-01-13",
+            "weeks": 14,
+            "periods": [{**RAMADAN, "shorter": [{"length": 120, "cut": 15}], "icon": "moon-star"}],
+        },
+    )
+    assert settled.status_code == 200, settled.text
+    series = place(client, section, weekday=2, startsAt="10:30", endsAt="12:30", weeks=[1, 3, 4, 5])
+
+    def by_hand(week: int, changes: dict) -> None:
+        plan = client.get(f"{AT}/{TERM}").json()
+        revision = next(one for one in plan["series"] if one["id"] == series["id"])["revision"]
+        moved = client.patch(
+            f"{AT}/{TERM}/series/{series['id']}",
+            json={"scope": "one", "week": week, "revision": revision, "changes": changes},
+        )
+        assert moved.status_code == 200, moved.text
+
+    by_hand(3, {"endsAt": "12:15"})  # 1h45 where it was: as Ramadan would have it
+    by_hand(4, {"startsAt": "10:50", "endsAt": "12:35"})  # 1h45, 20 minutes later
+    by_hand(5, {"endsAt": "12:00"})  # 1h30: not Ramadan's length, so not Ramadan's doing
+    drawn = {entry["week"]: entry for entry in client.get(f"{AT}/{TERM}").json()["classes"]}
+    shortened = {"label": "Ramadan", "minutes": 15, "icon": "moon-star"}
+    assert (drawn[3]["startsAt"], drawn[3]["endsAt"]) == ("10:30", "12:15")
+    assert drawn[3]["shortened"] == {**shortened, "endsAt": "12:30"}
+    assert (drawn[4]["startsAt"], drawn[4]["endsAt"]) == ("10:50", "12:35")
+    assert drawn[4]["shortened"] == {**shortened, "endsAt": "12:50"}
+    assert drawn[5]["endsAt"] == "12:00"
+    assert "shortened" not in drawn[5]
+    # Were 1h45 a length the period cuts too, the class shortened by hand is not cut twice.
+    client.put(
+        f"{AT}/{TERM}/settings",
+        json={
+            **{key: settled.json()[key] for key in ("name", "weekOne", "weeks")},
+            "periods": [{**RAMADAN, "shorter": [{"length": 120, "cut": 15}, {"length": 105, "cut": 15}]}],
+        },
+    )
+    again = {entry["week"]: entry for entry in client.get(f"{AT}/{TERM}").json()["classes"]}
+    assert again[3]["endsAt"] == "12:15"
+    assert (again[3]["shortened"]["endsAt"], again[3]["shortened"]["minutes"]) == ("12:30", 15)
+    # Before Ramadan, a class shortened by hand is just shorter.
+    by_hand(1, {"endsAt": "12:15"})
+    week_one = next(entry for entry in client.get(f"{AT}/{TERM}").json()["classes"] if entry["week"] == 1)
+    assert week_one["endsAt"] == "12:15"
+    assert "shortened" not in week_one

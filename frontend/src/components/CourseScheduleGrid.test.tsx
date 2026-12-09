@@ -112,6 +112,16 @@ describe("Ramadan's shorter sessions (7 Dec 2026)", () => {
     expect(document.querySelector("[data-shorter]")).toBeNull();
   });
 
+  it("asks nothing made up for a cohort Ramadan excuses, FYS, and says so (9 Dec 2026)", () => {
+    const fys = { ...SHORTENED, notMadeUp: [{ label: "Ramadan", weeks: [3], for: ["FYS"] }] };
+    render(<CourseScheduleGrid plan={fys} weeks={RAMADAN_WEEKS} value={{ weeks: { CM: { "1": 1, "2": 1, "3": 2 } }, lengths: {} }} onChange={() => {}} />);
+    // Still 1.25 h each in Ramadan's week, but counted in full: the 6 h are met.
+    expect(screen.getByRole("button", { name: /Length of the CM sessions in week 3: 1.25 h/ })).toBeTruthy();
+    expect(document.querySelector("[data-total='CM']")?.textContent).toBe("6 of 6 h");
+    expect(document.querySelector("[data-shorter]")).toBeNull();
+    expect(document.querySelector("[data-not-made-up]")?.textContent).toBe("Ramadan takes 0.5 h off the CM: no need to make it up for FYS.");
+  });
+
   it("never saves the shorter length as the lead's own: it stays Ramadan's", () => {
     render(<Ramadan start={{ weeks: { CM: { "3": 2 } }, lengths: {} }} />);
     fireEvent.click(screen.getByRole("button", { name: /Length of the CM sessions in week 3/ }));

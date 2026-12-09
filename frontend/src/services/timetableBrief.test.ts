@@ -292,6 +292,27 @@ describe("the timetabling brief", () => {
     expect(shorterWarning(briefOf({ sheets: sheets(), semester: "S2", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan }))).toBeNull();
   });
 
+  it("asks nothing made up of a course Ramadan excuses, and says whom it excuses (9 Dec 2026)", () => {
+    const excused = { ...PLAN, notMadeUp: [{ label: "Ramadan", weeks: [3, 4, 5, 6], for: ["L2-S4"] }] } as CoursePlan;
+    const noMakeUp = [{ id: "c2", name: "L2-S4" }];
+    const plan = { ...PLAN_SETTINGS, periods: [{ ...PLAN_SETTINGS.periods![0], noMakeUp }] } as unknown as Plan;
+    const made = briefOf({ sheets: sheets(), semester: "S2", scope: "L2-S4", wishes: WISHES, plans: { ...PLANS, courses: [excused] }, plan });
+    const [algebra] = made.cohorts[0].courses;
+    // Its sessions still last 1.25 h in Ramadan's weeks; its hours count them in full, so only part 2 is short, of its own.
+    expect(algebra.strip[0].cells["3"]).toEqual({ lengths: [1.25, 1.25], exams: 0, own: false, usual: 1.25 });
+    expect(algebra.strip.map((row) => [row.laidOut, row.taken])).toEqual([
+      [30, []],
+      [13.5, []],
+      [21, []],
+    ]);
+    expect(algebra.strip.map(offDueWords).filter(Boolean)).toEqual(["CM part 2: 13.5 h laid out of 15 h, 1.5 h short"]);
+    expect(shorterWarning(made)?.lines).toEqual([
+      expect.stringContaining("a 1h30 session lasts 1h15"),
+      expect.stringContaining("each row's hours count it so"),
+      "No need to make up Ramadan's time for L2-S4: courses taken only by that cohort count those sessions at their usual length.",
+    ]);
+  });
+
   it("says what it could not read", () => {
     const without = briefOf({ sheets: sheets(), semester: "S2", scope: "L2-S4", wishes: null, plans: null });
     expect(without.missing).toEqual(["teachers' answers", "course leads' weeks"]);

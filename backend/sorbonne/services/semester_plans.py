@@ -446,6 +446,16 @@ def cut_of(period: dict[str, Any], minutes: int) -> int:
     return next((int(each["cut"]) for each in period.get("shorter") or [] if int(each["length"]) == minutes), 0)
 
 
+def _cut_by_hand(period: dict[str, Any], series: dict[str, Any], minutes: int) -> int:
+    """The minutes a period would have taken off a class its series has at a length it cuts, when
+    the class was moved on its own to exactly that length less the cut: a 2 h CM saved at 1h45 on
+    a day Ramadan takes 15 minutes off 2 h ones. Otherwise none: a class made another length on
+    its own, or from a series the period doesn't cut, is that length, not the period's doing."""
+    usual = _clock_minutes(series["endsAt"]) - _clock_minutes(series["startsAt"])
+    cut = cut_of(period, usual)
+    return cut if cut and minutes == usual - cut else 0
+
+
 def classes_of(term: dict[str, Any], series: list[dict[str, Any]], sections: dict[str, dict[str, Any]]):
     """The dated classes a plan's series make, and the ones a holiday takes away.
 
@@ -455,7 +465,8 @@ def classes_of(term: dict[str, Any], series: list[dict[str, Any]], sections: dic
 
     A class on a day of a period with shorter sessions (Ramadan) ends earlier by the period's cut
     for its length; ``shortened`` says by how much and when the series has it end, since a
-    change to the class is said in the series' own times, never the shortened ones.
+    change to the class is said in the series' own times, never the shortened ones. One moved on
+    its own to that shortened length already (by hand) is marked the same and not cut again.
     """
     mondays = teaching_mondays(term["weekOne"], term["without"], term["weeks"])
     holidays = {entry["date"]: entry.get("label", "") for entry in term["holidays"]}
@@ -490,12 +501,17 @@ def classes_of(term: dict[str, Any], series: list[dict[str, Any]], sections: dic
             period = shortening_on(periods, meets)
             if period:
                 starts, ends = _clock_minutes(slot["startsAt"]), _clock_minutes(slot["endsAt"])
-                cut = cut_of(period, ends - starts)
-                if cut:
+                by_hand = _cut_by_hand(period, one, ends - starts) if week in moved else 0
+                if by_hand:
+                    # Shortened by hand to the period's length for its series (MATH-177, 9 Dec 2026):
+                    # the period's doing all the same, so marked, ending as saved and never cut twice.
+                    usual_end = _clock(ends + by_hand)
+                    entry["shortened"] = {"label": period["label"], "minutes": by_hand, "endsAt": usual_end}
+                elif cut := cut_of(period, ends - starts):
                     entry["shortened"] = {"label": period["label"], "minutes": cut, "endsAt": slot["endsAt"]}
-                    if period.get("icon"):
-                        entry["shortened"]["icon"] = period["icon"]
                     entry["endsAt"] = _clock(ends - cut)
+                if "shortened" in entry and period.get("icon"):
+                    entry["shortened"]["icon"] = period["icon"]
             classes.append(entry)
     classes.sort(key=lambda entry: (entry["meetsOn"], entry["startsAt"], entry["sectionId"]))
     return classes, skipped
@@ -577,6 +593,10 @@ def _period(entry: dict[str, Any]) -> dict[str, Any]:
         kept["notFor"] = not_for
     if shorter:
         kept["shorter"] = shorter
+        # The cohorts whose courses needn't make up what it takes: Foundation Year (user, 9 Dec 2026).
+        no_make_up = _no_make_up(entry.get("noMakeUp"), label)
+        if no_make_up:
+            kept["noMakeUp"] = no_make_up
     icon = str(entry.get("icon") or "").strip()
     if icon:
         if not _ICON.match(icon):
@@ -665,6 +685,36 @@ def _not_for(given: object, label: str) -> list[dict[str, str]]:
         seen.add(key)
         teachers.append({"id": teacher_id, "name": name})
     return teachers
+
+
+#: The cohorts a period's shorter sessions are not made up for: a few, those of a year.
+MOST_NO_MAKE_UP = 30
+
+
+def _no_make_up(given: object, label: str) -> list[dict[str, str]]:
+    """The cohorts whose courses needn't make up the time a period's shorter sessions take (user,
+    9 Dec 2026: Foundation Year doesn't). Each once, by its id, with the name shown. Their classes
+    are shortened all the same; only the course plans' hours count those sessions at their usual
+    length, so nobody is asked to make the time up."""
+    if given in (None, ""):
+        return []
+    if not isinstance(given, list):
+        raise InvalidPlan(f"{label}: list the cohorts that needn't make up the time.")
+    if len(given) > MOST_NO_MAKE_UP:
+        raise InvalidPlan(f"{label}: name {MOST_NO_MAKE_UP} cohorts at the most.")
+    cohorts: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for each in given:
+        if not isinstance(each, dict):
+            raise InvalidPlan(f"{label}: list the cohorts that needn't make up the time.")
+        cohort_id, name = _short(each.get("id"), "cohort's id"), _short(each.get("name"), "cohort's name")
+        if not cohort_id or not name:
+            raise InvalidPlan(f"{label}: each cohort that needn't make up the time has an id and a name.")
+        if cohort_id in seen:
+            continue
+        seen.add(cohort_id)
+        cohorts.append({"id": cohort_id, "name": name})
+    return cohorts
 
 
 class PlanStore:

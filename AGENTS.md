@@ -101,6 +101,12 @@ Important frontend boundaries:
   days, and `CoursePlan.shorter` gives each row's shortened usual length there. A shortened
   session counts at its real length; the course's total is unchanged, so the lead makes the time
   up in other weeks (user decision). The cut is never written into a plan's own `lengths`.
+  **2026-12-09:** a class moved on its own to exactly its series' length less the period's cut
+  (a lead saving a 2 h CM at 1h45 in Ramadan) is read as the period's shortened class — marked,
+  never cut twice — and a change to a shortened class always says its usual end. A period's rule
+  may name cohorts that needn't make the time up (`noMakeUp`, Foundation Year): a course every one
+  of whose cohorts is named (`CoursePlan.notMadeUp`) still has its sessions shortened, but its
+  hours count them at the usual length, so nothing is short or asked to be made up.
 - History controls belong inside the shared field/control layout. Do not manually position an icon beside individual text fields.
 - Legacy syllabus history can require a parent-path fallback for migrated structured data; preserve that compatibility in the store.
 - The teacher database was created by migration `0007`, which intentionally removed legacy requisition and requisition-folder data. Treat later destructive data migrations with the same explicit care.

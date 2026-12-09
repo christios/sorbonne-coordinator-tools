@@ -64,6 +64,13 @@ class ShorterSession(BaseModel):
     cut: int = Field(ge=0, le=24 * 60)
 
 
+class PeriodCohort(BaseModel):
+    """A cohort whose courses needn't make up a period's shorter sessions: FYS (9 Dec 2026)."""
+
+    id: str = Field(min_length=1, max_length=160)
+    name: str = Field(min_length=1, max_length=160)
+
+
 class Period(BaseModel):
     """Ramadan, 18 Feb to 19 Mar, for everybody: any of its rules, each optional."""
 
@@ -81,6 +88,8 @@ class Period(BaseModel):
     notFor: list[PeriodTeacher] = Field(default_factory=list, max_length=200)
     # Ramadan's sessions a fixed cut shorter, per session length (7 Dec 2026).
     shorter: list[ShorterSession] = Field(default_factory=list, max_length=20)
+    # The cohorts that needn't make up what they take: Foundation Year (9 Dec 2026).
+    noMakeUp: list[PeriodCohort] = Field(default_factory=list, max_length=30)
     # The mark it is shown by, chosen on the settings page: "moon-star".
     icon: str = Field(default="", max_length=32)
 

@@ -75,8 +75,14 @@ export type TeachingWeek = {
    * The period with shorter sessions the week is in (Ramadan, 7 Dec 2026) — the one holding most
    * of its teaching days — and its cut per session length, in hours; absent outside one.
    */
-  shorter?: { label: string; cuts: { length: number; cut: number }[]; icon?: string };
+  shorter?: { label: string; cuts: { length: number; cut: number }[]; icon?: string; noMakeUp?: { id: string; name: string }[] };
 };
+
+/**
+ * A period whose shorter sessions a course needn't make up (9 Dec 2026), its weeks, and the cohorts
+ * it excuses: `{ label: "Ramadan", weeks: [3, 4, 5, 6], for: ["FYS"] }`.
+ */
+export type NotMadeUp = { label: string; weeks: number[]; for: string[] };
 
 export type CoursePlan = {
   courseCode: string;
@@ -103,6 +109,14 @@ export type CoursePlan = {
    * this, and counts so: the course makes the time up in other weeks.
    */
   shorter?: Partial<Record<RowKey, Record<string, number>>>;
+  /** The cohorts whose sets ask the course (9 Dec 2026); absent from an older server. */
+  cohorts?: { id: string; name: string }[];
+  /**
+   * The periods whose shorter sessions it needn't make up, every cohort taking it being excused
+   * (Foundation Year in Ramadan, 9 Dec 2026). Its sessions there still last the shorter length; its
+   * hours count them at the usual one. Absent from an older server.
+   */
+  notMadeUp?: NotMadeUp[];
   note: string;
   /** Why the weeks run unevenly over the semester, as the lead said; absent from an older server. */
   paceReason?: string;
@@ -316,7 +330,7 @@ export function sessionLengths(usual: number, own: number[] | undefined, count: 
 }
 
 /** What the arithmetic of a course's hours reads: its rows, and how a period shortens them. */
-export type PlanHours = Pick<CoursePlan, "components" | "parts" | "shorter">;
+export type PlanHours = Pick<CoursePlan, "components" | "parts" | "shorter" | "notMadeUp">;
 
 const sameLength = (a: number, b: number) => Math.abs(a - b) < 0.001;
 
@@ -336,14 +350,27 @@ export function weekLengths(plan: PlanHours, lengths: Lengths, row: RowKey, week
   return sessionLengths(usual, lengths[row]?.[String(week)], count).map((hours) => (sameLength(hours, usual) ? shortened : hours));
 }
 
-/** A week's hours for a row: its sessions' lengths added up. */
+/** The period whose shorter sessions the course needn't make up in a week, if any (FYS in Ramadan, 9 Dec 2026). */
+export function notMadeUpIn(plan: Pick<PlanHours, "notMadeUp">, week: number | string): NotMadeUp | undefined {
+  return plan.notMadeUp?.find((each) => each.weeks.includes(Number(week)));
+}
+
+/**
+ * A week's hours for a row, as they count towards its target: its sessions' lengths added up —
+ * at their usual length in a week whose shorter sessions the course needn't make up (Foundation
+ * Year in Ramadan, 9 Dec 2026), since what the period takes there isn't owed.
+ */
 export function weekHours(plan: PlanHours, lengths: Lengths, component: RowKey, week: number | string, count: number): number {
-  return weekLengths(plan, lengths, component, week, count).reduce((sum, hours) => sum + hours, 0);
+  const each = notMadeUpIn(plan, week)
+    ? sessionLengths(heldOf(plan, component)?.length ?? 0, lengths[component]?.[String(week)], count)
+    : weekLengths(plan, lengths, component, week, count);
+  return each.reduce((sum, hours) => sum + hours, 0);
 }
 
 /**
  * The hours a period's shorter sessions take off a row as laid out (Ramadan, 7 Dec 2026), by the
- * period: `[{ label: "Ramadan", hours: 1, weeks: [3, 4, 5, 6] }]`. Nothing for a row it doesn't cut.
+ * period: `[{ label: "Ramadan", hours: 1, weeks: [3, 4, 5, 6] }]`. Nothing for a row it doesn't cut,
+ * nor in the weeks the course needn't make them up (FYS, 9 Dec 2026): `notMadeUpBy` says those.
  */
 export function shortenedBy(
   plan: PlanHours,
@@ -352,12 +379,42 @@ export function shortenedBy(
   lengths: Lengths,
   weeks: Pick<TeachingWeek, "week" | "shorter">[],
 ): { label: string; hours: number; weeks: number[]; icon?: string }[] {
+  return takenBy(plan, layout, row, lengths, weeks, true);
+}
+
+/**
+ * The hours a period's shorter sessions take off a row that the course needn't make up (Foundation
+ * Year in Ramadan, 9 Dec 2026), by the period, with the cohorts it excuses: `[{ label: "Ramadan",
+ * hours: 1, weeks: [3, 4, 5, 6], for: ["FYS"] }]`. Counted already: said, never owed.
+ */
+export function notMadeUpBy(
+  plan: PlanHours,
+  layout: Layout,
+  row: RowKey,
+  lengths: Lengths,
+  weeks: Pick<TeachingWeek, "week" | "shorter">[],
+): { label: string; hours: number; weeks: number[]; icon?: string; for: string[] }[] {
+  return takenBy(plan, layout, row, lengths, weeks, false).map((each) => ({
+    ...each,
+    for: plan.notMadeUp?.find((period) => period.label === each.label)?.for ?? [],
+  }));
+}
+
+function takenBy(
+  plan: PlanHours,
+  layout: Layout,
+  row: RowKey,
+  lengths: Lengths,
+  weeks: Pick<TeachingWeek, "week" | "shorter">[],
+  owed: boolean,
+): { label: string; hours: number; weeks: number[]; icon?: string }[] {
   const usual = heldOf(plan, row)?.length ?? 0;
   const by = new Map<string, { label: string; hours: number; weeks: number[]; icon?: string }>();
   for (const week of weeks) {
     const shortened = plan.shorter?.[row]?.[String(week.week)];
     const count = layout[row]?.[String(week.week)] ?? 0;
     if (shortened === undefined || !count || !week.shorter) continue;
+    if (Boolean(notMadeUpIn(plan, week.week)) === owed) continue;
     const kept = sessionLengths(usual, lengths[row]?.[String(week.week)], count).filter((hours) => sameLength(hours, usual)).length;
     if (!kept) continue;
     const label = week.shorter.label;

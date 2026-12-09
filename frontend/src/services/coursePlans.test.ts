@@ -14,6 +14,8 @@ import {
   layoutWords,
   offTargetWords,
   shortenedBy,
+  notMadeUpBy,
+  weekLengths,
   spreadMakingUp,
   weekHours,
   planStanding,
@@ -441,6 +443,24 @@ describe("a period with shorter sessions, Ramadan (7 Dec 2026)", () => {
     expect(spreadMakingUp({ ...course, shorter: {} }, "CM", teaching.map((week) => week.week))).toEqual(
       spreadEvenly(24, 1.5, teaching.map((week) => week.week)),
     );
+  });
+
+  it("asks nothing made up of a course whose cohorts Ramadan excuses, FYS (9 Dec 2026)", () => {
+    const fys = { ...course, notMadeUp: [{ label: "Ramadan", weeks: [3, 4, 5, 6], for: ["FYS"] }] };
+    // Its sessions still last 1h15 in Ramadan, as the grid and the brief show them ...
+    expect(weekLengths(fys, {}, "CM", 3, 2)).toEqual([1.25, 1.25]);
+    // ... but they count at 1h30 towards its 24 h: nothing short, nothing to make up.
+    expect(weekHours(fys, {}, "CM", 3, 2)).toBe(3);
+    expect(hoursLaidOut(fys, fys.weeks, "CM", {})).toBe(22.5);
+    expect(shortenedBy(fys, fys.weeks, "CM", {}, teaching)).toEqual([]);
+    expect(notMadeUpBy(fys, fys.weeks, "CM", {}, teaching)).toEqual([{ label: "Ramadan", hours: 1, weeks: [3, 4, 5, 6], for: ["FYS"] }]);
+    const answered = { ...fys, weeks: { CM: { ...weeks(1, 15), "7": 2 }, TD: weeks(1, 10) }, answeredAt: "2026-12-01" };
+    expect(planStanding(answered).offTarget).toEqual([]);
+    expect(offTargetWords(answered, teaching)).toEqual([]);
+    // Spread evenly, no session is added to make up for Ramadan.
+    const twice = { ...fys, components: { ...fys.components, CM: { hours: 48, length: 1.5 } } };
+    const every = teaching.map((week) => week.week);
+    expect(spreadMakingUp(twice, "CM", every)).toEqual(spreadEvenly(48, 1.5, every));
   });
 
   it("flags nothing for a class the Semester plan shortens as the course plan does", () => {

@@ -105,7 +105,14 @@ export function CourseScheduleStep({
   const unevenIn = (course: CoursePlan) => {
     const draft = drafts[course.courseCode] ?? EMPTY;
     return unevenComponents(
-      { components: course.components, parts: course.parts, shorter: course.shorter, weeks: draft.weeks, lengths: draft.lengths },
+      {
+        components: course.components,
+        parts: course.parts,
+        shorter: course.shorter,
+        notMadeUp: course.notMadeUp,
+        weeks: draft.weeks,
+        lengths: draft.lengths,
+      },
       numbers,
     );
   };

@@ -70,7 +70,16 @@ export type Period = {
   shorter?: ShorterSession[];
   /** The icon it is shown by, chosen on the settings page by name: "moon-star" (7 Dec 2026). Absent for the clock. */
   icon?: string;
+  /**
+   * With `shorter`, the cohorts whose courses needn't make up what it takes (user, 9 Dec 2026:
+   * Foundation Year doesn't). Their classes are shortened all the same; a course every one of whose
+   * cohorts is here counts those sessions at their usual length. Absent when every course makes up.
+   */
+  noMakeUp?: PeriodCohort[];
 };
+
+/** A cohort a period names: its id, and its name as shown ("FYS"). */
+export type PeriodCohort = { id: string; name: string };
 
 /** Sessions this long are this much shorter in a period, both in minutes (7 Dec 2026). */
 export type ShorterSession = { length: number; cut: number };
@@ -471,6 +480,16 @@ export function clashesOf(plan: Plan): Map<PlanClass, Clash[]> {
  * shortened one comes from — a 1h15 Ramadan class dragged elsewhere is still a 1h30 class. A
  * length the period makes from none, or a class it doesn't shorten, is saved as said.
  */
+/**
+ * A change to a class a period shortens, with its usual end said along with it (9 Dec 2026): the
+ * window and the calendar show a shortened class at its usual length, so it moves at that length —
+ * one shortened by hand to the period's length (MATH-177's CM, saved at 1h45 in Ramadan) included,
+ * which would otherwise keep the 1h45 it was saved at wherever it went. No change stays none.
+ */
+export function withUsualEnd(entry: Pick<PlanClass, "shortened">, changes: SeriesChanges, usualEnd: string): SeriesChanges {
+  return entry.shortened && Object.keys(changes).length && !changes.endsAt ? { ...changes, endsAt: usualEnd } : changes;
+}
+
 export function uncutEnd(entry: Pick<PlanClass, "meetsOn" | "shortened">, startsAt: string, endsAt: string, periods: Period[] = []): string {
   if (!entry.shortened) return endsAt;
   const period = periods.find(

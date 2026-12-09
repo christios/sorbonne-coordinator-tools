@@ -8,6 +8,7 @@ import {
   plannedHours,
   studentsOf,
   uncutEnd,
+  withUsualEnd,
   weeksSaid,
   type Place,
   type Plan,
@@ -214,5 +215,14 @@ describe("a class Ramadan shortens, moved on the calendar (7 Dec 2026)", () => {
     expect(uncutEnd(shortened, "11:00", "12:00", [ramadan])).toBe("12:00");
     // A class it doesn't shorten: as said.
     expect(uncutEnd({ meetsOn: "2027-02-09" }, "11:00", "12:15", [ramadan])).toBe("12:15");
+  });
+
+  it("is changed at its usual length, a class shortened by hand too (9 Dec 2026)", () => {
+    // MATH-177's CM, saved on its own at 1h45 in Ramadan: moved to Wednesday, it moves as a 2 h class.
+    expect(withUsualEnd(shortened, { weekday: 3 }, "10:00")).toEqual({ weekday: 3, endsAt: "10:00" });
+    // An end said already is kept; no change is still none; a class Ramadan leaves alone, as said.
+    expect(withUsualEnd(shortened, { startsAt: "09:00", endsAt: "10:30" }, "10:00")).toEqual({ startsAt: "09:00", endsAt: "10:30" });
+    expect(withUsualEnd(shortened, {}, "10:00")).toEqual({});
+    expect(withUsualEnd({}, { weekday: 3 }, "10:00")).toEqual({ weekday: 3 });
   });
 });
