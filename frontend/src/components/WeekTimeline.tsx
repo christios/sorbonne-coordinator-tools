@@ -1,5 +1,5 @@
 import { Flag } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { ClassFacts } from "@/components/ClassFacts";
 import { periodIcon } from "@/components/periodIcons";
@@ -101,10 +101,28 @@ const GHOST_TONES = {
   would: "border-[#d99b1c] bg-[#fdf6e3]/55 text-[#8a6116]",
 } as const;
 
+/**
+ * Where a class picked up is drawn while it is held: its own height, and how far down its row
+ * its top is. A class moved or stretched keeps the size it has on the grid (user, 9 Dec 2026):
+ * its landing box was the whole day's height, ten classes tall on a busy Tuesday.
+ */
+type Held = { top: number; height: number };
+
 type Gesture =
   | { kind: "draw"; date: string; from: number; to: number; x: number; y: number; moved: boolean }
-  | { kind: "move"; session: PlacedSession; date: string; start: number; offset: number; x: number; y: number; moved: boolean }
-  | { kind: "stretch"; session: PlacedSession; end: number; x: number; y: number; moved: boolean };
+  | ({
+      kind: "move";
+      session: PlacedSession;
+      date: string;
+      start: number;
+      offset: number;
+      /** How far below the box's top it was pressed: the box hangs from the pointer there. */
+      grab: number;
+      x: number;
+      y: number;
+      moved: boolean;
+    } & Held)
+  | ({ kind: "stretch"; session: PlacedSession; end: number; x: number; y: number; moved: boolean } & Held);
 
 const clock = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
@@ -178,6 +196,12 @@ type WeekTimelineProps = {
    * everybody (amber, named) — Ramadan's hours without classes.
    */
   shading?: (date: string) => Shade[];
+  /**
+   * More for a class's hover, under what the class is: on the plan, its teacher's preferences
+   * (user, 9 Dec 2026), so nobody has to open it to see them. Given, the hover is the ⓘ's
+   * bubble rather than the browser's line of text, and a bubble can hold a list.
+   */
+  about?: (session: PlacedSession) => ReactNode;
 };
 
 /**
@@ -237,6 +261,7 @@ export function WeekTimeline({
   squeeze,
   editing: editingGiven,
   shading,
+  about,
 }: WeekTimelineProps) {
   const days = weekDays(weekStart, sessions);
   const inWeek = sessionsInRange(sessions, days[0], days[days.length - 1]);
@@ -338,8 +363,12 @@ export function WeekTimeline({
   // The header's own border is inside its height; each row but the last has one line under it.
   const available = room.height - headerHeight;
   const stacked = laid.map(({ rows }) => rows);
-  // Not an empty week, whose rows would push its "No classes" line off the screen.
-  const stretch = fills && drawn.length > 0;
+  /*
+   * An empty week too: a grid keeps its size with no classes in it (user, 9 Dec 2026). Its
+   * rows used to stay label-high, a strip at the top of a blank box, so the grid jumped in
+   * size from a busy week to a free one. Its "No classes" line sits over the grid instead.
+   */
+  const stretch = fills;
   /*
    * The tallest a class can be with the whole week on the screen, squeezed: where the zoom
    * starts. Always the squeezed one, even as the labels and edges grow with the zoom — fitted
@@ -490,7 +519,10 @@ export function WeekTimeline({
         const date = dateAt(event.clientY, current.date);
         const length = minutesOf(current.session.end) - minutesOf(current.session.start);
         const start = Math.min(to - length, snapped(minuteAt(event.clientX, date) - current.offset));
-        follow({ ...current, date, start: Math.max(scale.current.startMinute, start), moved });
+        // Up and down with the pointer, inside the day it is over: the hour is what it says.
+        const row = rowsOf.current.get(date);
+        const top = row ? event.clientY - row.getBoundingClientRect().top - current.grab : current.top;
+        follow({ ...current, date, start: Math.max(scale.current.startMinute, start), top, moved });
       }
     };
     const finish = () => {
@@ -533,17 +565,26 @@ export function WeekTimeline({
     const from = Math.floor(minuteAt(event.clientX, date) / SNAP) * SNAP;
     follow({ kind: "draw", date, from, to: from, x: event.clientX, y: event.clientY, moved: false });
   };
+  /** The box pressed, as it is drawn: its height, and its top within its day. */
+  const heldBox = (event: ReactPointerEvent, session: PlacedSession): Held & { boxTop: number } => {
+    const box = (event.currentTarget as HTMLElement).closest("[data-box]")?.getBoundingClientRect();
+    const row = rowsOf.current.get(session.date)?.getBoundingClientRect();
+    return { top: box && row ? box.top - row.top : 0, height: box?.height ?? 0, boxTop: box?.top ?? event.clientY };
+  };
   const startMove = (event: ReactPointerEvent, session: PlacedSession) => {
     if (event.button !== 0) return;
     event.preventDefault();
     dragged.current = false;
     const offset = minuteAt(event.clientX, session.date) - minutesOf(session.start);
+    const { boxTop, ...held } = heldBox(event, session);
     follow({
       kind: "move",
       session,
       date: session.date,
       start: minutesOf(session.start),
       offset,
+      grab: event.clientY - boxTop,
+      ...held,
       x: event.clientX,
       y: event.clientY,
       moved: false,
@@ -554,19 +595,24 @@ export function WeekTimeline({
     event.preventDefault();
     event.stopPropagation();
     dragged.current = false;
-    follow({ kind: "stretch", session, end: minutesOf(session.end), x: event.clientX, y: event.clientY, moved: false });
+    const { top, height } = heldBox(event, session);
+    follow({ kind: "stretch", session, end: minutesOf(session.end), top, height, x: event.clientX, y: event.clientY, moved: false });
   };
-  /** Where the gesture under way would put a class on this row, if anywhere. */
-  const ghostOn = (date: string): { start: number; end: number } | null => {
+  /**
+   * Where the gesture under way would put a class on this row, if anywhere: a class being
+   * drawn across the whole day, one moved or stretched at its own size.
+   */
+  const ghostOn = (date: string): { start: number; end: number; held?: Held } | null => {
     if (!gesture || !gesture.moved) return null;
     if (gesture.kind === "draw") {
       return gesture.date === date ? { start: Math.min(gesture.from, gesture.to), end: Math.max(gesture.from, gesture.to) } : null;
     }
+    const held = { top: gesture.top, height: gesture.height };
     if (gesture.kind === "stretch") {
-      return gesture.session.date === date ? { start: minutesOf(gesture.session.start), end: gesture.end } : null;
+      return gesture.session.date === date ? { start: minutesOf(gesture.session.start), end: gesture.end, held } : null;
     }
     const length = minutesOf(gesture.session.end) - minutesOf(gesture.session.start);
-    return gesture.date === date ? { start: gesture.start, end: gesture.start + length } : null;
+    return gesture.date === date ? { start: gesture.start, end: gesture.start + length, held } : null;
   };
   /*
    * A class dragged in from the list: where it would land, as it will — snapped to the
@@ -614,7 +660,7 @@ export function WeekTimeline({
     <div
       ref={box}
       className={`rounded-lg border border-[#d9dee7] bg-white ${
-        fills ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto"
+        fills ? "relative min-h-0 flex-1 overflow-auto" : "overflow-x-auto"
       }`}
     >
       <div style={{ minWidth: LABEL_WIDTH + width }}>
@@ -856,6 +902,15 @@ export function WeekTimeline({
                 const verdict =
                   carried === undefined ? null : judgeAt({ date: line.key, start: clock(ghost.start), end: clock(ghost.end) }, carried);
                 const tone = GHOST_TONES[verdict?.worst ?? "none"];
+                /*
+                 * A class picked up keeps its own height, hanging from the pointer, kept inside
+                 * the day it is over; one drawn or dragged in from the list fills the day.
+                 */
+                const rowHeight = heightOf(index) + spare;
+                const held = "held" in ghost && ghost.held && ghost.held.height > 0 ? ghost.held : null;
+                const place = held
+                  ? { top: Math.max(GAP, Math.min(rowHeight - GAP - held.height, held.top)), height: held.height }
+                  : { top: GAP + spare / 2, height: Math.max(14, rowHeight - 2 * GAP - spare) };
                 // What is wrong there, in the ⓘ's bubble beside the box, for as long as it is held there.
                 return (
                   <Tip
@@ -875,8 +930,8 @@ export function WeekTimeline({
                     style={{
                       left: leftOf(ghost.start),
                       width: Math.max(18, (ghost.end - ghost.start) * perMinute - 3),
-                      top: GAP + spare / 2,
-                      height: Math.max(14, heightOf(index) + spare - 2 * GAP - spare),
+                      top: place.top,
+                      height: place.height,
                     }}
                   >
                     {clock(ghost.start)}–{clock(ghost.end)}
@@ -926,6 +981,9 @@ export function WeekTimeline({
                     clash={byRoom ? "booked into this room at the same time as another class" : "overlaps another class"}
                     seats={session.room && seatsOf ? seatsOf(session.room) : null}
                     registered={registeredOf ? registeredOf(session.crn) : null}
+                    about={about ? () => about(session) : undefined}
+                    // Shut while anything is being drawn or dragged: a bubble over every class passed.
+                    quiet={gesture !== null || dropping}
                     {...(editing
                       ? {
                           onGrab: (event: ReactPointerEvent) => startMove(event, session),
@@ -941,7 +999,20 @@ export function WeekTimeline({
           </div>
         ))}
       </div>
-      {drawn.length === 0 ? <p className="py-3 text-center text-xs text-[#98a2b3]">{nothing}</p> : null}
+      {drawn.length === 0 ? (
+        fills ? (
+          // Over the grid, which is still there to draw on: the hover and the clicks go through it.
+          <p
+            data-nothing=""
+            className="pointer-events-none absolute inset-x-0 text-center text-xs text-[#98a2b3]"
+            style={{ top: headerHeight + Math.max(0, available) / 2 - 8, paddingLeft: LABEL_WIDTH }}
+          >
+            <span className="rounded bg-white/85 px-2 py-0.5">{nothing}</span>
+          </p>
+        ) : (
+          <p className="py-3 text-center text-xs text-[#98a2b3]">{nothing}</p>
+        )
+      ) : null}
     </div>
   );
 }
@@ -974,6 +1045,8 @@ function Class({
   onGrab,
   onStretch,
   dimmed = false,
+  about,
+  quiet = false,
 }: {
   session: PlacedSession;
   course?: CalendarCourse;
@@ -998,6 +1071,10 @@ function Class({
   onStretch?: (event: ReactPointerEvent) => void;
   /** On the plan: drawn faint while it is being dragged, its new place dashed. */
   dimmed?: boolean;
+  /** What its hover says after the class itself, made only when the hover opens. */
+  about?: () => ReactNode;
+  /** Its hover kept shut, while a class is being drawn, moved or dropped. */
+  quiet?: boolean;
 }) {
   const color = course?.color ?? "#1f4e79";
   const outline = course?.tone === "outline";
@@ -1006,7 +1083,7 @@ function Class({
   const covered = session.change?.kind === "covered" ? session.change : null;
   // More registered than the room seats: the students standing at the back.
   const crowded = seats !== null && registered !== null && registered > seats;
-  const details = [
+  const facts = [
     ...new Set(
       [
         label,
@@ -1025,7 +1102,10 @@ function Class({
         session.clashes ? (session.clashSaid ?? clash) : "",
       ].filter(Boolean),
     ),
-  ].join(" · ");
+  ];
+  const details = facts.join(" · ");
+  // Over the flag, its own bubble says what is broken: the class's hover gives way to it.
+  const [onFlag, setOnFlag] = useState(false);
   const opens = Boolean(onPick && (course?.openable || onGrab));
   const Box = opens ? "button" : "article";
   // Inside its border, and then its padding: what the facts have to be drawn in.
@@ -1048,12 +1128,12 @@ function Class({
     `CRN ${session.crn}`,
   ].filter(Boolean);
 
-  return (
+  const box = (
     <Box
       type={opens ? "button" : undefined}
       onClick={opens ? () => onPick?.(session) : undefined}
-      // The class, on its hover; the wishes it breaks are the flag's own.
-      title={details}
+      // The class, on its hover; the wishes it breaks are the flag's own. With more to say, the bubble says it.
+      title={about ? undefined : details}
       aria-label={`${opens ? `Open CRN ${session.crn}: ` : ""}${details}${session.wish ? ` · Breaks: ${session.wish.said.split("\n").join("; ")}` : ""}`}
       data-line={line}
       data-box={name}
@@ -1147,6 +1227,8 @@ function Class({
         >
           <span
             data-flag={session.wish.level}
+            onPointerEnter={about ? () => setOnFlag(true) : undefined}
+            onPointerLeave={about ? () => setOnFlag(false) : undefined}
             className="absolute right-0.5 top-0.5 flex items-center justify-center rounded-full bg-white p-[3px] shadow-sm ring-1 ring-black/5"
           >
             <Flag
@@ -1174,6 +1256,28 @@ function Class({
         <span aria-hidden="true" className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize" onPointerDown={onStretch} />
       ) : null}
     </Box>
+  );
+  if (!about) return box;
+  /*
+   * The class and then what more there is to say of it (on the plan, its teacher's
+   * preferences), in the ⓘ's bubble: below the box, so the days above stay in view.
+   */
+  return (
+    <Tip
+      side="bottom"
+      wide={false}
+      delay={350}
+      open={quiet || onFlag ? false : undefined}
+      title={[label, course?.group].filter(Boolean).join(" · ")}
+      content={
+        <span className="block">
+          <span className="block text-[#475467]">{facts.filter((fact) => fact !== label && fact !== course?.group).join(" · ")}</span>
+          {about()}
+        </span>
+      }
+    >
+      {box}
+    </Tip>
   );
 }
 

@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PlanClassDialog, ScopeDialog, type ClassDraft } from "@/components/PlanDialogs";
 import { FilterMenu, FilterPills } from "@/components/PanelFilter";
 import { PeriodMark } from "@/components/PeriodMark";
+import { PlanPreferencesCard } from "@/components/PlanPreferencesCard";
 import { PlanWishesPanel, WISH_VIEWS, type WishView } from "@/components/PlanWishesPanel";
 import { ScreenLoading } from "@/components/ScreenLoading";
 import { TeachingWeek } from "@/components/SectionTimetable";
@@ -81,6 +82,9 @@ import {
 } from "@/services/coursePlans";
 import { periodDates } from "@/services/semesterSettings";
 import { checkWishes, describeBlock, fetchWishSemester, isoPlus, mondayOfIso, periodShades, shadingFor, shorterWords } from "@/services/teacherWishes";
+
+/** A class that breaks none of its teacher's preferences. */
+const NOTHING_BROKEN: ReadonlySet<string> = new Set();
 
 /** "09:45", for 585 minutes into the day. */
 const clockAt = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
@@ -267,6 +271,19 @@ export function SemesterPlan({
     () => (data ? checkWishes(data, wishSemester.data?.teachers ?? []) : null),
     [data, wishSemester.data],
   );
+  // For a class's hover: each teacher's answer, and the preferences each placed class breaks.
+  const wishRowOf = useMemo(
+    () => new Map((wishSemester.data?.teachers ?? []).map((row) => [row.teacherId, row])),
+    [wishSemester.data],
+  );
+  const brokenOf = useMemo(() => {
+    const found = new Map<PlanClass, Set<string>>();
+    for (const breach of wishCheck?.breaches ?? []) {
+      if (breach.about !== "teacher") continue;
+      for (const entry of breach.classes) found.set(entry, (found.get(entry) ?? new Set<string>()).add(breach.key));
+    }
+    return found;
+  }, [wishCheck]);
   /*
    * The course plans: each course's hours and the weeks its lead laid them out in. Placing a
    * class proposes its weeks, and a class that keeps to other weeks or other hours a week is
@@ -916,6 +933,24 @@ export function SemesterPlan({
             atLeast={{ startMinute: 8 * 60, endMinute: 19 * 60 }}
             seatsOf={(room) => roomOf(room)?.seats ?? null}
             shading={shading}
+            // The teacher's preferences on a class's hover (user, 9 Dec 2026), once the semester asks for them.
+            about={
+              wishSemester.data?.collection
+                ? (session) => {
+                    const entry = entryOf(session);
+                    const section = entry ? sectionsById.get(entry.sectionId) : undefined;
+                    if (!entry || !section) return null;
+                    return (
+                      <PlanPreferencesCard
+                        teacherName={section.teacherName}
+                        teacher={section.teacherId ? (wishRowOf.get(section.teacherId) ?? null) : null}
+                        monday={mondayOfIso(entry.meetsOn)}
+                        broken={brokenOf.get(entry) ?? NOTHING_BROKEN}
+                      />
+                    );
+                  }
+                : undefined
+            }
             editing={{
               onHold: (session) => {
                 const entry = session ? entryOf(session) : undefined;
