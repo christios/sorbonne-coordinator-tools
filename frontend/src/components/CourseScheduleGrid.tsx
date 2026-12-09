@@ -776,6 +776,8 @@ function WeekLength({
  * groups taught in parts (25 Nov 2026) "part 2" and who teaches it.
  */
 function RowName({ row }: { row: PlanRow }) {
+  // Its groups first where the parts don't share them (a group taught in one stretch follows one part).
+  const who = [row.groups?.join(", "), row.teachers.join(", ")].filter(Boolean).join(" · ");
   return (
     <>
       <span className="flex items-baseline gap-2">
@@ -784,9 +786,9 @@ function RowName({ row }: { row: PlanRow }) {
           {row.part ? `Part ${row.part}` : COMPONENT_WORDS[row.component].replace(` (${row.component})`, "")}
         </span>
       </span>
-      {row.part && row.teachers.length ? (
-        <span className="mt-0.5 block truncate text-[11px] text-[#667085]" title={row.teachers.join(", ")}>
-          {row.teachers.join(", ")}
+      {row.part && who ? (
+        <span className="mt-0.5 block truncate text-[11px] text-[#667085]" title={who}>
+          {who}
         </span>
       ) : null}
     </>

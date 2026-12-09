@@ -370,6 +370,28 @@ describe("a group taught in parts, each part laid out on its own (25 Nov 2026)",
     expect(second && { part: second.part, hours: second.hours, weeks: second.weeks }).toEqual({ part: 2, hours: 15, weeks: weeks(11, 14) });
     expect(classPlanOf(section({ courseCode: "MATH-233", component: "CM", crn: "23904" }), byCode)?.part).toBe(1);
   });
+
+  it("names a part's groups where the parts don't hold the same ones (9 Dec 2026)", async () => {
+    // MATH-177: TD 3, taught 35 h in one stretch, is laid out with part 1 of TD 1 and TD 2.
+    const { rowsOf } = await import("@/services/coursePlans");
+    const td = {
+      ...SPLIT,
+      components: { CM: { hours: null, length: null }, TD: { hours: 65, length: 2, split: "all" as const }, TP: { hours: null, length: null } },
+      parts: {
+        "TD:1": { hours: 35, length: 2, teachers: [], groups: ["TD 1", "TD 2", "TD 3"], crns: ["23695", "23696", "24106"] },
+        "TD:2": { hours: 30, length: 2, teachers: [], groups: ["TD 1", "TD 2"], crns: ["23697", "23698"] },
+      },
+    };
+    expect(rowsOf(td).map((row) => [row.key, row.groups])).toEqual([
+      ["TD:1", ["TD 1", "TD 2", "TD 3"]],
+      ["TD:2", ["TD 1", "TD 2"]],
+    ]);
+    // TD 3's classes on the Semester plan read part 1's weeks.
+    const byCode = new Map([["MATH-233", { ...td, weeks: { "TD:1": weeks(1, 14) } }]]);
+    expect(classPlanOf(section({ courseCode: "MATH-233", component: "TD", crn: "24106" }), byCode)?.part).toBe(1);
+    // Parts of the same groups say only who teaches them.
+    expect(rowsOf(SPLIT).every((row) => row.groups === undefined)).toBe(true);
+  });
 });
 
 describe("a period with shorter sessions, Ramadan (7 Dec 2026)", () => {

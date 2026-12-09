@@ -269,6 +269,40 @@ def test_a_group_taught_in_parts_lays_each_part_out_on_its_own(client: TestClien
     assert wrong.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+def test_a_group_taught_in_one_stretch_follows_the_part_whose_hours_it_has(client: TestClient):
+    """MATH-177 (user, 9 Dec 2026): TD 1 and TD 2 are taught 35 h then 30 h, TD 3 35 h by one
+    teacher. TD 3 sat on a whole-TD row of 65 h it doesn't teach; it is laid out with part 1."""
+    _groups(MATH, "TD", "65", "2", sections=[[("35", ""), ("30", "")], [("35", ""), ("30", "")], [("35", "")]])
+    with engine_for(TEST_DATABASE_URL).begin() as connection:
+        connection.execute(text("UPDATE group_crns SET crn = 'CPT-3' WHERE group_id LIKE 'group-cptest-002-td-%-2'"))
+    plan = _course(client.get(f"{AT}/{TERM}").json(), MATH)
+
+    # No whole-TD row any more, and TD 3's 35 h are no exception to the course's 65.
+    assert plan["components"]["TD"] == {
+        "hours": 65,
+        "length": 2,
+        "issue": "",
+        "source": "asks",
+        "exceptions": [],
+        "split": "all",
+    }
+    held = {
+        key: (part["hours"], [group.upper() for group in part["groups"]], part["crns"])
+        for key, part in plan["parts"].items()
+    }
+    assert held == {"TD:1": (35, ["TD 1", "TD 2", "TD 3"], ["CPT-3"]), "TD:2": (30, ["TD 1", "TD 2"], [])}
+
+
+def test_a_group_taught_the_whole_course_in_one_stretch_keeps_the_whole_row(client: TestClient):
+    # A group saying the parts' whole, or no hours of its own, teaches all of it.
+    _groups(MATH, "TD", "65", "2", sections=[[("35", ""), ("30", "")], [("65", "")], [("", "")]])
+    plan = _course(client.get(f"{AT}/{TERM}").json(), MATH)
+
+    assert plan["components"]["TD"]["split"] == "some"
+    assert plan["components"]["TD"]["exceptions"] == []
+    assert [group.upper() for group in plan["parts"]["TD:1"]["groups"]] == ["TD 1"]
+
+
 def test_a_groups_parts_are_numbered_in_the_order_they_are_taught(client: TestClient):
     """A section entered second half first (7 Dec 2026): once the registrar's timetable dates both
     halves, part 1 here is the half taught first, the one Groups & CRNs shows first too."""

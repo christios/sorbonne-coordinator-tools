@@ -290,9 +290,17 @@ def _sections_said(
 ) -> tuple[dict[tuple[str, str, int], list[Any]], dict[tuple[str, str], dict[str, int]]]:
     """Each section's word, into what its course's component says; and, of a group taught in
     parts, its parts in order — the Nth of every such group on one row — with how many of a
-    component's groups are taught whole and how many in parts."""
+    component's groups are taught whole and how many in parts.
+
+    A group taught in one stretch beside groups taught in parts follows the part whose hours it
+    has (user, 9 Dec 2026): MATH-177's TD 3 is 35 h where TD 1 and TD 2 are 35 h then 30 h, and
+    it sat on a row of the whole TD's 65 h, which it doesn't teach, so the lead laid out a TD row
+    nobody follows. It is laid out with part 1 instead, its CRN among part 1's — the Semester
+    plan reads its classes against those weeks — and is no exception to the whole TD's figure.
+    """
     split: dict[tuple[str, str, int], list[Any]] = defaultdict(list)
     taught: dict[tuple[str, str], dict[str, int]] = defaultdict(lambda: {"whole": 0, "split": 0})
+    whole: dict[tuple[str, str], list[Any]] = defaultdict(list)
     for (course_id, _group), parts in sections.items():
         # In the order they are taught, as Groups & CRNs numbers them: a tutorial entered second
         # half first has the half taught first as its part 1 here too.
@@ -301,12 +309,39 @@ def _sections_said(
             continue
         course = courses[course_id]
         key = (course["code"], course["component"])
+        if len(live) == 1:
+            whole[key].append(live[0])
+            continue
         said[key]["sections"].append(_section_said(course["component"], live))
-        taught[key]["split" if len(live) > 1 else "whole"] += 1
-        if len(live) > 1:
-            for order, part in enumerate(live, start=1):
-                split[(course["code"], course["component"], order)].append(part)
+        taught[key]["split"] += 1
+        for order, part in enumerate(live, start=1):
+            split[(course["code"], course["component"], order)].append(part)
+    # What each part says, before any group taught in one stretch joins it.
+    part_hours = {row: _part_said(row[1], row[2], parts)["hours"] for row, parts in split.items()}
+    for key, cells in whole.items():
+        for cell in cells:
+            order = _part_followed(key, cell, part_hours)
+            if order:
+                split[(*key, order)].append(cell)
+                taught[key]["split"] += 1
+            else:
+                said[key]["sections"].append(_section_said(key[1], [cell]))
+                taught[key]["whole"] += 1
     return split, taught
+
+
+def _part_followed(key: tuple[str, str], cell: Any, part_hours: dict[tuple[str, str, int], float | None]) -> int:
+    """The part a group taught in one stretch is laid out with, when others of its course's
+    component are taught in parts: the first whose hours are the group's own. 0 for a group
+    that says no hours of its own, or the parts' whole — it teaches the whole course."""
+    words, own = _said(cell["hours"])
+    held = sorted((row[2], hours) for row, hours in part_hours.items() if row[:2] == key)
+    if not words or own is None or not held:
+        return 0
+    figures = [hours for _, hours in held if hours is not None]
+    if len(figures) == len(held) and abs(sum(figures) - own) <= SAME_LENGTH:
+        return 0
+    return next((order for order, hours in held if hours is not None and abs(hours - own) <= SAME_LENGTH), 0)
 
 
 def _part_said(component: str, order: int, parts: list[Any]) -> dict[str, Any]:

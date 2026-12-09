@@ -210,7 +210,18 @@ export function heldOf(plan: Pick<CoursePlan, "components" | "parts">, key: RowK
 }
 
 /** A row of the course's weeks, as the grid lays it out. */
-export type PlanRow = { key: RowKey; component: Component; part: number; held: ComponentHours; teachers: string[] };
+export type PlanRow = {
+  key: RowKey;
+  component: Component;
+  part: number;
+  held: ComponentHours;
+  teachers: string[];
+  /**
+   * The part's groups, only where the parts don't all hold the same ones: MATH-177's TD 3 is
+   * laid out with part 1 alone (user, 9 Dec 2026), so part 1 says "TD 1, TD 2, TD 3".
+   */
+  groups?: string[];
+};
 
 /**
  * The rows a course is laid out in, CM, TD, TP order: a component the coordinators gave hours
@@ -226,7 +237,18 @@ export function rowsOf(plan: Pick<CoursePlan, "components" | "parts">): PlanRow[
       .sort(([left], [right]) => partOfRow(left) - partOfRow(right));
     if ((held?.hours ?? 0) > 0 && !(held.split === "all" && parts.length)) rows.push({ key: component, component, part: 0, held, teachers: [] });
     if (!(held?.hours ?? 0) && !parts.length) continue;
-    for (const [key, part] of parts) rows.push({ key, component, part: partOfRow(key), held: part, teachers: part.teachers ?? [] });
+    const groupsOf = (part: PartHours) => (part.groups ?? []).join("|");
+    const sameGroups = parts.every(([, part]) => groupsOf(part) === groupsOf(parts[0][1]));
+    for (const [key, part] of parts) {
+      rows.push({
+        key,
+        component,
+        part: partOfRow(key),
+        held: part,
+        teachers: part.teachers ?? [],
+        ...(sameGroups ? {} : { groups: part.groups ?? [] }),
+      });
+    }
   }
   return rows;
 }
