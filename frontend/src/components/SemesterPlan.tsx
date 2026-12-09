@@ -143,6 +143,22 @@ const CLASS_COLUMNS: FilterColumn<{ rooms: string[]; days: string[] }>[] = [
   { id: "days", displayName: "Day", type: "multiOption", accessor: (row) => row.days },
 ];
 
+/**
+ * The languages: a set open to every cohort is taught across them all, so neither the
+ * students' major nor the course programme leaves its classes out — filtering on L2 and
+ * Physics still shows the French groups L2 physicists sit (user, 9 Dec 2026).
+ */
+const ACROSS_ALL = new Set(["majors", "programme"]);
+const acrossAll = (row: PlanRow) => row.section.places.some((place) => place.openToAll);
+function keptBy(rows: PlanRow[], columns: GridColumn<PlanRow>[], filters: FilterModel[]): PlanRow[] {
+  const across = rows.filter(acrossAll);
+  const others = rows.filter((row) => !acrossAll(row));
+  return [
+    ...applyFilters(others, columns, filters),
+    ...applyFilters(across, columns, filters.filter((filter) => !ACROSS_ALL.has(filter.columnId))),
+  ];
+}
+
 type TrayShow = "to-place" | "placed" | "over" | "no-teacher" | "no-crn" | "wishes" | "off-plan";
 type TraySort = "groups" | "course" | "left" | "teacher" | "cohort";
 
@@ -460,7 +476,7 @@ export function SemesterPlan({
     );
   }, [rows, query]);
   const shownIds = useMemo(
-    () => new Set(applyFilters(searched, columns, filters).map((row) => row.section.id)),
+    () => new Set(keptBy(searched, columns, filters).map((row) => row.section.id)),
     [searched, columns, filters],
   );
   /*
@@ -470,7 +486,7 @@ export function SemesterPlan({
   const placeableIds = useMemo(
     () =>
       new Set(
-        applyFilters(
+        keptBy(
           searched,
           columns,
           filters.filter((filter) => filter.columnId !== "rooms" && filter.columnId !== "days"),
@@ -949,7 +965,8 @@ export function SemesterPlan({
         majorsOf={(row) => row.majors}
         codeOf={(row) => row.code}
         noun={{ one: "class", many: "classes" }}
-        noMajor="their group names no major on Groups & CRNs, as a group open to every cohort does"
+        noMajor="their group names no major on Groups & CRNs"
+        alwaysShown={{ test: acrossAll, words: "The languages stay: they are taught across every cohort and major." }}
       />
 
       <div className="flex min-h-0 flex-1 gap-3">

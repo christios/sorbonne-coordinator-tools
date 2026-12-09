@@ -31,6 +31,7 @@ export function ProgrammeFilterWarning<T>({
   codeOf,
   noun,
   noMajor,
+  alwaysShown,
 }: {
   /** The rows the search keeps, before any filter. */
   rows: T[];
@@ -43,16 +44,21 @@ export function ProgrammeFilterWarning<T>({
   noun: { one: string; many: string };
   /** Why a row has no major, on this page: "nobody is placed in them yet". */
   noMajor: string;
+  /** Rows neither filter leaves out on this page — the languages on the plan — and the line that says so. */
+  alwaysShown?: { test: (row: T) => boolean; words: string };
 }) {
   const major = filters.find((filter) => filter.columnId === "majors" && filter.values.length);
   const programme = filters.find((filter) => filter.columnId === "programme" && filter.values.length);
   if (!major && !programme) return null;
   // Counted against what every other filter keeps, so the numbers are of this week's question.
-  const base = applyFilters(
+  const answering = applyFilters(
     rows,
     columns,
     filters.filter((filter) => filter !== major && filter !== programme),
   );
+  // Rows the two filters never leave out are neither counted as missed nor as shown by them.
+  const base = alwaysShown ? answering.filter((row) => !alwaysShown.test(row)) : answering;
+  const stays = alwaysShown && answering.some((row) => alwaysShown.test(row)) ? alwaysShown.words : "";
   const count = (list: T[]) => `${list.length} ${list.length === 1 ? noun.one : noun.many}`;
   const are = (list: T[]) => (list.length === 1 ? "is" : "are");
   const examples = (list: T[]) => listed([...new Set(list.map(codeOf).filter(Boolean))].sort(byNumber).slice(0, 3), "and");
@@ -94,6 +100,8 @@ export function ProgrammeFilterWarning<T>({
       lines.push(`${STUDENTS_MAJOR.displayName} reads who sits the ${noun.one}, not its course.`);
     }
   }
+
+  if (stays) lines.push(stays);
 
   return (
     <div

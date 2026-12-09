@@ -68,4 +68,24 @@ describe("the warning under the students' major and the course programme (user, 
       "Students' major reads who sits the class, not its course: every class PHYS students sit is shown, 1 of them other programmes' courses they share, such as MATH-114. 1 class with no major is left out too, such as SCEN-101: their group names no major.",
     );
   });
+
+  it("leaves the languages out of its counts on the plan, and says they stay", () => {
+    render(
+      <ProgrammeFilterWarning
+        rows={ROWS}
+        columns={COLUMNS}
+        filters={[{ columnId: "majors", type: "multiOption", operator: "include", values: ["PHYS"] }]}
+        setup={SETUP}
+        majorsOf={(row) => row.majors}
+        codeOf={(row) => row.code}
+        noun={{ one: "class", many: "classes" }}
+        noMajor="their group names no major"
+        alwaysShown={{ test: (row) => row.code === "SCEN-101", words: "The languages stay: they are taught across every cohort and major." }}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).toBe(
+      "Students' major reads who sits the class, not its course: every class PHYS students sit is shown, 1 of them other programmes' courses they share, such as MATH-114." +
+        "The languages stay: they are taught across every cohort and major.",
+    );
+  });
 });
