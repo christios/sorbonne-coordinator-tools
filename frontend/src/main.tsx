@@ -7,10 +7,13 @@ import { InvitedWishesPage } from "@/components/InvitedWishesPage";
 import { PreferencesPreviewPage } from "@/components/PreferencesPreviewPage";
 import { GatedApp } from "@/routes/GatedApp";
 import { QUERY_DEFAULTS } from "@/services/queryDefaults";
+import { installNewVersionReload } from "@/services/newVersion";
 import { installSearchEscape } from "@/services/searchEscape";
 import "./styles.css";
 
 installSearchEscape();
+// A page open across a deploy reloads itself when a file of its old version is gone (14 Dec 2026).
+installNewVersionReload();
 
 // See services/queryDefaults: what is kept, for how long, and when it is asked again.
 const queryClient = new QueryClient({ defaultOptions: QUERY_DEFAULTS });
