@@ -8,7 +8,7 @@ import type { ActiveCrn } from "@/services/portalLists";
 import { EMPTY_REQUEST, EMPTY_SECTION, type CohortCatalogue } from "@/services/studentDatabase";
 import type { WishSemester, Wishes } from "@/services/teacherWishes";
 import type { Plan } from "@/services/semesterPlans";
-import { briefOf, buildBriefPdf, cellParts, cellWords, offDueWords, printable, sessionsLine, shorterWarning } from "@/services/timetableBrief";
+import { briefOf, buildBriefPdf, cellParts, cellWords, mixedRow, mixedWords, offDueWords, printable, rowName, sessionsLine, shorterWarning } from "@/services/timetableBrief";
 import { buildBriefWorkbook } from "@/services/timetableBriefWorkbook";
 import { requestSheets } from "@/services/timetableExport";
 
@@ -486,10 +486,12 @@ describe("the weeks as placed on the Semester plan (15 Dec 2026)", () => {
     expect(cm.cells["3"]).toEqual({ lengths: [1.25], exams: 0, own: false, usual: 1.25 });
     expect(cm).toMatchObject({ usual: 1.5, laidOut: 4.25, due: 30, taken: [{ label: "Ramadan", hours: 0.25 }], inShorter: [{ label: "Ramadan", length: 1.25 }] });
     expect(td.cells["2"].lengths).toEqual([1.5]);
-    expect(offDueWords(cm)).toBe("CM A: 4.25 h placed of 30 h, 25.75 h short (Ramadan's shorter sessions take 0.25 h)");
+    // Every class with its CRN, under its name in the strip and in the lines (15 Dec 2026).
+    expect(algebra.strip.map((row) => row.crn)).toEqual(["31001", "31010"]);
+    expect(offDueWords(cm)).toBe("CM A (31001): 4.25 h placed of 30 h, 25.75 h short (Ramadan's shorter sessions take 0.25 h)");
     // Each class follows its own row; one not placed follows none, and is named under the weeks.
     expect(algebra.classes.map((entry) => entry.rowKey)).toEqual(["class:0", "class:1", ""]);
-    expect(algebra.lines).toContain("Not placed on the Semester plan yet: TD 2.");
+    expect(algebra.lines).toContain("Not placed on the Semester plan yet: TD 2 (31011).");
     expect(made.cohorts[0].courses.find((course) => course.code === "PHYS-222")!.lines).toEqual(["Not placed on the Semester plan yet."]);
   });
 
@@ -509,9 +511,29 @@ describe("the weeks as placed on the Semester plan (15 Dec 2026)", () => {
     rows[0] = { ...rows[0], rows: [...rows[0].rows, ...algebraRows.map((row) => ({ ...row, crn: "31099" }))] };
     const made = briefOf({ sheets: rows, semester: "S2", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan: odd, weeksFrom: "plan" });
     const strip = made.cohorts[0].courses.find((course) => course.code === "MATH-233")!.strip;
-    expect(strip.map((row) => row.label)).toEqual(["TD 1 (31010)", "TD 1 (31099)"]);
+    expect(strip.map(rowName)).toEqual(["TD 1 (31010)", "TD 1 (31099)"]);
     expect(strip[0].usual).toBe(1.75);
     expect(strip[0].cells["2"]).toMatchObject({ lengths: [1.75], own: false });
+  });
+
+  it("gives a week of sessions of several lengths as a count, and the lengths under the weeks", () => {
+    // MATH-177's TD 1: 2 h, 1h45 and 1h30 in weeks 1-2, then 1h45 and 1h30.
+    const row = {
+      key: "class:0", label: "TD 1 · Mathematics", crn: "23697", hours: "30", placed: true, usual: 1.5, inShorter: [], laidOut: 30, due: 30, taken: [],
+      cells: {
+        "1": { lengths: [2, 1.75, 1.5], exams: 0, own: true, usual: 1.5 },
+        "2": { lengths: [2, 1.75, 1.5], exams: 0, own: true, usual: 1.5 },
+        "3": { lengths: [1.75, 1.5], exams: 0, own: true, usual: 1.5 },
+        "4": { lengths: [1.75, 1.5], exams: 0, own: true, usual: 1.5 },
+      },
+    };
+    expect(mixedRow(row)).toBe(true);
+    expect(mixedWords(row)).toBe("TD 1 · Mathematics (23697), its sessions: 2 h + 1.75 h + 1.5 h in weeks 1–2; 1.75 h + 1.5 h in weeks 3–4");
+    // One session of another length still says it in its cell.
+    expect(mixedRow({ ...row, cells: { "1": { lengths: [2.5], exams: 0, own: true, usual: 2 } } })).toBe(false);
+    // The most usual length once, then the classes apart from it.
+    const two = { ...row, crn: "23695", usual: 2, cells: {} };
+    expect(sessionsLine([two, { ...two, crn: "23696" }, row])).toBe("Each session lasts 2 h, except TD 1 · Mathematics (23697): 1.5 h.");
   });
 
   it("counts a shortened session in full where the course needn't make the period up", () => {

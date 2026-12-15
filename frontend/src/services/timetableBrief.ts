@@ -101,7 +101,14 @@ export type BriefStrip = {
   taken: { label: string; hours: number }[];
   /** A class as the Semester plan places it, rather than a row of its lead's weeks (15 Dec 2026). */
   placed?: boolean;
+  /** Its CRN, on every class's row as placed, said under its name in the strip. */
+  crn?: string;
 };
+
+/** "TD 1 · Mathematics (23695)": a strip row as the lines under the weeks name it — a class with its CRN. */
+export function rowName(row: Pick<BriefStrip, "label" | "crn">): string {
+  return row.crn ? `${row.label} (${row.crn})` : row.label;
+}
 
 export type BriefCourse = {
   code: string;
@@ -421,11 +428,8 @@ function placedOf(
   const strip: BriefStrip[] = [];
   const examLines: string[] = [];
   const keys: string[] = [];
-  // Two classes of one name — a group's two parts, "TD 1" each — are told apart by their CRNs.
-  const named = new Map<string, number>();
-  for (const entry of classes) named.set(entry.label, (named.get(entry.label) ?? 0) + 1);
-  const nameOf = (entry: BriefClass) =>
-    (named.get(entry.label) ?? 0) > 1 && entry.crn ? `${entry.label || "Class"} (${entry.crn})` : entry.label || entry.crn;
+  // Every class with its CRN (user, 15 Dec 2026): only where two shared a name read as a slip.
+  const nameOf = (entry: BriefClass) => rowName({ label: entry.label || entry.crn, crn: entry.label ? entry.crn : "" });
   classes.forEach((entry, index) => {
     const label = entry.label.trim().toLowerCase();
     const mine: PlanSection[] = entry.crn
@@ -484,7 +488,8 @@ function placedOf(
     }
     strip.push({
       key,
-      label: nameOf(entry),
+      label: entry.label || entry.crn,
+      crn: entry.label ? entry.crn : "",
       hours: entry.hours,
       cells,
       usual: usual ? usual / 60 : null,
@@ -909,6 +914,9 @@ function drawClassRow(pen: Pen, entry: BriefClass) {
 // The week strips: a label column, then a column a week, a narrow grey one for a week off, and
 // the row's hours laid out against its hours due.
 const STRIP_LABEL = 56;
+/** A class's row (the Semester plan's): its name, and its CRN under it (15 Dec 2026). */
+const STRIP_LABEL_PLACED = 86;
+const labelWidthOf = (placed: boolean | undefined) => (placed ? STRIP_LABEL_PLACED : STRIP_LABEL);
 const STRIP_HOURS = 50;
 const OFF_WIDTH = 8;
 const STRIP_ROW = 14;
@@ -930,11 +938,11 @@ function periodColors(brief: Brief): Map<string, Rgb> {
 
 type StripColumn = { week: BriefWeek; x: number; width: number; tint: Rgb | null };
 
-function stripColumns(weeks: BriefWeek[], colors: Map<string, Rgb>): StripColumn[] {
+function stripColumns(weeks: BriefWeek[], colors: Map<string, Rgb>, labelWidth = STRIP_LABEL): StripColumn[] {
   const teaching = weeks.filter((week) => "number" in week).length;
   const offs = weeks.length - teaching;
-  const width = teaching ? (WIDTH - STRIP_LABEL - STRIP_HOURS - offs * OFF_WIDTH) / teaching : 0;
-  let x = PAGE.left + STRIP_LABEL;
+  const width = teaching ? (WIDTH - labelWidth - STRIP_HOURS - offs * OFF_WIDTH) / teaching : 0;
+  let x = PAGE.left + labelWidth;
   return weeks.map((week) => {
     const color = "number" in week && week.shorter ? colors.get(week.shorter) : undefined;
     const column = { week, x, width: "number" in week ? width : OFF_WIDTH, tint: color ? tint(color) : null };
@@ -958,7 +966,7 @@ function drawStripHead(pen: Pen, weeks: BriefWeek[], colors: Map<string, Rgb>, p
   doc.rect(PAGE.left, pen.y, WIDTH, height, "F");
   font(doc, 7, "bold", SOFT);
   doc.text("Week", PAGE.left + CELL_PAD, pen.y + 8.5);
-  for (const column of stripColumns(weeks, colors)) {
+  for (const column of stripColumns(weeks, colors, labelWidthOf(placed))) {
     if (!("number" in column.week)) {
       columnFill(doc, column, pen.y, height);
       continue;
@@ -977,7 +985,7 @@ function drawStripHead(pen: Pen, weeks: BriefWeek[], colors: Map<string, Rgb>, p
     font(doc, 7, "bold", holiday ? HOLIDAY_INK : SOFT);
     doc.text(String(column.week.number), column.x + column.width / 2, pen.y + 8.5, { align: "center" });
   }
-  weekDividers(doc, stripColumns(weeks, colors), pen.y, height);
+  weekDividers(doc, stripColumns(weeks, colors, labelWidthOf(placed)), pen.y, height);
   font(doc, 6, "bold", SOFT);
   doc.text(placed ? "Placed / due" : "Laid out / due", PAGE.right - CELL_PAD, pen.y + 8.3, { align: "right" });
   pen.y += height;
@@ -1026,13 +1034,21 @@ export function cellWords(lengths: number[], usual: number): string {
 export function sessionsLine(strip: BriefStrip[]): string {
   const said = (length: number | null) => (length ? `${figure(length)} h` : "not set yet");
   const usual = new Map<string, string[]>();
-  for (const row of strip) usual.set(said(row.usual), [...(usual.get(said(row.usual)) ?? []), row.label]);
+  for (const row of strip) usual.set(said(row.usual), [...(usual.get(said(row.usual)) ?? []), rowName(row)]);
+  // A class a row each (the Semester plan's): the most usual length once, then the classes apart from it.
+  const placed = strip.some((row) => row.placed);
+  const most = [...usual.entries()].sort((a, b) => b[1].length - a[1].length)[0];
   const lasts =
     usual.size === 1
       ? `Each session lasts ${[...usual.keys()][0]}`
-      : `Each session lasts: ${[...usual.entries()].map(([length, labels]) => `${labels.join(", ")}: ${length}`).join(" · ")}`;
+      : placed && most
+        ? `Each session lasts ${most[0]}, except ${[...usual.entries()]
+            .filter(([length]) => length !== most[0])
+            .map(([length, labels]) => `${labels.join(", ")}: ${length}`)
+            .join(" · ")}`
+        : `Each session lasts: ${[...usual.entries()].map(([length, labels]) => `${labels.join(", ")}: ${length}`).join(" · ")}`;
   const periods = new Map<string, { label: string; length: number }[]>();
-  for (const row of strip) for (const each of row.inShorter) periods.set(each.label, [...(periods.get(each.label) ?? []), { label: row.label, length: each.length }]);
+  for (const row of strip) for (const each of row.inShorter) periods.set(each.label, [...(periods.get(each.label) ?? []), { label: rowName(row), length: each.length }]);
   const shorter = [...periods.entries()].map(([period, rows]) =>
     new Set(rows.map((row) => row.length)).size === 1
       ? `${figure(rows[0].length)} h in ${period}'s weeks`
@@ -1059,6 +1075,12 @@ function drawParts(doc: JsPdf, parts: CellPart[], middle: number, y: number, roo
     }, 0);
   let size = 8.5;
   while (size > 5 && widthAt(size) > room) size -= 0.25;
+  if (widthAt(size) > room && parts.length > 1) {
+    // Still too wide: how many sessions, brown when one lasts otherwise; never over the next week.
+    const count = parts.filter((part) => part.role === "count").reduce((sum, part) => sum + Number(part.text), 0);
+    drawParts(doc, [{ text: String(count), role: "count", odd: parts.some((part) => part.odd) }], middle, y, room, exam);
+    return;
+  }
   let x = middle - widthAt(size) / 2;
   for (const part of parts) {
     set(part, size);
@@ -1085,11 +1107,28 @@ const offDue = (row: BriefStrip) => Boolean(row.due) && Math.abs(row.laidOut - (
 /**
  * A strip row's name in its narrow column, whole: smaller where it is long, then on two lines —
  * a class's name ("CM 1 · Physics", 15 Dec 2026) is longer than a CM or TD, and a name is never
- * cut short with an ellipsis.
+ * cut short with an ellipsis. A class's CRN goes under its name, in grey.
  */
-function drawStripLabel(doc: JsPdf, label: string, y: number) {
-  const width = STRIP_LABEL - 2 * CELL_PAD;
-  const text = printable(label);
+function drawStripLabel(doc: JsPdf, row: BriefStrip, y: number) {
+  const width = labelWidthOf(row.placed) - 2 * CELL_PAD;
+  const text = printable(row.label);
+  const crn = row.crn ? printable(row.crn) : "";
+  if (crn) {
+    let size = 7;
+    font(doc, size, "bold", INK);
+    while (size > 5 && doc.getTextWidth(text) > width) font(doc, (size -= 0.5), "bold", INK);
+    if (doc.getTextWidth(text) <= width) {
+      doc.text(text, PAGE.left + CELL_PAD, y + 6.2);
+      font(doc, 5.5, "normal", SOFT);
+      doc.text(crn, PAGE.left + CELL_PAD, y + 12);
+      return;
+    }
+    // Longer than the column even small: its name over two lines, the CRN after it.
+    const lines = doc.splitTextToSize(text, width) as string[];
+    doc.text(lines[0], PAGE.left + CELL_PAD, y + 6.2);
+    doc.text(`${lines.slice(1).join(" ")}  ${crn}`, PAGE.left + CELL_PAD, y + 12);
+    return;
+  }
   for (const size of [7.5, 7, 6.5]) {
     font(doc, size, "bold", INK);
     if (doc.getTextWidth(text) <= width) {
@@ -1114,10 +1153,33 @@ function drawStripLabel(doc: JsPdf, label: string, y: number) {
   }
 }
 
+/**
+ * A row whose weeks hold sessions of several lengths — a class placed at 2 h, 1h45 and 1h30 in
+ * one week (MATH-177's TD 1, 15 Dec 2026) — can't say them in a week's narrow cell: its cells
+ * then give how many sessions, in brown, and a line under the weeks gives the lengths.
+ */
+export function mixedRow(row: BriefStrip): boolean {
+  return Object.values(row.cells).some((cell) => cellParts(cell.lengths, cell.usual).length > 3);
+}
+
+/** "TD 1 · Mathematics (23697): 2 h + 1.75 h + 1.5 h in weeks 1–2; 1.75 h + 1.5 h in weeks 3–6, 8–9". */
+export function mixedWords(row: BriefStrip): string {
+  const byLengths = new Map<string, number[]>();
+  for (const [week, cell] of Object.entries(row.cells)) {
+    const said = [...cell.lengths].sort((a, b) => b - a).map((length) => `${figure(length)} h`).join(" + ");
+    byLengths.set(said, [...(byLengths.get(said) ?? []), Number(week)]);
+  }
+  const parts = [...byLengths.entries()]
+    .sort((a, b) => Math.min(...a[1]) - Math.min(...b[1]))
+    .map(([said, weeks]) => `${said} in ${weeksWords(weeks)}`);
+  return `${rowName(row)}, its sessions: ${parts.join("; ")}`;
+}
+
 function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip, colors: Map<string, Rgb>) {
   const { doc } = pen;
-  drawStripLabel(doc, row.label, pen.y);
-  for (const column of stripColumns(weeks, colors)) {
+  drawStripLabel(doc, row, pen.y);
+  const mixed = mixedRow(row);
+  for (const column of stripColumns(weeks, colors, labelWidthOf(row.placed))) {
     columnFill(doc, column, pen.y, STRIP_ROW);
     if (!("number" in column.week)) continue;
     const cell = row.cells[String(column.week.number)];
@@ -1127,7 +1189,10 @@ function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip, colors: Map
       doc.text("·", middle, pen.y + 9.5, { align: "center" });
       continue;
     }
-    drawParts(doc, cellParts(cell.lengths, cell.usual), cell.exams ? middle - 2 : middle, pen.y + 9.5, column.width - (cell.exams ? 8 : 3), cell.exams > 0);
+    const parts = mixed
+      ? [{ text: String(cell.lengths.length), role: "count" as const, odd: cell.lengths.some((length) => Math.abs(length - cell.usual) > 0.01) }]
+      : cellParts(cell.lengths, cell.usual);
+    drawParts(doc, parts, cell.exams ? middle - 2 : middle, pen.y + 9.5, column.width - (cell.exams ? 8 : 3), cell.exams > 0);
     if (cell.exams) {
       font(doc, 5, "bold", EXAM);
       doc.text("E", column.x + column.width - 3.2, pen.y + 6, { align: "right" });
@@ -1136,7 +1201,7 @@ function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip, colors: Map
       doc.roundedRect(column.x + 1, pen.y + 1.5, column.width - 2, STRIP_ROW - 3, 2, 2, "S");
     }
   }
-  weekDividers(doc, stripColumns(weeks, colors), pen.y, STRIP_ROW);
+  weekDividers(doc, stripColumns(weeks, colors, labelWidthOf(row.placed)), pen.y, STRIP_ROW);
   // The row's hours: red when they are not what it is due.
   const off = offDue(row);
   font(doc, 7.5, off ? "bold" : "normal", off ? HARD_INK : INK);
@@ -1147,14 +1212,6 @@ function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip, colors: Map
   pen.y += STRIP_ROW;
 }
 
-/** As much of the words as fits, cut with an ellipsis. */
-function fitted(doc: JsPdf, text: string, width: number): string {
-  if (doc.getTextWidth(text) <= width) return text;
-  let cut = text;
-  while (cut.length > 1 && doc.getTextWidth(`${cut}…`) > width) cut = cut.slice(0, -1);
-  return `${cut.trimEnd()}…`;
-}
-
 /**
  * "TD: 19.5 h laid out of 21 h, 1.5 h short (Ramadan's shorter sessions take 1.5 h)": a strip row
  * whose hours are not what it is due.
@@ -1163,13 +1220,14 @@ export function offDueWords(row: BriefStrip): string {
   if (!offDue(row)) return "";
   const gap = row.laidOut - (row.due ?? 0);
   const taken = gap < 0 && row.taken.length ? ` (${row.taken.map((each) => `${each.label}'s shorter sessions take ${figure(each.hours)} h`).join(", ")})` : "";
-  return `${row.label}: ${figure(row.laidOut)} h ${row.placed ? "placed" : "laid out"} of ${figure(row.due ?? 0)} h, ${figure(Math.abs(gap))} h ${gap < 0 ? "short" : "over"}${taken}`;
+  return `${rowName(row)}: ${figure(row.laidOut)} h ${row.placed ? "placed" : "laid out"} of ${figure(row.due ?? 0)} h, ${figure(Math.abs(gap))} h ${gap < 0 ? "short" : "over"}${taken}`;
 }
 
 /** What is said under a course's weeks: rows off their hours, exams and order, why its weeks are uneven, its lead's note. */
 function courseLines(course: BriefCourse): { text: string; ink: Rgb }[] {
   return [
     ...course.strip.map(offDueWords).filter(Boolean).map((text) => ({ text, ink: HARD_INK })),
+    ...course.strip.filter(mixedRow).map((row) => ({ text: mixedWords(row), ink: OWN })),
     ...course.lines.map((text) => ({ text, ink: text.startsWith("Weeks not") ? FAINT : text.includes(" exam in ") ? EXAM : SOFT })),
     ...(course.paceReason ? [{ text: `Why the weeks are uneven: ${course.paceReason}`, ink: SOFT }] : []),
     ...(course.leadNote ? [{ text: `Lead's note: ${course.leadNote}`, ink: SOFT }] : []),
@@ -1190,7 +1248,9 @@ function courseHeight(doc: JsPdf, course: BriefCourse, weeks: BriefWeek[]): numb
     18 +
     13 +
     course.classes.reduce((sum, entry) => sum + classRowHeight(doc, entry), 0) +
-    (course.strip.length && weeks.length ? 6 + 12 + 12 + course.strip.length * STRIP_ROW : 0) +
+    (course.strip.length && weeks.length
+      ? 6 + 12 + (wrap(doc, printable(sessionsLine(course.strip)), WIDTH).length - 1) * 9.5 + 12 + course.strip.length * STRIP_ROW
+      : 0) +
     (lines ? 4 + lines * 9.5 : 0) +
     14
   );
@@ -1235,10 +1295,13 @@ function drawCourse(pen: Pen, course: BriefCourse, weeks: BriefWeek[], colors: M
   }
   if (course.strip.length && weeks.length) {
     pen.y += 6;
-    pen.need(12 + 12 + course.strip.length * STRIP_ROW);
     font(doc, 7.5, "normal", SOFT);
-    doc.text(fitted(doc, printable(sessionsLine(course.strip)), WIDTH), PAGE.left, pen.y + 8);
-    pen.y += 12;
+    // Wrapped, never cut short: a row per class names many (15 Dec 2026).
+    const sessions = wrap(doc, printable(sessionsLine(course.strip)), WIDTH);
+    pen.need(12 + (sessions.length - 1) * 9.5 + 12 + course.strip.length * STRIP_ROW);
+    font(doc, 7.5, "normal", SOFT);
+    sessions.forEach((line, at) => doc.text(line, PAGE.left, pen.y + 8 + at * 9.5));
+    pen.y += 12 + (sessions.length - 1) * 9.5;
     drawStripHead(pen, weeks, colors, Boolean(course.placed));
     for (const row of course.strip) drawStripRow(pen, weeks, row, colors);
   }
