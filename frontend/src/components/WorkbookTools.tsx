@@ -17,7 +17,7 @@ import type { TimetableTerm } from "@/services/timetables";
 import type { Card } from "@/services/courseCards";
 import { fetchPlan, type Plan } from "@/services/semesterPlans";
 import { fetchWishSemester, type WishSemester } from "@/services/teacherWishes";
-import { briefOf, downloadBriefPdf } from "@/services/timetableBrief";
+import { briefOf, downloadBriefPdf, type WeeksFrom } from "@/services/timetableBrief";
 import { downloadBriefWorkbook } from "@/services/timetableBriefWorkbook";
 import { courseWordsOf, teacherWords, weekRows } from "@/services/timetableConstraints";
 import { constraintTeachers, downloadTimetableWorkbook, requestSheets, sheetTitle, semesterLabel, shortSemester, type Told } from "@/services/timetableExport";
@@ -327,6 +327,8 @@ export function WorkbookTools({
    * the same brief, to filter and sort: the button asks which.
    */
   const [briefOpen, setBriefOpen] = useState(false);
+  // Where the courses' weeks come from (15 Dec 2026): the leads' course plans, or the Semester plan.
+  const [weeksFrom, setWeeksFrom] = useState<WeeksFrom>("leads");
   const exportBrief = async (as: "pdf" | "xlsx") => {
     setBriefOpen(false);
     setExporting("brief");
@@ -346,9 +348,10 @@ export function WorkbookTools({
         wishes,
         plans,
         plan,
+        weeksFrom,
       });
       const whose = everyCohort || !cohort ? "All-cohorts" : cohort.name.replace(/[^A-Za-z0-9]+/g, "-");
-      const name = `Timetabling-brief-${[semesterTag, whose].filter(Boolean).join("-")}`;
+      const name = `Timetabling-brief-${[semesterTag, whose, brief.weeksFrom === "plan" ? "Semester-plan" : ""].filter(Boolean).join("-")}`;
       if (as === "xlsx") await downloadBriefWorkbook(brief, `${name}.xlsx`);
       else await downloadBriefPdf(brief, `${name}.pdf`);
       setTimetableNote(missing.length ? `Made without the ${missing.join(" or the ")}: none could be read for this semester.` : "");
@@ -461,8 +464,36 @@ export function WorkbookTools({
             align="start"
             sideOffset={4}
             aria-label="Timetabling brief as"
-            className="z-[100] w-64 rounded-md border border-[#d9dee7] bg-white p-1 shadow-lg"
+            className="z-[100] w-72 rounded-md border border-[#d9dee7] bg-white p-1 shadow-lg"
           >
+            {/* Where each course's weeks come from: what the leads answered, or the calendar as placed. */}
+            <div className="px-2 pb-2 pt-1.5">
+              <span className="block text-xs font-semibold text-[#344054]">Course weeks from</span>
+              <div role="radiogroup" aria-label="Course weeks from" className="mt-1 flex rounded-md bg-[#f2f4f7] p-0.5">
+                {[
+                  { value: "leads" as const, label: "Leads' course plans", title: "Each CM, TD or TP's weeks as its course lead laid them out" },
+                  { value: "plan" as const, label: "Semester plan", title: "Each class's weeks as placed on the Semester plan's calendar" },
+                ].map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={weeksFrom === option.value}
+                    title={option.title}
+                    onClick={() => setWeeksFrom(option.value)}
+                    className={`flex-1 whitespace-nowrap rounded px-2 py-1 text-xs font-semibold ${
+                      weeksFrom === option.value ? "bg-white text-[#1f4e79] shadow-sm" : "text-[#667085] hover:text-[#344054]"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <span className="mt-1 block text-[11px] text-[#98a2b3]">
+                {weeksFrom === "plan" ? "A row per class, each week as placed on the calendar." : "A row per CM, TD or TP, as each lead laid them out."}
+              </span>
+            </div>
+            <div className="border-t border-[#eef1f5] pt-1" />
             {[
               { as: "pdf" as const, Icon: FileText, label: "PDF", hint: "To read and print: by course, then teachers" },
               { as: "xlsx" as const, Icon: FileSpreadsheet, label: "Excel", hint: "To filter and sort: classes week by week, teachers' hours" },

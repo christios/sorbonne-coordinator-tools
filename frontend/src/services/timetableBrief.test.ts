@@ -449,3 +449,88 @@ describe("the timetabling brief", () => {
     expect(printable("محمد 😀 → x")).toBe("???? ? -> x");
   });
 });
+
+describe("the weeks as placed on the Semester plan (15 Dec 2026)", () => {
+  // CM A placed twice in week 1, and once in week 3, Ramadan's, 15 minutes shorter; TD 1 once in
+  // week 2; TD 2 nowhere yet; nothing of PHYS-222.
+  const section = (id: string, crn: string, component: string, groupLabel: string) => ({
+    id, crn, parentCrn: "", courseCode: "MATH-233", title: "Algebra 2", ue: "", component, programmes: ["L2-S4"], groupLabel,
+    teacherName: "", hours: null, hoursSaid: "", duration: "1.5", places: [], gone: false,
+  });
+  const placed = (sectionId: string, week: number, meetsOn: string, startsAt: string, endsAt: string, shortened?: { label: string; minutes: number; endsAt: string }) => ({
+    seriesId: `${sectionId}-s`, sectionId, week, meetsOn, weekday: 1, startsAt, endsAt, room: "", moved: false, ...(shortened ? { shortened } : {}),
+  });
+  const calendar = {
+    ...PLAN_SETTINGS,
+    sections: [section("s-cm", "31001", "CM", "CM A"), section("s-td1", "31010", "TD", "TD 1"), section("s-td2", "31011", "TD", "TD 2")],
+    series: [],
+    classes: [
+      placed("s-cm", 1, "2027-01-25", "08:15", "09:45"),
+      placed("s-cm", 1, "2027-01-27", "08:15", "09:45"),
+      placed("s-cm", 3, "2027-02-08", "08:15", "09:30", { label: "Ramadan", minutes: 15, endsAt: "09:45" }),
+      placed("s-td1", 2, "2027-02-02", "10:00", "11:30"),
+    ],
+  } as unknown as Plan;
+  const fromPlan = () =>
+    briefOf({ sheets: sheets(), semester: "Semester 2 2026-27", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan: calendar, weeksFrom: "plan", made: new Date("2026-11-27T08:00:00Z") });
+
+  it("gives each class placed a row of its own, its sessions week by week as placed", () => {
+    const made = fromPlan();
+    expect(made.weeksFrom).toBe("plan");
+    const algebra = made.cohorts[0].courses.find((course) => course.code === "MATH-233")!;
+    expect(algebra.placed).toBe(true);
+    expect(algebra.strip.map((row) => row.label)).toEqual(["CM A", "TD 1"]);
+    const [cm, td] = algebra.strip;
+    expect(cm.cells["1"]).toEqual({ lengths: [1.5, 1.5], exams: 0, own: false, usual: 1.5 });
+    // Ramadan's week: the usual session is the shorter one.
+    expect(cm.cells["3"]).toEqual({ lengths: [1.25], exams: 0, own: false, usual: 1.25 });
+    expect(cm).toMatchObject({ usual: 1.5, laidOut: 4.25, due: 30, taken: [{ label: "Ramadan", hours: 0.25 }], inShorter: [{ label: "Ramadan", length: 1.25 }] });
+    expect(td.cells["2"].lengths).toEqual([1.5]);
+    expect(offDueWords(cm)).toBe("CM A: 4.25 h placed of 30 h, 25.75 h short (Ramadan's shorter sessions take 0.25 h)");
+    // Each class follows its own row; one not placed follows none, and is named under the weeks.
+    expect(algebra.classes.map((entry) => entry.rowKey)).toEqual(["class:0", "class:1", ""]);
+    expect(algebra.lines).toContain("Not placed on the Semester plan yet: TD 2.");
+    expect(made.cohorts[0].courses.find((course) => course.code === "PHYS-222")!.lines).toEqual(["Not placed on the Semester plan yet."]);
+  });
+
+  it("takes a class's usual length from how it is placed, and tells two classes of one name apart", () => {
+    // TD 1 placed at 1h45 every week, though Groups & CRNs says 1.5; and a second "TD 1", a part.
+    const odd = {
+      ...calendar,
+      sections: [...calendar.sections, section("s-td1b", "31099", "TD", "TD 1")],
+      classes: [
+        placed("s-td1", 2, "2027-02-02", "10:00", "11:45"),
+        placed("s-td1", 7, "2027-03-09", "10:00", "11:45"),
+        placed("s-td1b", 9, "2027-03-23", "10:00", "11:30"),
+      ],
+    } as unknown as Plan;
+    const rows = [...sheets()];
+    const algebraRows = rows[0].rows.filter((row) => row.crn === "31010");
+    rows[0] = { ...rows[0], rows: [...rows[0].rows, ...algebraRows.map((row) => ({ ...row, crn: "31099" }))] };
+    const made = briefOf({ sheets: rows, semester: "S2", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan: odd, weeksFrom: "plan" });
+    const strip = made.cohorts[0].courses.find((course) => course.code === "MATH-233")!.strip;
+    expect(strip.map((row) => row.label)).toEqual(["TD 1 (31010)", "TD 1 (31099)"]);
+    expect(strip[0].usual).toBe(1.75);
+    expect(strip[0].cells["2"]).toMatchObject({ lengths: [1.75], own: false });
+  });
+
+  it("counts a shortened session in full where the course needn't make the period up", () => {
+    const excused = { ...PLAN, notMadeUp: [{ label: "Ramadan", weeks: [3, 4, 5, 6], for: ["L2-S4"] }] } as CoursePlan;
+    const made = briefOf({ sheets: sheets(), semester: "S2", scope: "L2-S4", wishes: WISHES, plans: { ...PLANS, courses: [excused] }, plan: calendar, weeksFrom: "plan" });
+    const cm = made.cohorts[0].courses.find((course) => course.code === "MATH-233")!.strip[0];
+    expect(cm.laidOut).toBe(4.5);
+    expect(cm.taken).toEqual([]);
+  });
+
+  it("says where its weeks come from, and keeps the leads' weeks as before by default", async () => {
+    expect(brief().weeksFrom).toBe("leads");
+    expect(brief().cohorts[0].courses[0].placed).toBeUndefined();
+    // No Semester plan to read: the leads' weeks, and the plan named as missing.
+    const without = briefOf({ sheets: sheets(), semester: "S2", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan: null, weeksFrom: "plan" });
+    expect(without.weeksFrom).toBe("leads");
+    expect(without.missing).toContain("Semester plan");
+    // Both files are made from it.
+    expect((await buildBriefPdf(fromPlan())).byteLength).toBeGreaterThan(1000);
+    expect((await buildBriefWorkbook(fromPlan())).byteLength).toBeGreaterThan(1000);
+  });
+});

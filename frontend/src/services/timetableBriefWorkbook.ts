@@ -13,7 +13,18 @@
 
 import type { Cell, Workbook, Worksheet } from "exceljs";
 
-import { cellParts, cellWords, offDueWords, type Brief, type BriefClass, type BriefCourse, type BriefDate, type BriefStrip, type BriefWeek } from "@/services/timetableBrief";
+import {
+  cellParts,
+  cellWords,
+  offDueWords,
+  weeksFromWords,
+  type Brief,
+  type BriefClass,
+  type BriefCourse,
+  type BriefDate,
+  type BriefStrip,
+  type BriefWeek,
+} from "@/services/timetableBrief";
 import { BAND_FILL, BODY_FONT, GRID, TITLE_FILL, WHITE, asNumber, ruled } from "@/services/timetableExport";
 import { DAY_NAMES, DAY_SHORT, clockOf, isoPlus, isoWeekday } from "@/services/teacherWishes";
 import { formatDayAndMonth } from "@/services/weekSchedule";
@@ -165,6 +176,7 @@ function weeksSheet(book: Workbook, brief: Brief) {
     brief.calendar ? `${brief.calendar}.` : "",
     "A row per week from Week 1 to the last; a break has no number. Each holiday and period, with its rules, is on the Dates sheet.",
     `Made ${brief.made}.`,
+    weeksFromWords(brief.weeksFrom),
     brief.missing.length ? `Made without the ${brief.missing.join(" or the ")}: none could be read for this semester.` : "",
   ]
     .filter(Boolean)
@@ -248,6 +260,7 @@ function stripOf(course: BriefCourse, entry: BriefClass): BriefStrip | null {
 }
 
 function leadsWeeks(course: BriefCourse, strip: BriefStrip | null): string {
+  if (course.placed) return strip ? "Placed" : "Not placed yet";
   if (course.laidOut) return strip ? "Laid out" : "Laid out, not for this class";
   return course.typed.length ? `Not laid out. Typed: ${course.typed.join("; ")}` : "Not laid out yet";
 }
@@ -286,7 +299,7 @@ function classesSheet(book: Workbook, brief: Brief) {
     { name: "CRN", width: 8, center: true },
     { name: "Teacher", width: 22, wrap: true },
     { name: "Hours", width: 7, center: true },
-    { name: "Laid out (h)", width: 9, center: true },
+    { name: brief.weeksFrom === "plan" ? "Placed (h)" : "Laid out (h)", width: 9, center: true },
     { name: "Session (h)", width: 9, center: true },
     { name: "Students", width: 9, center: true },
   ];
@@ -298,7 +311,7 @@ function classesSheet(book: Workbook, brief: Brief) {
   const after: Column[] = [
     { name: "Lead", width: 20, wrap: true },
     { name: "Mutualized", width: 11, center: true },
-    { name: "Lead's weeks", width: 22, wrap: true },
+    { name: brief.weeksFrom === "plan" ? "On the Semester plan" : "Lead's weeks", width: 22, wrap: true },
     { name: "Notes on Groups & CRNs", width: 44, wrap: true },
   ];
   const columns = [...before, ...weekColumns, ...after];
@@ -307,7 +320,7 @@ function classesSheet(book: Workbook, brief: Brief) {
     book,
     brief,
     "Classes",
-    "A row per class, by cohort then course. Each week column holds how many sessions that class has that week, as its course lead laid them out, each of the length under Session (h): 2 is two sessions. A session of another length is shown with it, in brown: 1 + 1 × 3h is one usual session and one of 3 h. In a week of shorter sessions (Ramadan, on the Dates sheet; its week heading's comment says so) the usual session is the shorter one. Orange with E: an exam that week (the Courses sheet says which session). Grey: a break. Laid out: the hours those sessions add up to, red when not what the course is due. A week heading's comment names its holidays and periods.",
+    `A row per class, by cohort then course. Each week column holds how many sessions that class has that week, ${brief.weeksFrom === "plan" ? "as placed on the Semester plan" : "as its course lead laid them out"}, each of the length under Session (h): 2 is two sessions. A session of another length is shown with it, in brown: 1 + 1 × 3h is one usual session and one of 3 h. In a week of shorter sessions (Ramadan, on the Dates sheet; its week heading's comment says so) the usual session is the shorter one. Orange with E: an exam that week (the Courses sheet says which session). Grey: a break. ${brief.weeksFrom === "plan" ? "Placed" : "Laid out"}: the hours those sessions add up to, red when not what the course is due. A week heading's comment names its holidays and periods.`,
     columns.length,
     { x: 5 },
   );
@@ -390,7 +403,7 @@ function coursesSheet(book: Workbook, brief: Brief) {
     { name: "Order asked for", width: 30, wrap: true },
     { name: "Why the weeks are uneven", width: 32, wrap: true },
     { name: "Lead's note", width: 40, wrap: true },
-    { name: "Lead's weeks", width: 26, wrap: true },
+    { name: brief.weeksFrom === "plan" ? "On the Semester plan" : "Lead's weeks", width: 26, wrap: true },
   ];
   const ws = sheetOf(
     book,
@@ -414,7 +427,15 @@ function coursesSheet(book: Workbook, brief: Brief) {
         course.order.replace(/^In a week with both: /, ""),
         course.paceReason,
         course.leadNote,
-        course.laidOut ? "Laid out" : course.typed.length ? `Not laid out. Typed: ${course.typed.join("; ")}` : "Not laid out yet",
+        course.placed
+          ? course.laidOut
+            ? "Placed"
+            : "Not placed yet"
+          : course.laidOut
+            ? "Laid out"
+            : course.typed.length
+              ? `Not laid out. Typed: ${course.typed.join("; ")}`
+              : "Not laid out yet",
       ],
     })),
   );
