@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { pdfText } from "@/services/pdfText.testing";
+
 import { buildPlanWithBriefPdf, keptSheets, planWithBriefFilename } from "@/services/planBrief";
 import { clockHours, type Plan } from "@/services/semesterPlans";
 import { briefOf } from "@/services/timetableBrief";
@@ -35,7 +37,7 @@ describe("the plan's weeks and the brief in one file (15 Dec 2026)", () => {
     const brief = briefOf({ sheets: [], semester: "Semester 2", scope: "All cohorts", wishes: null, plans: null, plan });
     const input = { semester: "Semester 2", layout: "days" as const, sections: [], source: "plan" as const };
     const made = await buildPlanWithBriefPdf(input, { paper: "a4", maxPages: 1 }, brief);
-    const text = new TextDecoder("latin1").decode(new Uint8Array(made));
+    const text = pdfText(made);
     // The weeks' page first (landscape), then the brief's (portrait), counted as one file.
     const numbered = [...text.matchAll(/Page (\d+) of (\d+)/g)].map((match) => [Number(match[1]), Number(match[2])]);
     const total = numbered[0][1];
@@ -46,6 +48,8 @@ describe("the plan's weeks and the brief in one file (15 Dec 2026)", () => {
     expect(boxes[0]).toBe("841×595");
     expect(boxes.slice(1).every((box) => box === "595×841")).toBe(true);
     expect(text).toContain("Timetabling brief");
+    // Compressed (15 Dec 2026): a semester's plan and brief came to 2.5 MB without.
+    expect(new TextDecoder("latin1").decode(new Uint8Array(made))).toContain("/FlateDecode");
     expect(planWithBriefFilename(input)).toBe("Semester-2-plan-timetable-and-brief.pdf");
   });
 });

@@ -82,7 +82,8 @@ export async function planBrief(
 /** The plan's weeks, then the brief: one file, its pages numbered through both. */
 export async function buildPlanWithBriefPdf(input: SemesterExportInput, zoom: ExportZoom, brief: Brief): Promise<ArrayBuffer> {
   const { jsPDF } = await import("jspdf");
-  const doc = new jsPDF({ unit: "pt", format: zoom.paper ?? "a4", orientation: "landscape" });
+  // Compressed: uncompressed, a semester's plan and brief came to 2.5 MB (15 Dec 2026).
+  const doc = new jsPDF({ unit: "pt", format: zoom.paper ?? "a4", orientation: "landscape", compress: true });
   drawSemester(doc, input, zoom);
   const weeks = doc.getNumberOfPages();
   doc.addPage("a4", "portrait");

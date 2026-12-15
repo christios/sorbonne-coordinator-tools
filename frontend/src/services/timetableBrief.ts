@@ -1773,7 +1773,8 @@ function drawKey(pen: Pen, brief: Brief, colors: Map<string, Rgb>) {
 
 export async function buildBriefPdf(brief: Brief): Promise<ArrayBuffer> {
   const { jsPDF } = await import("jspdf");
-  const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "portrait" });
+  // Compressed: uncompressed, a semester's plan and brief came to 2.5 MB (15 Dec 2026).
+  const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "portrait", compress: true });
   drawBrief(doc, brief);
   const total = doc.getNumberOfPages();
   briefFooters(doc, brief, 1, total, total);

@@ -537,7 +537,8 @@ const FAINT: Rgb = [152, 162, 179];
 
 export async function buildSemesterPdf(input: SemesterExportInput, zoom: ExportZoom): Promise<ArrayBuffer> {
   const { jsPDF } = await import("jspdf");
-  const doc = new jsPDF({ unit: "pt", format: zoom.paper ?? "a4", orientation: "landscape" });
+  // Compressed: uncompressed, a semester's plan and brief came to 2.5 MB (15 Dec 2026).
+  const doc = new jsPDF({ unit: "pt", format: zoom.paper ?? "a4", orientation: "landscape", compress: true });
   drawSemester(doc, input, zoom);
   const total = doc.getNumberOfPages();
   semesterFooters(doc, input, zoom, 1, total, total);

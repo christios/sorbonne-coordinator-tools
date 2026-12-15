@@ -2,6 +2,8 @@ import { writeFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { pdfText } from "@/services/pdfText.testing";
+
 import { buildCards, parentsOf } from "@/services/courseCards";
 import type { CoursePlan, CoursePlanSemester } from "@/services/coursePlans";
 import type { ActiveCrn } from "@/services/portalLists";
@@ -321,7 +323,7 @@ describe("the timetabling brief", () => {
 
   it("is a PDF of the courses then the teachers, in words the font can set", async () => {
     const pdf = await buildBriefPdf(brief());
-    const printed = new TextDecoder("latin1").decode(new Uint8Array(pdf));
+    const printed = pdfText(pdf);
     expect(printed.startsWith("%PDF")).toBe(true);
     for (const said of ["Timetabling brief", "Semester at a glance", "Periods for everybody", "Shorter sessions in Ramadan", "1 · Courses", "Key", "Laid out / due", "28 / 30 h", "2 · Teachers", "MATH-233 · Algebra 2", "Mutualized: Maths and Physics together", "Not mutualized", "Lead's note: Week 8 holds the midterm.", "Omar El Dakkak", "No answer yet"]) {
       expect(printed).toContain(printable(said).replace("·", "·"));
@@ -341,7 +343,7 @@ describe("the timetabling brief", () => {
     } as unknown as Plan;
     const made = briefOf({ sheets: sheets(), semester: "Semester 2 2026-27", scope: "L2-S4", wishes: WISHES, plans: PLANS, plan: busy, made: new Date("2026-11-27T08:00:00Z") });
     const pdf = await buildBriefPdf(made);
-    const printed = new TextDecoder("latin1").decode(new Uint8Array(pdf));
+    const printed = pdfText(pdf);
     // Week 3 holds Ramadan, two periods of a day and a holiday: every word of each is set.
     for (const said of ["shorter sessions", "Department meeting 2", "Research seminar on teaching with AI tools", "National Day long weekend"]) expect(printed).toContain(said);
     expect(printed).not.toContain("Sara Zaki");

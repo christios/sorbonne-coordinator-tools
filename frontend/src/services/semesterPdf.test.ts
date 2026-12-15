@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { pdfText } from "@/services/pdfText.testing";
+
 import type { ScheduleSection } from "@/services/crnSchedulePdf";
 import { buildSemesterPdf, frameOf, semesterFilename, semesterPages, semesterUnits, type SemesterExportInput } from "@/services/semesterPdf";
 
@@ -172,7 +174,7 @@ describe("the semester's pages", () => {
   it("makes the PDF with as many pages as the preview counted", async () => {
     const zoom = { maxPages: null };
     const bytes = new Uint8Array(await buildSemesterPdf(input(), zoom));
-    const text = new TextDecoder("latin1").decode(bytes);
+    const text = pdfText(bytes);
     expect(text.startsWith("%PDF")).toBe(true);
     expect(text.match(/\/Type \/Page\b/g)?.length).toBe(semesterPages(input(), zoom).length);
   });

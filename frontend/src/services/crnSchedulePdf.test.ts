@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { pdfText } from "@/services/pdfText.testing";
+
 import {
   buildSchedulePdf,
   classLabel,
@@ -154,7 +156,7 @@ describe("who teaches each box", () => {
     meetings: [{ meetsOn: "2026-09-14", startsAt, endsAt, room: "5.111" }],
     notes: [],
   });
-  const printed = async (input: ScheduleInput) => new TextDecoder("latin1").decode(new Uint8Array(await buildSchedulePdf(input)));
+  const printed = async (input: ScheduleInput) => pdfText(await buildSchedulePdf(input));
 
   it("is printed in a short box when the page has more than one teacher", async () => {
     const text = await printed({

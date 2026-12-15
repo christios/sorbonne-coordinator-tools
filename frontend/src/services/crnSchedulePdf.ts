@@ -329,7 +329,8 @@ type BoxLine = { text: string; size: number; bold?: boolean; icon?: keyof typeof
  */
 export async function buildSchedulePdf(given: ScheduleInput | ScheduleInput[]): Promise<ArrayBuffer> {
   const { jsPDF } = await import("jspdf");
-  const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "landscape" });
+  // Compressed: uncompressed, a semester's plan and brief came to 2.5 MB (15 Dec 2026).
+  const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "landscape", compress: true });
   const inputs = Array.isArray(given) ? given : [given];
   inputs.forEach((input, index) => drawSchedule(doc, input, index > 0));
 
