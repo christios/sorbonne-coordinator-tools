@@ -5,6 +5,7 @@ import { Modal } from "@/components/Modal";
 import { SelectMenu, type SelectOption } from "@/components/SelectMenu";
 import { TimeField } from "@/components/TimeField";
 import {
+  clockHours,
   WEEKDAY_NAMES,
   weeksSaid,
   type Plan,
@@ -88,7 +89,7 @@ function CoursePlanNote({
       {extra.length ? <span className="block font-semibold text-[#8a6116]">{weeksSaid(extra)} {extra.length === 1 ? "is" : "are"} not among them.</span> : null}
       {longer ? (
         <span className="block font-semibold text-[#8a6116]">
-          This class is {Math.round((minutes / 60) * 100) / 100} h; the course plan&rsquo;s sessions are {plan.length} h.
+          This class is {clockHours(minutes / 60)}; the course plan&rsquo;s sessions are {clockHours(plan.length)}.
         </span>
       ) : null}
       {odd.length ? (
@@ -178,11 +179,8 @@ function sectionOption(section: PlanSection): SelectOption {
   };
 }
 
-const hoursWords = (minutes: number) => {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return hours && rest ? `${hours} h ${String(rest).padStart(2, "0")}` : hours ? `${hours} h` : `${rest} min`;
-};
+// "2h45 a class": as the plan says hours everywhere (15 Dec 2026).
+const hoursWords = (minutes: number) => clockHours(minutes / 60);
 
 /**
  * The preferences of the teacher of a class, folded to one line: how many, and whether the
@@ -405,7 +403,7 @@ export function PlanClassDialog({
     ? [
         section.component,
         length > 0 ? `${hoursWords(length)} a class` : "",
-        section.hours ? `${section.hours} h in all` : section.hoursSaid,
+        section.hours ? `${clockHours(section.hours)} in all` : section.hoursSaid,
         section.crn ? `CRN ${section.crn}` : "No CRN yet",
         section.programmes.join(", "),
       ].filter(Boolean)

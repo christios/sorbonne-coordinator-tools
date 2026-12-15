@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { Modal } from "@/components/Modal";
 import { usePageState } from "@/components/usePageState";
+import { downloadPlanWithBriefPdf } from "@/services/planBrief";
 import {
   MAX_PAGES,
   PAPER,
@@ -16,6 +17,7 @@ import {
   type SemesterExportInput,
   type SemesterPage,
 } from "@/services/semesterPdf";
+import type { Brief, WeeksFrom } from "@/services/timetableBrief";
 
 const START: ExportZoom = { paper: "a4", maxPages: 1 };
 
@@ -32,12 +34,18 @@ export function SemesterExport({
   onClose,
   input,
   shown,
+  brief,
 }: {
   open: boolean;
   onClose: () => void;
   input: SemesterExportInput;
   /** "20 of 162 sections", so the filters on the page are not a surprise in the file. */
   shown: string;
+  /**
+   * The timetabling brief of the classes the page's filters show, to add after the weeks in one
+   * file (the Semester plan's, 15 Dec 2026); absent where there is none to add.
+   */
+  brief?: (weeksFrom: WeeksFrom) => Promise<Brief>;
 }) {
   const [kept, setZoom] = usePageState<ExportZoom>("semester-export:zoom:v4", START);
   const zoom = { ...START, ...kept };
@@ -67,11 +75,17 @@ export function SemesterExport({
   const [failed, setFailed] = useState("");
   const noun = input.layout === "rooms-day" ? "day" : "week";
 
+  // The brief after the weeks, and where its course weeks come from: remembered for the page.
+  const [withBrief, setWithBrief] = usePageState("semester-export:with-brief", false);
+  const [weeksFrom, setWeeksFrom] = usePageState<WeeksFrom>("semester-export:weeks-from", "leads");
+  const adding = Boolean(brief) && withBrief;
+
   const exportIt = async () => {
     setBusy(true);
     setFailed("");
     try {
-      await downloadSemesterPdf(input, zoom);
+      if (adding && brief) await downloadPlanWithBriefPdf(input, zoom, await brief(weeksFrom));
+      else await downloadSemesterPdf(input, zoom);
       onClose();
     } catch (error) {
       setFailed(error instanceof Error ? error.message : "The PDF could not be made.");
@@ -104,7 +118,7 @@ export function SemesterExport({
             className="inline-flex items-center gap-1.5 rounded-md bg-[#1f4e79] px-3 py-2 text-sm font-semibold text-white hover:bg-[#1a4368] disabled:opacity-50"
           >
             <Download size={15} aria-hidden="true" />
-            {busy ? "Making the PDF…" : `Export ${pages.length} page${pages.length === 1 ? "" : "s"}`}
+            {busy ? "Making the PDF…" : adding ? `Export ${pages.length} page${pages.length === 1 ? "" : "s"} and the brief` : `Export ${pages.length} page${pages.length === 1 ? "" : "s"}`}
           </button>
         </>
       }
@@ -126,6 +140,35 @@ export function SemesterExport({
           onChange={(pages) => setZoom({ ...zoom, maxPages: pages ? Number(pages) : null })}
         />
       </div>
+
+      {brief ? (
+        /* The timetabling brief after the weeks, in the same file, of the classes the filters show. */
+        <div className="mt-4 rounded-lg border border-[#e4e8ef] px-3 py-2.5">
+          <label className="flex cursor-pointer items-start gap-2 text-sm text-[#344054]">
+            <input type="checkbox" checked={withBrief} onChange={(event) => setWithBrief(event.target.checked)} className="mt-0.5" />
+            <span>
+              <span className="block font-semibold">Add the timetabling brief</span>
+              <span className="block text-xs text-[#667085]">
+                After the weeks, in the same file: each course with its classes and weeks, then each teacher&apos;s constraints, for every class the
+                page&apos;s filters show, placed or still to place.
+              </span>
+            </span>
+          </label>
+          {withBrief ? (
+            <div className="mt-2 pl-6">
+              <Choice
+                label="Course weeks from"
+                value={weeksFrom}
+                options={[
+                  { value: "leads", label: "Leads' course plans" },
+                  { value: "plan", label: "Semester plan" },
+                ]}
+                onChange={(value) => setWeeksFrom(value as WeeksFrom)}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <p className="mt-4 text-sm text-[#344054]" aria-live="polite">
         {pages.length === 0 ? (

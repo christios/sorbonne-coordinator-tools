@@ -33,6 +33,7 @@ import {
   endOf,
   uncutEnd,
   withUsualEnd,
+  clockHours,
   fetchPlan,
   fetchPlans,
   groupWords,
@@ -49,7 +50,9 @@ import {
   type Scope,
   type SeriesChanges,
 } from "@/services/semesterPlans";
+import { planBrief } from "@/services/planBrief";
 import type { SemesterExportInput } from "@/services/semesterPdf";
+import type { WeeksFrom } from "@/services/timetableBrief";
 import {
   DAY_NAMES,
   assignColors,
@@ -74,7 +77,6 @@ import {
   examClasses,
   orderWords,
   fetchCoursePlans,
-  figure,
   layoutWords,
   lengthWords,
   proposedWeeks,
@@ -873,6 +875,24 @@ export function SemesterPlan({
     const seats = entry.room ? roomOf(entry.room)?.seats : null;
     if (seats !== null && seats !== undefined) roomSeats[entry.room] = seats;
   }
+  /*
+   * The timetabling brief of the classes the filters show, for the Export window to add after
+   * the weeks in one file (user, 15 Dec 2026). A class of Groups & CRNs is found by its CRN, or
+   * by its course while it has none; with no filter on, every class of the semester.
+   */
+  const briefOfShown = (weeksFrom: WeeksFrom) => {
+    const shown = data.sections.filter((section) => shownIds.has(section.id));
+    const crns = new Set(shown.map((section) => section.crn).filter(Boolean));
+    const codes = new Set(shown.filter((section) => !section.crn).map((section) => section.courseCode.toUpperCase()));
+    return planBrief(client, {
+      plan: data,
+      semester: data.name || data.termCode,
+      // No count: the window counts the classes placed, the brief also those still to place.
+      scope: narrowed ? "As filtered on the Semester plan" : "All cohorts",
+      weeksFrom,
+      keep: narrowed ? (row) => (row.crn ? crns.has(row.crn) : codes.has(row.courseCode.toUpperCase())) : () => true,
+    });
+  };
   const exportInput: SemesterExportInput = {
     semester: data.name || data.termCode,
     layout: "days",
@@ -1263,7 +1283,7 @@ export function SemesterPlan({
                       {sectionLabel(section)}
                     </p>
                     <p className="text-xs text-[#a6292f]">
-                      No longer on Groups & CRNs, but still on the calendar ({Math.round(doneHours * 10) / 10} h placed).
+                      No longer on Groups & CRNs, but still on the calendar ({clockHours(doneHours)} placed).
                     </p>
                     <button
                       type="button"
@@ -1322,8 +1342,8 @@ export function SemesterPlan({
                           <div className={`h-full ${over ? "bg-[#d92d20]" : share >= 1 ? "bg-[#2f6b3d]" : "bg-[#1f4e79]"}`} style={{ width: `${share * 100}%` }} />
                         </div>
                         <span className={`shrink-0 text-xs tabular-nums ${over ? "font-semibold text-[#a6292f]" : "text-[#667085]"}`}>
-                          {Math.round(doneHours * 10) / 10}
-                          {asked ? ` of ${asked}` : ""} h
+                          {clockHours(doneHours)}
+                          {asked ? ` of ${clockHours(asked)}` : ""}
                         </span>
                       </div>
                     </div>
@@ -1384,9 +1404,9 @@ export function SemesterPlan({
             const classPlan = section ? classPlanOf(section, coursePlanOf, teachingWeeks) : null;
             if (!section || !classPlan) return null;
             const laid = sessionsOf(classPlan.weeks) > 0;
-            const own = Object.keys(classPlan.lengths).length ? ` (${lengthWords(classPlan.lengths)})` : "";
+            const own = Object.keys(classPlan.lengths).length ? ` (${lengthWords(classPlan.lengths, clockHours)})` : "";
             return {
-              words: `${classPlan.component}${classPlan.part ? ` part ${classPlan.part}` : ""} ${laid ? layoutWords(classPlan.weeks).toLowerCase() : "(weeks not laid out yet)"}, sessions of ${figure(classPlan.length)} h${own}`,
+              words: `${classPlan.component}${classPlan.part ? ` part ${classPlan.part}` : ""} ${laid ? layoutWords(classPlan.weeks).toLowerCase() : "(weeks not laid out yet)"}, sessions of ${clockHours(classPlan.length)}${own}`,
               weeks: laid ? proposedWeeks(data, section, classPlan, dialog.series?.id ?? "") : null,
               length: classPlan.length,
               lengths: classPlan.lengths,
@@ -1470,6 +1490,7 @@ export function SemesterPlan({
         onClose={() => setExportOpen(false)}
         input={exportInput}
         shown={`${exportSections.size} of ${data.sections.length} classes`}
+        brief={briefOfShown}
       />
     </section>
   );
@@ -1496,9 +1517,9 @@ function TrayCoursePlan({
   const laid = sessionsOf(classPlan.weeks) > 0;
   return (
     <p data-course-plan={section.id} className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[#475467]">
-      <span className="truncate" title={`Course plan: ${classPlan.component}${classPlan.part ? ` part ${classPlan.part}` : ""}, ${figure(classPlan.hours)} h${classPlan.component === "CM" ? "" : " a group"}`}>
-        Course plan · {laid ? layoutWords(classPlan.weeks) : "weeks not laid out yet"} · {figure(classPlan.length)} h
-        {Object.keys(classPlan.lengths).length ? ` (${lengthWords(classPlan.lengths)})` : ""}
+      <span className="truncate" title={`Course plan: ${classPlan.component}${classPlan.part ? ` part ${classPlan.part}` : ""}, ${clockHours(classPlan.hours)}${classPlan.component === "CM" ? "" : " a group"}`}>
+        Course plan · {laid ? layoutWords(classPlan.weeks) : "weeks not laid out yet"} · {clockHours(classPlan.length)}
+        {Object.keys(classPlan.lengths).length ? ` (${lengthWords(classPlan.lengths, clockHours)})` : ""}
       </span>
       {off ? (
         <span title={off.join("\n")} className="rounded-full bg-[#fdf6e3] px-1.5 font-semibold text-[#8a6116]">

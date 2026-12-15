@@ -1774,6 +1774,18 @@ function drawKey(pen: Pen, brief: Brief, colors: Map<string, Rgb>) {
 export async function buildBriefPdf(brief: Brief): Promise<ArrayBuffer> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "portrait" });
+  drawBrief(doc, brief);
+  const total = doc.getNumberOfPages();
+  briefFooters(doc, brief, 1, total, total);
+  return doc.output("arraybuffer");
+}
+
+/**
+ * The brief drawn into `doc`, from its current page on — which must be a fresh A4 page,
+ * portrait. Apart from the page numbers, so it can follow the Semester plan's weeks in one file
+ * (15 Dec 2026) and the numbers run through both.
+ */
+export function drawBrief(doc: JsPdf, brief: Brief): void {
   const pen = new Pen(doc);
 
   // The front: what it is, how to read it, and the weeks the strips count in.
@@ -1846,14 +1858,16 @@ export async function buildBriefPdf(brief: Brief): Promise<ArrayBuffer> {
     for (const teacher of brief.teachers) drawTeacher(pen, teacher, brief.grid);
   }
 
-  const total = doc.getNumberOfPages();
-  for (let page = 1; page <= total; page += 1) {
+}
+
+/** The brief's footer on its pages, `from` to `to`, numbered out of the whole file's `total`. */
+export function briefFooters(doc: JsPdf, brief: Pick<Brief, "semester">, from: number, to: number, total: number): void {
+  for (let page = from; page <= to; page += 1) {
     doc.setPage(page);
     font(doc, 6.5, "normal", FAINT);
     doc.text(printable(`Timetabling brief · ${brief.semester}`), PAGE.left, PAGE.height - 22);
     doc.text(`Page ${page} of ${total}`, PAGE.right, PAGE.height - 22, { align: "right" });
   }
-  return doc.output("arraybuffer");
 }
 
 export async function downloadBriefPdf(brief: Brief, filename: string): Promise<void> {

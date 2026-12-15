@@ -440,15 +440,15 @@ export function hoursLaidOut(
 }
 
 /** "3 h", "1.5 h + 3 h": one week's own session lengths, said. */
-export function sessionsWords(hours: number[]): string {
-  return new Set(hours).size === 1 ? `${figure(hours[0])} h` : hours.map((each) => `${figure(each)} h`).join(" + ");
+export function sessionsWords(hours: number[], say: (hours: number) => string = (each) => `${figure(each)} h`): string {
+  return new Set(hours).size === 1 ? say(hours[0]) : hours.map(say).join(" + ");
 }
 
 /** "3 h in week 8 · 1.5 h + 3 h in week 12": the weeks whose sessions last other than usual. */
-export function lengthWords(byWeek: Record<string, number[]> | undefined): string {
+export function lengthWords(byWeek: Record<string, number[]> | undefined, say?: (hours: number) => string): string {
   const by = new Map<string, number[]>();
   for (const [week, hours] of Object.entries(byWeek ?? {})) {
-    const said = sessionsWords(hours);
+    const said = sessionsWords(hours, say);
     by.set(said, [...(by.get(said) ?? []), Number(week)]);
   }
   return [...by.entries()]

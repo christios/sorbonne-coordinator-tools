@@ -537,9 +537,21 @@ const FAINT: Rgb = [152, 162, 179];
 
 export async function buildSemesterPdf(input: SemesterExportInput, zoom: ExportZoom): Promise<ArrayBuffer> {
   const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ unit: "pt", format: zoom.paper ?? "a4", orientation: "landscape" });
+  drawSemester(doc, input, zoom);
+  const total = doc.getNumberOfPages();
+  semesterFooters(doc, input, zoom, 1, total, total);
+  return doc.output("arraybuffer");
+}
+
+/**
+ * The semester's weeks drawn into `doc`, from its current page on — which must be a fresh one of
+ * the chosen paper, landscape. Apart from the page numbers, so another part (the timetabling
+ * brief, 15 Dec 2026) can follow in the same file and the numbers run through both.
+ */
+export function drawSemester(doc: JsPdf, input: SemesterExportInput, zoom: ExportZoom): void {
   const paper = zoom.paper ?? "a4";
   const frame = frameOf(input.layout, paper);
-  const doc = new jsPDF({ unit: "pt", format: paper, orientation: "landscape" });
   const pages = semesterPages(input, zoom);
   const said = sourceWords(input);
   const heading = `${input.semester} · ${said.heading}`;
@@ -623,16 +635,18 @@ export async function buildSemesterPdf(input: SemesterExportInput, zoom: ExportZ
     for (const box of page.boxes) drawBox(doc, box);
   });
 
-  // Page numbers and nothing else: a timetable handed out is not a report of where it came from.
-  const total = doc.getNumberOfPages();
-  for (let page = 1; page <= total; page += 1) {
+}
+
+/** Page numbers and nothing else: a timetable handed out is not a report of where it came from. */
+export function semesterFooters(doc: JsPdf, input: Pick<SemesterExportInput, "layout">, zoom: ExportZoom, from: number, to: number, total: number): void {
+  const frame = frameOf(input.layout, zoom.paper ?? "a4");
+  for (let page = from; page <= to; page += 1) {
     doc.setPage(page);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(6.5);
     doc.setTextColor(140);
     doc.text(`Page ${page} of ${total}`, frame.right, frame.footerY, { align: "right" });
   }
-  return doc.output("arraybuffer");
 }
 
 /** A piece of what a box says: one word, and how it is drawn. */
