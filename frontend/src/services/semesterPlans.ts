@@ -239,17 +239,8 @@ function json(method: string, body: unknown): RequestInit {
 const at = (termCode: string) => `${BASE}/${encodeURIComponent(termCode)}`;
 
 /** What a class from the plan's list carries when it is dragged onto the week. */
-/**
- * "2h45", "30h", "45 min": hours as the Semester plan says them, never as a decimal (user,
- * 15 Dec 2026: "still seeing 2.8 instead of 2h45"). Nought is "0h".
- */
-export function clockHours(hours: number): string {
-  const minutes = Math.round(hours * 60);
-  if (minutes <= 0) return "0h";
-  const whole = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return whole ? `${whole}h${rest ? String(rest).padStart(2, "0") : ""}` : `${rest} min`;
-}
+// Said as a clock says them, "2h45": the plan's, and since 15 Dec 2026 Teaching loads' and Active teachers'.
+export { clockHours } from "@/services/clockHours";
 
 export const SECTION_DRAG = "application/x-plan-section";
 

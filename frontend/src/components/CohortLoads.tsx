@@ -32,7 +32,7 @@ import {
 } from "@/services/cohortLoads";
 import type { Card } from "@/services/courseCards";
 import { NO_COURSE_PROGRAMS, programmeName, type CoursePrograms } from "@/services/coursePrograms";
-import { hourFigure } from "@/services/hourReductions";
+import { clockHours } from "@/services/clockHours";
 import type { ActiveTeacher } from "@/services/portalLists";
 import { TEACHING_LOADS_HIDDEN, TEACHING_LOADS_PROGRAM } from "@/services/remembered";
 import { optionsFor, type GridColumn } from "@/services/studentColumns";
@@ -47,7 +47,8 @@ const DEPARTMENT = "department";
  */
 export type TeachingOwed = Record<string, { owed: number; service: number; reductions: number }>;
 const NO_OWED: TeachingOwed = {};
-const hours = (value: number) => (Math.round(value * 10) / 10).toLocaleString("en-GB");
+// "52h30", never "52.5" rounded to a tenth (2.75 read "2.8"; user, 15 Dec 2026).
+const hours = (value: number) => clockHours(value);
 
 /*
  * The status tags. Each is the darkest of its colour on the lightest, with an outline a
@@ -561,13 +562,14 @@ function OwedTag({ planned, due }: { planned: number; due: TeachingOwed[string] 
   // To the hundredth, as reductions are typed (9 Dec 2026): 128.25 owed is not 128.3.
   const gap = Math.round((planned - due.owed) * 100) / 100;
   const tone = gap < 0 ? "bg-[#fdebc8] text-[#5c3305] ring-[#e3ab52]" : gap > 0 ? "bg-[#dbe8f6] text-[#1f3f63] ring-[#8fb2d8]" : "bg-[#d7f0e5] text-[#064e3b] ring-[#6cc5a0]";
-  const said = gap < 0 ? `${hourFigure(-gap)} short` : gap > 0 ? `${hourFigure(gap)} over` : "as owed";
+  // As a clock says them, as the rest of the page does (15 Dec 2026): "owes 184h30 · 24h30 over".
+  const said = gap < 0 ? `${clockHours(-gap)} short` : gap > 0 ? `${clockHours(gap)} over` : "as owed";
   return (
     <span
-      title={`Owes ${hourFigure(due.owed)} h this year: ${hourFigure(due.service)} h of service less ${hourFigure(due.reductions)} h of hour reductions (Budget → Hour reductions). ${hours(planned)} h are planned.`}
+      title={`Owes ${clockHours(due.owed)} this year: ${clockHours(due.service)} of service less ${clockHours(due.reductions)} of hour reductions (Budget → Hour reductions). ${hours(planned)} are planned.`}
       className="whitespace-nowrap text-xs tabular-nums text-[#475467]"
     >
-      owes {hourFigure(due.owed)}
+      owes {clockHours(due.owed)}
       <span className={`ml-1.5 inline-block rounded px-1.5 py-px font-semibold ring-1 ring-inset ${tone}`}>{said}</span>
     </span>
   );

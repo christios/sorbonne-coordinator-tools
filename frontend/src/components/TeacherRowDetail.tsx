@@ -28,6 +28,7 @@ import {
   downloadTeacherRequisitions,
   listTeacherRequisitions,
 } from "@/services/teachers";
+import { clockHours } from "@/services/clockHours";
 
 /** The year a new requisition or time sheet is for unless somebody says otherwise. */
 const DEFAULT_ACADEMIC_YEAR = "2026-2027";
@@ -45,10 +46,7 @@ const NOTHING: TeacherSummary = {
 const ICON_BUTTON =
   "inline-flex size-7 items-center justify-center rounded-md border border-[#d0d5dd] bg-white text-[#475467] hover:border-[#b7bec8] hover:bg-[#f2f7fb] hover:text-[#1f4e79] disabled:border-[#eef1f5] disabled:text-[#d0d5dd] disabled:hover:bg-white";
 
-/** "40", "10.5": hours as a person reads them, without a trailing ".0". */
-function hoursText(hours: number): string {
-  return String(Math.round(hours * 10) / 10);
-}
+
 
 /**
  * What the requisitions pay for, as two figures side by side: teaching and admin.
@@ -66,7 +64,7 @@ export function TeacherHoursFigures({ summary, loading }: { summary?: TeacherSum
     return <span className="rounded bg-[#fdf9ee] px-1.5 py-0.5 text-xs font-semibold text-[#8a6116]">No requisition</span>;
   }
   const figure = (value: number, label: string, tone: string) => (
-    <LabelledFigure value={`${hoursText(value)} h`} label={label} tone={tone} faint={!value} className="min-w-[3.25rem]" />
+    <LabelledFigure value={clockHours(value)} label={label} tone={tone} faint={!value} className="min-w-[3.25rem]" />
   );
   return (
     <span className="flex items-center gap-3" title={`${held.requisitions} requisition${held.requisitions === 1 ? "" : "s"}`}>
