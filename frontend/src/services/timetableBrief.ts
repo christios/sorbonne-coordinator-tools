@@ -920,6 +920,8 @@ const labelWidthOf = (placed: boolean | undefined) => (placed ? STRIP_LABEL_PLAC
 const STRIP_HOURS = 50;
 const OFF_WIDTH = 8;
 const STRIP_ROW = 14;
+/** A line of a week's cell that lists its sessions' lengths, one under another. */
+const LENGTH_LINE = 6.2;
 /** A week with a holiday: its heading amber, as the Excel brief marks it. */
 const HOLIDAY_FILL: Rgb = [253, 233, 196];
 const HOLIDAY_INK: Rgb = [146, 64, 14];
@@ -1020,6 +1022,20 @@ export function cellParts(lengths: number[], usual: number): CellPart[] {
   return parts;
 }
 
+/**
+ * A week's sessions a line per length, in the cell's own words (user, 15 Dec 2026: "always keep the
+ * same 1 × 2h format"): the usual ones' count alone — the usual length is said once above the
+ * weeks — then each other length as "1 × 1.75h", one under another.
+ */
+export function cellLines(lengths: number[], usual: number): CellPart[][] {
+  const lines: CellPart[][] = [[]];
+  for (const part of cellParts(lengths, usual)) {
+    if (part.role === "operator" && part.text.trim() === "+") lines.push([]);
+    else lines[lines.length - 1].push(part);
+  }
+  return lines.filter((line) => line.length);
+}
+
 export function cellWords(lengths: number[], usual: number): string {
   return cellParts(lengths, usual)
     .map((part) => part.text)
@@ -1062,7 +1078,7 @@ export function sessionsLine(strip: BriefStrip[]): string {
  * bold, the lengths smaller and lighter, the × and + smaller still and grey.
  */
 const PART_SCALE: Record<CellPart["role"], number> = { count: 1, length: 0.82, operator: 0.78 };
-function drawParts(doc: JsPdf, parts: CellPart[], middle: number, y: number, room: number, exam = false) {
+function drawParts(doc: JsPdf, parts: CellPart[], middle: number, y: number, room: number, exam = false, largest = 8.5) {
   // A session of another length in brown; all of an exam's week purple.
   const inkOf = (part: CellPart) => (exam ? EXAM : part.odd ? OWN : NAVY);
   const styleOf = (part: CellPart) => (part.role === "count" ? "bold" : "normal");
@@ -1073,12 +1089,12 @@ function drawParts(doc: JsPdf, parts: CellPart[], middle: number, y: number, roo
       set(part, size);
       return sum + doc.getTextWidth(part.text);
     }, 0);
-  let size = 8.5;
+  let size = largest;
   while (size > 5 && widthAt(size) > room) size -= 0.25;
   if (widthAt(size) > room && parts.length > 1) {
     // Still too wide: how many sessions, brown when one lasts otherwise; never over the next week.
     const count = parts.filter((part) => part.role === "count").reduce((sum, part) => sum + Number(part.text), 0);
-    drawParts(doc, [{ text: String(count), role: "count", odd: parts.some((part) => part.odd) }], middle, y, room, exam);
+    drawParts(doc, [{ text: String(count), role: "count", odd: parts.some((part) => part.odd) }], middle, y, room, exam, largest);
     return;
   }
   let x = middle - widthAt(size) / 2;
@@ -1154,33 +1170,28 @@ function drawStripLabel(doc: JsPdf, row: BriefStrip, y: number) {
 }
 
 /**
- * A row whose weeks hold sessions of several lengths — a class placed at 2 h, 1h45 and 1h30 in
- * one week (MATH-177's TD 1, 15 Dec 2026) — can't say them in a week's narrow cell: its cells
- * then give how many sessions, in brown, and a line under the weeks gives the lengths.
+ * A row with a week of sessions of several lengths — a class placed at 2 h, 1h45 and 1h30 in one
+ * week (MATH-177's TD 1, 15 Dec 2026). Its weeks say each length on a line of its own, in the
+ * cell, and the row is as tall as its fullest week.
  */
 export function mixedRow(row: BriefStrip): boolean {
-  return Object.values(row.cells).some((cell) => cellParts(cell.lengths, cell.usual).length > 3);
+  return Object.values(row.cells).some((cell) => cellLines(cell.lengths, cell.usual).length > 1);
 }
 
-/** "TD 1 · Mathematics (23697): 2 h + 1.75 h + 1.5 h in weeks 1–2; 1.75 h + 1.5 h in weeks 3–6, 8–9". */
-export function mixedWords(row: BriefStrip): string {
-  const byLengths = new Map<string, number[]>();
-  for (const [week, cell] of Object.entries(row.cells)) {
-    const said = [...cell.lengths].sort((a, b) => b - a).map((length) => `${figure(length)} h`).join(" + ");
-    byLengths.set(said, [...(byLengths.get(said) ?? []), Number(week)]);
-  }
-  const parts = [...byLengths.entries()]
-    .sort((a, b) => Math.min(...a[1]) - Math.min(...b[1]))
-    .map(([said, weeks]) => `${said} in ${weeksWords(weeks)}`);
-  return `${rowName(row)}, its sessions: ${parts.join("; ")}`;
+/** A strip row's height: taller for a row whose weeks say several lengths, a line each. */
+export function stripRowHeight(row: BriefStrip): number {
+  if (!mixedRow(row)) return STRIP_ROW;
+  const most = Math.max(1, ...Object.values(row.cells).map((cell) => cellLines(cell.lengths, cell.usual).length));
+  return Math.max(STRIP_ROW, 4 + most * LENGTH_LINE);
 }
 
 function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip, colors: Map<string, Rgb>) {
   const { doc } = pen;
+  const height = stripRowHeight(row);
   drawStripLabel(doc, row, pen.y);
   const mixed = mixedRow(row);
   for (const column of stripColumns(weeks, colors, labelWidthOf(row.placed))) {
-    columnFill(doc, column, pen.y, STRIP_ROW);
+    columnFill(doc, column, pen.y, height);
     if (!("number" in column.week)) continue;
     const cell = row.cells[String(column.week.number)];
     const middle = column.x + column.width / 2;
@@ -1189,27 +1200,33 @@ function drawStripRow(pen: Pen, weeks: BriefWeek[], row: BriefStrip, colors: Map
       doc.text("·", middle, pen.y + 9.5, { align: "center" });
       continue;
     }
-    const parts = mixed
-      ? [{ text: String(cell.lengths.length), role: "count" as const, odd: cell.lengths.some((length) => Math.abs(length - cell.usual) > 0.01) }]
-      : cellParts(cell.lengths, cell.usual);
-    drawParts(doc, parts, cell.exams ? middle - 2 : middle, pen.y + 9.5, column.width - (cell.exams ? 8 : 3), cell.exams > 0);
+    if (mixed) {
+      // A line per length, in the cell's own words: "1", then "1 × 1.75h" (15 Dec 2026).
+      const lines = cellLines(cell.lengths, cell.usual);
+      const top = pen.y + (height - lines.length * LENGTH_LINE) / 2;
+      lines.forEach((line, at) =>
+        drawParts(doc, line, cell.exams ? middle - 2 : middle, top + (at + 1) * LENGTH_LINE - 1, column.width - (cell.exams ? 8 : 3), cell.exams > 0, 6.5),
+      );
+    } else {
+      drawParts(doc, cellParts(cell.lengths, cell.usual), cell.exams ? middle - 2 : middle, pen.y + 9.5, column.width - (cell.exams ? 8 : 3), cell.exams > 0);
+    }
     if (cell.exams) {
       font(doc, 5, "bold", EXAM);
       doc.text("E", column.x + column.width - 3.2, pen.y + 6, { align: "right" });
       doc.setDrawColor(...EXAM);
       doc.setLineWidth(0.6);
-      doc.roundedRect(column.x + 1, pen.y + 1.5, column.width - 2, STRIP_ROW - 3, 2, 2, "S");
+      doc.roundedRect(column.x + 1, pen.y + 1.5, column.width - 2, height - 3, 2, 2, "S");
     }
   }
-  weekDividers(doc, stripColumns(weeks, colors, labelWidthOf(row.placed)), pen.y, STRIP_ROW);
-  // The row's hours: red when they are not what it is due.
+  weekDividers(doc, stripColumns(weeks, colors, labelWidthOf(row.placed)), pen.y, height);
+  // The row's hours against what it is due, red when they differ: the difference is not said again (15 Dec 2026).
   const off = offDue(row);
   font(doc, 7.5, off ? "bold" : "normal", off ? HARD_INK : INK);
-  doc.text(`${totalWords(row)} h`, PAGE.right - CELL_PAD, pen.y + 9.5, { align: "right" });
+  doc.text(`${totalWords(row)} h`, PAGE.right - CELL_PAD, pen.y + height / 2 + 2.5, { align: "right" });
   doc.setDrawColor(...RULE);
   doc.setLineWidth(0.3);
-  doc.line(PAGE.left, pen.y + STRIP_ROW, PAGE.right, pen.y + STRIP_ROW);
-  pen.y += STRIP_ROW;
+  doc.line(PAGE.left, pen.y + height, PAGE.right, pen.y + height);
+  pen.y += height;
 }
 
 /**
@@ -1223,11 +1240,12 @@ export function offDueWords(row: BriefStrip): string {
   return `${rowName(row)}: ${figure(row.laidOut)} h ${row.placed ? "placed" : "laid out"} of ${figure(row.due ?? 0)} h, ${figure(Math.abs(gap))} h ${gap < 0 ? "short" : "over"}${taken}`;
 }
 
-/** What is said under a course's weeks: rows off their hours, exams and order, why its weeks are uneven, its lead's note. */
+/**
+ * What is said under a course's weeks: exams and order, why its weeks are uneven, its lead's note.
+ * A row's hours off what it is due and a week's several lengths are said on the row itself (15 Dec 2026).
+ */
 function courseLines(course: BriefCourse): { text: string; ink: Rgb }[] {
   return [
-    ...course.strip.map(offDueWords).filter(Boolean).map((text) => ({ text, ink: HARD_INK })),
-    ...course.strip.filter(mixedRow).map((row) => ({ text: mixedWords(row), ink: OWN })),
     ...course.lines.map((text) => ({ text, ink: text.startsWith("Weeks not") ? FAINT : text.includes(" exam in ") ? EXAM : SOFT })),
     ...(course.paceReason ? [{ text: `Why the weeks are uneven: ${course.paceReason}`, ink: SOFT }] : []),
     ...(course.leadNote ? [{ text: `Lead's note: ${course.leadNote}`, ink: SOFT }] : []),
@@ -1249,7 +1267,7 @@ function courseHeight(doc: JsPdf, course: BriefCourse, weeks: BriefWeek[]): numb
     13 +
     course.classes.reduce((sum, entry) => sum + classRowHeight(doc, entry), 0) +
     (course.strip.length && weeks.length
-      ? 6 + 12 + (wrap(doc, printable(sessionsLine(course.strip)), WIDTH).length - 1) * 9.5 + 12 + course.strip.length * STRIP_ROW
+      ? 6 + 12 + (wrap(doc, printable(sessionsLine(course.strip)), WIDTH).length - 1) * 9.5 + 12 + course.strip.reduce((sum, row) => sum + stripRowHeight(row), 0)
       : 0) +
     (lines ? 4 + lines * 9.5 : 0) +
     14
@@ -1298,7 +1316,7 @@ function drawCourse(pen: Pen, course: BriefCourse, weeks: BriefWeek[], colors: M
     font(doc, 7.5, "normal", SOFT);
     // Wrapped, never cut short: a row per class names many (15 Dec 2026).
     const sessions = wrap(doc, printable(sessionsLine(course.strip)), WIDTH);
-    pen.need(12 + (sessions.length - 1) * 9.5 + 12 + course.strip.length * STRIP_ROW);
+    pen.need(12 + (sessions.length - 1) * 9.5 + 12 + course.strip.reduce((sum, row) => sum + stripRowHeight(row), 0));
     font(doc, 7.5, "normal", SOFT);
     sessions.forEach((line, at) => doc.text(line, PAGE.left, pen.y + 8 + at * 9.5));
     pen.y += 12 + (sessions.length - 1) * 9.5;

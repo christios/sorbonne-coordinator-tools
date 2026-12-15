@@ -10,7 +10,7 @@ import type { ActiveCrn } from "@/services/portalLists";
 import { EMPTY_REQUEST, EMPTY_SECTION, type CohortCatalogue } from "@/services/studentDatabase";
 import type { WishSemester, Wishes } from "@/services/teacherWishes";
 import type { Plan } from "@/services/semesterPlans";
-import { briefOf, buildBriefPdf, cellParts, cellWords, mixedRow, mixedWords, offDueWords, printable, rowName, sessionsLine, shorterWarning } from "@/services/timetableBrief";
+import { briefOf, buildBriefPdf, cellLines, cellParts, cellWords, mixedRow, offDueWords, printable, rowName, sessionsLine, shorterWarning, stripRowHeight } from "@/services/timetableBrief";
 import { buildBriefWorkbook } from "@/services/timetableBriefWorkbook";
 import { requestSheets } from "@/services/timetableExport";
 
@@ -518,7 +518,7 @@ describe("the weeks as placed on the Semester plan (15 Dec 2026)", () => {
     expect(strip[0].cells["2"]).toMatchObject({ lengths: [1.75], own: false });
   });
 
-  it("gives a week of sessions of several lengths as a count, and the lengths under the weeks", () => {
+  it("says a week of sessions of several lengths in its own cell, a line per length, in the 1 × 2h words", () => {
     // MATH-177's TD 1: 2 h, 1h45 and 1h30 in weeks 1-2, then 1h45 and 1h30.
     const row = {
       key: "class:0", label: "TD 1 · Mathematics", crn: "23697", hours: "30", placed: true, usual: 1.5, inShorter: [], laidOut: 30, due: 30, taken: [],
@@ -530,8 +530,13 @@ describe("the weeks as placed on the Semester plan (15 Dec 2026)", () => {
       },
     };
     expect(mixedRow(row)).toBe(true);
-    expect(mixedWords(row)).toBe("TD 1 · Mathematics (23697), its sessions: 2 h + 1.75 h + 1.5 h in weeks 1–2; 1.75 h + 1.5 h in weeks 3–4");
-    // One session of another length still says it in its cell.
+    // The usual sessions' count alone, then each other length as "1 × 1.75h", a line each.
+    const words = (lengths: number[]) => cellLines(lengths, 1.5).map((line) => line.map((part) => part.text).join("").replace(/\s+/g, " "));
+    expect(words([2, 1.75, 1.5])).toEqual(["1", "1 × 1.75h", "1 × 2h"]);
+    expect(words([1.75, 1.75])).toEqual(["2 × 1.75h"]);
+    // As tall as its fullest week: three lines.
+    expect(stripRowHeight(row)).toBeGreaterThan(stripRowHeight({ ...row, cells: { "1": { lengths: [1.5, 1.5], exams: 0, own: false, usual: 1.5 } } }));
+    // One session of another length still says it on one line.
     expect(mixedRow({ ...row, cells: { "1": { lengths: [2.5], exams: 0, own: true, usual: 2 } } })).toBe(false);
     // The most usual length once, then the classes apart from it.
     const two = { ...row, crn: "23695", usual: 2, cells: {} };
@@ -555,6 +560,12 @@ describe("the weeks as placed on the Semester plan (15 Dec 2026)", () => {
     expect(without.missing).toContain("Semester plan");
     // Both files are made from it.
     expect((await buildBriefPdf(fromPlan())).byteLength).toBeGreaterThan(1000);
+    // A row's hours off what it is due are said on the row, in its hours column, not in a line
+    // under the weeks that is hard to map back to the grid (15 Dec 2026).
+    const printed = pdfText(await buildBriefPdf(fromPlan()));
+    expect(printed).toContain("4.25 / 30 h");
+    expect(printed).not.toContain("placed of 30 h");
+    expect(printed).not.toContain("25.75 h short");
     expect((await buildBriefWorkbook(fromPlan())).byteLength).toBeGreaterThan(1000);
   });
 });
