@@ -8,5 +8,6 @@ export function clockHours(hours: number): string {
   if (minutes <= 0) return "0h";
   const whole = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return whole ? `${whole}h${rest ? String(rest).padStart(2, "0") : ""}` : `${rest} min`;
+  // "1,870h30": a thousands comma, as the styled figure has (16 Dec 2026).
+  return whole ? `${whole.toLocaleString("en-GB")}h${rest ? String(rest).padStart(2, "0") : ""}` : `${rest} min`;
 }

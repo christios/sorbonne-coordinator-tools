@@ -81,7 +81,10 @@ describe("Teaching loads", () => {
 
     const teachers = (await screen.findByText("Each teacher in the department")).closest("section") as HTMLElement;
     // 100 h planned over the year, 100 h owed after his reductions.
-    expect((await within(teachers).findByText(/owes 100/)).textContent).toContain("as owed");
+    // The figure is styled in parts (16 Dec 2026), so the tag is found by its words on hover.
+    const owed = await within(teachers).findByTitle(/^Owes 100h this year/);
+    expect(owed.textContent).toContain("owes 100h");
+    expect(owed.textContent).toContain("as owed");
   });
 
   it("opens a course's record from its name, and a section's from its CRN (user, 30 Nov 2026)", async () => {

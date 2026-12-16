@@ -86,6 +86,7 @@ import {
 } from "@/services/coursePlans";
 import { periodDates } from "@/services/semesterSettings";
 import { checkWishes, describeBlock, fetchWishSemester, isoPlus, mondayOfIso, periodShades, shadingFor, shorterWords } from "@/services/teacherWishes";
+import { ClockHours } from "@/components/ClockHours";
 
 /** A class that breaks none of its teacher's preferences. */
 const NOTHING_BROKEN: ReadonlySet<string> = new Set();
@@ -1283,7 +1284,7 @@ export function SemesterPlan({
                       {sectionLabel(section)}
                     </p>
                     <p className="text-xs text-[#a6292f]">
-                      No longer on Groups & CRNs, but still on the calendar ({clockHours(doneHours)} placed).
+                      No longer on Groups & CRNs, but still on the calendar (<ClockHours hours={doneHours} /> placed).
                     </p>
                     <button
                       type="button"
@@ -1342,8 +1343,13 @@ export function SemesterPlan({
                           <div className={`h-full ${over ? "bg-[#d92d20]" : share >= 1 ? "bg-[#2f6b3d]" : "bg-[#1f4e79]"}`} style={{ width: `${share * 100}%` }} />
                         </div>
                         <span className={`shrink-0 text-xs tabular-nums ${over ? "font-semibold text-[#a6292f]" : "text-[#667085]"}`}>
-                          {clockHours(doneHours)}
-                          {asked ? ` of ${clockHours(asked)}` : ""}
+                          <ClockHours hours={doneHours} />
+                          {asked ? (
+                            <>
+                              {" of "}
+                              <ClockHours hours={asked} />
+                            </>
+                          ) : null}
                         </span>
                       </div>
                     </div>
@@ -1518,7 +1524,7 @@ function TrayCoursePlan({
   return (
     <p data-course-plan={section.id} className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[#475467]">
       <span className="truncate" title={`Course plan: ${classPlan.component}${classPlan.part ? ` part ${classPlan.part}` : ""}, ${clockHours(classPlan.hours)}${classPlan.component === "CM" ? "" : " a group"}`}>
-        Course plan · {laid ? layoutWords(classPlan.weeks) : "weeks not laid out yet"} · {clockHours(classPlan.length)}
+        Course plan · {laid ? layoutWords(classPlan.weeks) : "weeks not laid out yet"} · <ClockHours hours={classPlan.length} />
         {Object.keys(classPlan.lengths).length ? ` (${lengthWords(classPlan.lengths, clockHours)})` : ""}
       </span>
       {off ? (

@@ -38,6 +38,7 @@ import { TEACHING_LOADS_HIDDEN, TEACHING_LOADS_PROGRAM } from "@/services/rememb
 import { optionsFor, type GridColumn } from "@/services/studentColumns";
 import { ALL_COHORTS } from "@/services/studentDatabase";
 import { applyFilters, type FilterModel } from "@/services/tableFilter";
+import { ClockHours } from "@/components/ClockHours";
 
 const DEPARTMENT = "department";
 
@@ -99,7 +100,7 @@ function HoursShare({ value, total, bucket }: { value: number; total: number; bu
   if (!value) return <span className="text-[#667085]">–</span>;
   return (
     <span className="inline-flex items-center justify-end gap-2">
-      <span className={bucket === "NOBODY" ? "font-semibold text-[#a6292f]" : "text-[#171717]"}>{hours(value)}</span>
+      <span className={bucket === "NOBODY" ? "font-semibold text-[#a6292f]" : "text-[#171717]"}><ClockHours hours={value} /></span>
       <span
         className={`inline-block min-w-[3.25rem] rounded px-1.5 py-px text-center text-xs font-semibold ring-1 ring-inset ${PILL[bucket]}`}
       >
@@ -162,7 +163,7 @@ function SplitTable({
           <td className="border-t-2 border-[#b8c2cf] py-1.5 pr-3">Total</td>
           {columns.map((id) => (
             <td key={id} className="border-t-2 border-[#b8c2cf] py-1.5 pl-4 text-right">
-              {hours(splitTotal(split[id]))}
+              <ClockHours hours={splitTotal(split[id])} />
             </td>
           ))}
         </tr>
@@ -501,7 +502,7 @@ function KindTiles({ kinds }: { kinds: Record<LoadKind, number> }) {
       {shown.map((kind) => (
         <div key={kind} className="rounded-lg border border-[#c9d2de] bg-[#eef2f7] px-3 py-2">
           <p className="text-xs font-semibold text-[#475467]">{KIND_LABEL[kind]}</p>
-          <p className="text-lg font-semibold tabular-nums text-[#171717]">{hours(kinds[kind])}</p>
+          <p className="text-lg font-semibold tabular-nums text-[#171717]"><ClockHours hours={kinds[kind]} /></p>
         </div>
       ))}
     </div>
@@ -537,7 +538,7 @@ function TeacherList({
               </span>
               <span className="flex shrink-0 items-baseline gap-2">
                 {owed?.[teacher.teacherId] ? <OwedTag planned={teacher.hours} due={owed[teacher.teacherId]} /> : null}
-                <span className="tabular-nums font-semibold text-[#171717]">{hours(teacher.hours)}</span>
+                <span className="tabular-nums font-semibold text-[#171717]"><ClockHours hours={teacher.hours} /></span>
               </span>
             </li>
           ))}
@@ -563,13 +564,19 @@ function OwedTag({ planned, due }: { planned: number; due: TeachingOwed[string] 
   const gap = Math.round((planned - due.owed) * 100) / 100;
   const tone = gap < 0 ? "bg-[#fdebc8] text-[#5c3305] ring-[#e3ab52]" : gap > 0 ? "bg-[#dbe8f6] text-[#1f3f63] ring-[#8fb2d8]" : "bg-[#d7f0e5] text-[#064e3b] ring-[#6cc5a0]";
   // As a clock says them, as the rest of the page does (15 Dec 2026): "owes 184h30 · 24h30 over".
-  const said = gap < 0 ? `${clockHours(-gap)} short` : gap > 0 ? `${clockHours(gap)} over` : "as owed";
+  const said = gap ? (
+    <>
+      <ClockHours hours={Math.abs(gap)} /> {gap < 0 ? "short" : "over"}
+    </>
+  ) : (
+    "as owed"
+  );
   return (
     <span
       title={`Owes ${clockHours(due.owed)} this year: ${clockHours(due.service)} of service less ${clockHours(due.reductions)} of hour reductions (Budget → Hour reductions). ${hours(planned)} are planned.`}
       className="whitespace-nowrap text-xs tabular-nums text-[#475467]"
     >
-      owes {clockHours(due.owed)}
+      owes <ClockHours hours={due.owed} />
       <span className={`ml-1.5 inline-block rounded px-1.5 py-px font-semibold ring-1 ring-inset ${tone}`}>{said}</span>
     </span>
   );
@@ -694,7 +701,7 @@ function DepartmentBlock({
                         </span>
                       )}
                     </td>
-                    <td className={`${lineCell} pl-4 text-right font-semibold text-[#171717]`}>{hours(total)}</td>
+                    <td className={`${lineCell} pl-4 text-right font-semibold text-[#171717]`}><ClockHours hours={total} /></td>
                     {shown.map((bucket) => (
                       <td key={bucket} className={`${lineCell} whitespace-nowrap pl-4 text-right`}>
                         <HoursShare value={cohort.split.year[bucket]} total={total} bucket={bucket} />
@@ -833,11 +840,11 @@ function CohortBlock({
                     </td>
                     {kinds.map((kind) => (
                       <td key={kind} className={`${courseCell} text-right`}>
-                        {byKind(kind) ? hours(byKind(kind)) : ""}
+                        {byKind(kind) ? <ClockHours hours={byKind(kind)} /> : ""}
                       </td>
                     ))}
                     <td className={courseCell} />
-                    <td className={`${courseCell} text-right`}>{hours(total)}</td>
+                    <td className={`${courseCell} text-right`}><ClockHours hours={total} /></td>
                   </tr>
                   {course.sections.map((section) => (
                     <tr key={section.key} className="group">
@@ -869,11 +876,11 @@ function CohortBlock({
                       </td>
                       {kinds.map((kind) => (
                         <td key={kind} className={`${cell} text-right text-[#171717]`}>
-                          {section.kind === kind && section.hours ? hours(section.hours) : ""}
+                          {section.kind === kind && section.hours ? <ClockHours hours={section.hours} /> : ""}
                         </td>
                       ))}
                       <td className={`${cell} text-right text-[#344054]`}>{section.students || ""}</td>
-                      <td className={`${cell} text-right font-semibold text-[#171717]`}>{hours(section.hours)}</td>
+                      <td className={`${cell} text-right font-semibold text-[#171717]`}><ClockHours hours={section.hours} /></td>
                     </tr>
                   ))}
                 </tbody>

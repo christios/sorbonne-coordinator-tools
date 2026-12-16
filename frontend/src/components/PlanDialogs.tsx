@@ -17,6 +17,7 @@ import { judgeSlot } from "@/services/planJudge";
 import { sessionsWords } from "@/services/coursePlans";
 import { KIND_PREFIX, LEVEL_NAME, activeIn, describeLine, type WishTeacher } from "@/services/teacherWishes";
 import { formatDayAndMonth, minutesOf, toIsoDate, weekStartOf } from "@/services/weekSchedule";
+import { ClockHours } from "@/components/ClockHours";
 
 export const INPUT =
   "w-full rounded-md border border-[#d0d5dd] bg-white px-3 py-2 text-sm text-[#171717] focus:border-[#1f4e79] focus:outline-none";
@@ -89,7 +90,7 @@ function CoursePlanNote({
       {extra.length ? <span className="block font-semibold text-[#8a6116]">{weeksSaid(extra)} {extra.length === 1 ? "is" : "are"} not among them.</span> : null}
       {longer ? (
         <span className="block font-semibold text-[#8a6116]">
-          This class is {clockHours(minutes / 60)}; the course plan&rsquo;s sessions are {clockHours(plan.length)}.
+          This class is <ClockHours hours={minutes / 60} />; the course plan&rsquo;s sessions are <ClockHours hours={plan.length} />.
         </span>
       ) : null}
       {odd.length ? (
