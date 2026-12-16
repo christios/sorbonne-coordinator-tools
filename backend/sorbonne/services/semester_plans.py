@@ -35,6 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from sorbonne.services.coordinator_directory import name_for
+from sorbonne.services.section_teacher import written_name
 
 LONGEST = 160
 MOST_WEEKS = 30
@@ -123,18 +124,9 @@ def _loose(name: object) -> str:
     return re.sub(r"[^a-z0-9]", "", bare.lower())
 
 
-def _record_of(named: str, chosen: str, teachers: dict[str, str]) -> str:
-    """The Active teachers record of the teacher a section names, or "".
-
-    A section can hold both a name, as the registrar's list spells it, and a record chosen
-    from Active teachers; the plan shows the name. Wishes follow the record, so the record is
-    kept only when it is the person named, and otherwise found by that name, when exactly
-    one Active teacher goes by it.
-    """
-    if not named:
-        return chosen if chosen in teachers else ""
-    if chosen in teachers and _loose(teachers[chosen]) == _loose(named):
-        return chosen
+def _record_of(named: str, teachers: dict[str, str]) -> str:
+    """The Active teachers record of a teacher written on a section that has none chosen, or "":
+    the one Active teacher who goes by that name, when exactly one does."""
     found = [teacher_id for teacher_id, name in teachers.items() if name and _loose(name) == _loose(named)]
     return found[0] if len(found) == 1 else ""
 
@@ -367,12 +359,18 @@ def _class_of(  # noqa: PLR0913 - the set, group, course, sub-row and cell a cla
     """One class: a group (or one sub-row of it) taught a course, by one part of its section."""
     asked = cell if cell is not None else course
     hours_said = str((cell or {}).get("hours") or course["hours"] or "").strip()
-    named = _words((cell or {}).get("teacher"))
+    # Who teaches it, by the one rule (section_teacher, 16 Dec 2026): the teacher chosen in
+    # Groups & CRNs, else a written name that is not a placeholder, else the course's. The
+    # written name used to win here, so the plan named — and checked clashes and preferences
+    # against — a teacher Groups & CRNs had replaced.
     chosen = (cell or {}).get("teacher_id") or ""
-    teacher = named or teachers.get(chosen, "")
-    # Who teaches it as a record, not a name: the person the section names, else the course's
-    # when the section names nobody.
-    teacher_id = _record_of(named, chosen, teachers) if named or chosen in teachers else (course["teacher_id"] or "")
+    named = written_name((cell or {}).get("teacher"))
+    if chosen in teachers:
+        teacher, teacher_id = teachers[chosen], chosen
+    elif named:
+        teacher, teacher_id = named, _record_of(named, teachers)
+    else:
+        teacher, teacher_id = "", course["teacher_id"] or ""
     duration = str((cell or {}).get("duration") or course["duration"] or "").strip()
     major_id = major["id"] if major else ""
     label = f"{scope['code']} {group['label']}".strip()

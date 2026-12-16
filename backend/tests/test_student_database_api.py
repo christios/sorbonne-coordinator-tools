@@ -823,14 +823,35 @@ def test_unchoosing_the_teacher_leaves_nobody_not_the_workbooks_name(client: Tes
     client.patch(at, json={"hours": "36"})
     assert (section()["teacher"], section()["teacherId"]) == ("Mai El Sawy", "")
 
+    # Choosing a teacher takes the written name away: one teacher per section (16 Dec 2026).
     client.patch(at, json={"teacherId": "act-1", "hours": "36"})
-    assert (section()["teacher"], section()["teacherId"]) == ("Mai El Sawy", "act-1")
-    # Kept on, with the teacher still chosen.
-    client.patch(at, json={"teacherId": "act-1", "hours": "40"})
-    assert section()["teacher"] == "Mai El Sawy"
+    assert (section()["teacher"], section()["teacherId"]) == ("", "act-1")
 
     assert client.patch(at, json={"teacherId": "", "hours": "40"}).status_code == status.HTTP_200_OK
     assert (section()["teacher"], section()["teacherId"], section()["hours"]) == ("", "", "40")
+
+
+def test_a_section_holds_one_teacher_never_a_written_name_beside_a_chosen_one(client: TestClient, cohort_id: str):
+    """Chosen Sudarshan Shinde, written Grace Younes: the Semester plan named Grace (16 Dec 2026)."""
+    scope_id, group_id = block_with_a_group(client, cohort_id)
+    course = client.post(
+        f"/api/v1/student-database/scopes/{scope_id}/courses",
+        json={"code": "MATH-233", "name": "Algebra 2", "component": "TD"},
+    ).json()
+    at = f"/api/v1/student-database/groups/{group_id}/courses/{course['id']}"
+
+    def section() -> dict:
+        return scope_of(catalogue(client, cohort_id), "TD")["groups"][0]["crns"][course["id"]]
+
+    # A placeholder is nobody: not kept as a name.
+    client.put(at, json={"crn": "23906", "teacher": "TBD"})
+    assert (section()["teacher"], section()["teacherId"]) == ("", "")
+    client.put(at, json={"crn": "23906", "teacher": "Grace Younes"})
+    client.patch(at, json={"teacherId": "act-1"})
+    assert (section()["teacher"], section()["teacherId"]) == ("", "act-1")
+    # A name written over a chosen teacher — the CRN saved again, a workbook loaded — is not kept.
+    client.put(at, json={"crn": "23906", "teacher": "Grace Younes"})
+    assert (section()["crn"], section()["teacher"], section()["teacherId"]) == ("23906", "", "act-1")
 
 
 def test_a_course_asks_for_things_of_its_own_and_the_sections_are_left_as_they_were(

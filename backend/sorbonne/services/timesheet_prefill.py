@@ -43,13 +43,12 @@ from sqlalchemy import Engine, text
 from sorbonne.services.engine import engine_for
 from sorbonne.services.pay_rates import PayRates, rates_of
 from sorbonne.services.time_sheet_intake import TeacherNotKnown, teacher_for
+from sorbonne.services.section_teacher import PLACEHOLDERS
 
 SCHEMA = "timesheet.prefill.v1"
 #: Every semester is paid from the 15th to the 14th; see the pages' payPeriods.
 PERIOD_STARTS_ON = 15
 DECEMBER = 12
-#: What a section's teacher field says when it says nobody: not a decision about who teaches.
-PLACEHOLDERS = frozenset({"tbd", "tba", "tbc", "n/a", "na", "-", "?", "—", "staff"})
 #: Whose clock decides what is past: the dates are Abu Dhabi wall-clock, never converted.
 LOCAL = ZoneInfo("Asia/Dubai")
 

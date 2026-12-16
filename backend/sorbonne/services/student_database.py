@@ -27,6 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sorbonne.services.engine import engine_for
 from sorbonne.services.enrolment_resolution import program_code
 from sorbonne.services.programme_codes import same_as_map
+from sorbonne.services.section_teacher import written_name
 
 
 # A set is plain — its groups numbered across whatever courses it carries, one or many —
@@ -2988,19 +2989,22 @@ class StudentDatabase:
                 return
             # "Not taught" is a sub-row's word about a course, and it has no CRN. Said on
             # the whole group it would mean nothing, so it is only kept for a sub-row.
+            # A name written on a section whose teacher is chosen is not kept, and a placeholder
+            # ("TBD") is nobody: one teacher per section (section_teacher, 16 Dec 2026).
             struck = bool(not_taught) and bool(major)
             connection.execute(
                 text("""INSERT INTO group_crns (group_id, course_id, part, major_id, crn, teacher, not_taught)
                         VALUES (:group_id, :course_id, :part, :major, :crn, :teacher, :struck)
                         ON CONFLICT (group_id, course_id, part, major_id) DO UPDATE
-                        SET crn = :crn, teacher = :teacher, not_taught = :struck"""),
+                        SET crn = :crn, not_taught = :struck,
+                            teacher = CASE WHEN group_crns.teacher_id <> '' THEN '' ELSE :teacher END"""),
                 {
                     "group_id": group_id,
                     "course_id": course_id,
                     "part": _part_number(part),
                     "major": major,
                     "crn": "" if struck else value,
-                    "teacher": "" if struck else _text(teacher),
+                    "teacher": "" if struck else written_name(teacher),
                     "struck": struck,
                 },
             )
@@ -3035,7 +3039,9 @@ class StudentDatabase:
             assignments = ", ".join(
                 [
                     # Read against the row as it was: every SET of one UPDATE sees the old values.
-                    "teacher = CASE WHEN :teacher_id = '' AND group_crns.teacher_id <> '' THEN '' "
+                    # One teacher per section (section_teacher, 16 Dec 2026): choosing one takes
+                    # the written name away, and unchoosing leaves nobody (30 Nov 2026).
+                    "teacher = CASE WHEN :teacher_id <> '' OR group_crns.teacher_id <> '' THEN '' "
                     "ELSE group_crns.teacher END",
                     *(f"{name} = :{name}" for name in (*SECTION_FIELDS, "anticipated", "retired")),
                 ]
@@ -3172,18 +3178,22 @@ class StudentDatabase:
     def _write_cell(  # noqa: PLR0913 - one argument per column of the cell being written
         self, connection: Connection, group_id: str, course_id: str, crn: str, teacher: str, part: int = 1
     ) -> None:
-        """The workbook's way in. It has a column per course and so only ever writes part 1."""
+        """The workbook's way in. It has a column per course and so only ever writes part 1.
+
+        Its teacher column is a written name: not kept where a teacher is chosen, nor when it
+        is a placeholder (section_teacher, 16 Dec 2026)."""
         connection.execute(
             text("""INSERT INTO group_crns (group_id, course_id, part, major_id, crn, teacher)
                     VALUES (:group, :course, :part, '', :crn, :teacher)
                     ON CONFLICT (group_id, course_id, part, major_id)
-                    DO UPDATE SET crn = excluded.crn, teacher = excluded.teacher"""),
+                    DO UPDATE SET crn = excluded.crn,
+                        teacher = CASE WHEN group_crns.teacher_id <> '' THEN '' ELSE excluded.teacher END"""),
             {
                 "group": group_id,
                 "course": course_id,
                 "part": _part_number(part),
                 "crn": _text(crn),
-                "teacher": _text(teacher),
+                "teacher": written_name(teacher),
             },
         )
 
