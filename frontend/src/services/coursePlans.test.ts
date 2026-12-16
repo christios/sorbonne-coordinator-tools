@@ -15,6 +15,7 @@ import {
   offTargetWords,
   shortenedBy,
   notMadeUpBy,
+  notMadeUpCuts,
   weekLengths,
   spreadMakingUp,
   weekHours,
@@ -475,5 +476,23 @@ describe("a period with shorter sessions, Ramadan (7 Dec 2026)", () => {
     // (Ramadan starting on the Wednesday after a Tuesday class): compared as the series has it.
     const partial = planOf([series({ id: "s1", weeks: [2, 3, 4] })]);
     expect(coursePlanDrift(partial, laid).size).toBe(0);
+  });
+
+  it("takes off a class's total to place what Ramadan cuts, only where its course needn't make it up (16 Dec 2026)", () => {
+    const plan = planOf([series({ id: "s1", weeks: [2, 3, 4, 5] })]);
+    // Weeks 3 and 4 in Ramadan: 15 minutes off each; week 5's class was shortened by another period.
+    plan.classes = plan.classes.map((entry) =>
+      entry.week === 3 || entry.week === 4
+        ? { ...entry, endsAt: "11:15", shortened: { label: "Ramadan", minutes: 15, endsAt: "11:30", icon: "moon-star" } }
+        : entry.week === 5
+          ? { ...entry, endsAt: "11:20", shortened: { label: "Exam week", minutes: 10, endsAt: "11:30" } }
+          : entry,
+    );
+    const owed = new Map([["MATH-002", { ...PLAN }]]);
+    expect(notMadeUpCuts(plan, owed).size).toBe(0);
+    const excused = new Map([["MATH-002", { ...PLAN, notMadeUp: [{ label: "Ramadan", weeks: [3, 4, 5, 6], for: ["FYS", "L1"] }] }]]);
+    expect(notMadeUpCuts(plan, excused).get("td1")).toEqual({ hours: 0.5, label: "Ramadan", icon: "moon-star", for: ["FYS", "L1"] });
+    // A class of a course with no plan: nothing known to excuse it.
+    expect(notMadeUpCuts(plan, new Map()).size).toBe(0);
   });
 });

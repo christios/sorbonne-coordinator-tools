@@ -79,9 +79,11 @@ import {
   fetchCoursePlans,
   layoutWords,
   lengthWords,
+  notMadeUpCuts,
   proposedWeeks,
   sessionsOf,
   type CoursePlan,
+  type NotMadeUpCut,
   type PlanDrift,
 } from "@/services/coursePlans";
 import { periodDates } from "@/services/semesterSettings";
@@ -311,6 +313,11 @@ export function SemesterPlan({
     [coursePlans.data],
   );
   const drift = useMemo(() => (data ? coursePlanDrift(data, coursePlanOf) : new Map<string, PlanDrift>()), [data, coursePlanOf]);
+  /*
+   * What Ramadan takes off the classes whose course needn't make it up (FYS, L1, L2, L3; user
+   * 16 Dec 2026): their total to place is that much less. Teacher hours and budgets keep it whole.
+   */
+  const excusedCuts = useMemo(() => (data ? notMadeUpCuts(data, coursePlanOf) : new Map<string, NotMadeUpCut>()), [data, coursePlanOf]);
   // The classes that are exams, as their course plans say (26 Nov 2026): tagged in their boxes.
   const exams = useMemo(() => (data ? examClasses(data, coursePlanOf) : new Set<PlanClass>()), [data, coursePlanOf]);
   // The teaching weeks the leads laid their courses out over, to say which run unevenly.
@@ -798,7 +805,9 @@ export function SemesterPlan({
    * (still to place, fully placed, missing a teacher or a CRN), and its own order. A class
    * gone from Groups & CRNs heads it whatever is chosen: it needs somebody to act.
    */
-  const hoursLeft = (section: PlanSection) => (section.hours ?? 0) - (placed.get(section.id) ?? 0);
+  // The hours a class is to have placed: Groups & CRNs', less what a period takes that its course needn't make up.
+  const hoursAsked = (section: PlanSection) => (section.hours ? Math.max(0, section.hours - (excusedCuts.get(section.id)?.hours ?? 0)) : 0);
+  const hoursLeft = (section: PlanSection) => hoursAsked(section) - (placed.get(section.id) ?? 0);
   const stillToPlace = (section: PlanSection) => hoursLeft(section) > 0.01 || (!section.hours && !placed.get(section.id));
   const trayWords = traySearch.trim().toLowerCase();
   const trayFound = (section: PlanSection) =>
@@ -813,7 +822,7 @@ export function SemesterPlan({
       : show === "placed"
         ? !stillToPlace(section)
         : show === "over"
-          ? (section.hours ?? 0) > 0 && hoursLeft(section) < -0.01
+          ? hoursAsked(section) > 0 && hoursLeft(section) < -0.01
           : show === "no-teacher"
           ? !section.teacherName
           : show === "no-crn"
@@ -1273,7 +1282,8 @@ export function SemesterPlan({
             {trayShown.map((section) => {
               const course = courses.get(keyOf(section));
               const doneHours = placed.get(section.id) ?? 0;
-              const asked = section.hours ?? 0;
+              const asked = hoursAsked(section);
+              const excused = excusedCuts.get(section.id);
               const share = asked ? Math.min(1, doneHours / asked) : doneHours ? 1 : 0;
               const over = asked > 0 && doneHours > asked + 0.01;
               const facts = [section.courseCode, section.crn ? `CRN ${section.crn}` : "no CRN yet", section.teacherName || "no teacher yet"];
@@ -1347,7 +1357,17 @@ export function SemesterPlan({
                           {asked ? (
                             <>
                               {" of "}
-                              <ClockHours hours={asked} />
+                              {excused ? (
+                                <span
+                                  className="inline-flex items-center gap-0.5"
+                                  title={`${clockHours(section.hours ?? 0)} less ${clockHours(excused.hours)} that ${excused.label} takes: no need to make it up for ${excused.for.join(", ")}`}
+                                >
+                                  <PeriodMark name={excused.icon} size={11} className="text-[#1f6f62]" />
+                                  <ClockHours hours={asked} />
+                                </span>
+                              ) : (
+                                <ClockHours hours={asked} />
+                              )}
                             </>
                           ) : null}
                         </span>

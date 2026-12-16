@@ -1031,6 +1031,32 @@ export function examClasses(plan: Plan, byCode: Map<string, CoursePlan>): Set<Pl
   return found;
 }
 
+/** What a period's shorter sessions take off a class to place that its course needn't make up. */
+export type NotMadeUpCut = { hours: number; label: string; icon?: string; for: string[] };
+
+/**
+ * The hours a period's shorter sessions take off each class to place whose course needn't make
+ * them up (Ramadan for FYS, L1, L2 and L3, user 16 Dec 2026), by the class's id: its total to place
+ * on the Semester plan is that much less. Only the plan's progress reads it; teacher hours, loads
+ * and budgets count the class's full hours, as if there were no Ramadan. Excused as the brief
+ * excuses it: the course's plan names the period in the class's week.
+ */
+export function notMadeUpCuts(plan: Pick<Plan, "classes" | "sections">, byCode: Map<string, CoursePlan>): Map<string, NotMadeUpCut> {
+  const sections = new Map(plan.sections.map((section) => [section.id, section]));
+  const cuts = new Map<string, NotMadeUpCut>();
+  for (const entry of plan.classes) {
+    const cut = entry.shortened;
+    const section = cut ? sections.get(entry.sectionId) : undefined;
+    const course = section ? byCode.get(section.courseCode.toUpperCase()) : undefined;
+    const excused = cut && course ? notMadeUpIn(course, entry.week) : undefined;
+    if (!cut || !excused || excused.label !== cut.label) continue;
+    const held = cuts.get(entry.sectionId) ?? { hours: 0, label: cut.label, ...(cut.icon ? { icon: cut.icon } : {}), for: excused.for };
+    held.hours += cut.minutes / 60;
+    cuts.set(entry.sectionId, held);
+  }
+  return cuts;
+}
+
 // ------------------------------------------------------------------ Groups & CRNs
 
 /** "24", "24 h", "1,5": one number of hours as a row writes it; anything else, null. */
