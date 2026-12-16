@@ -40,6 +40,9 @@ import {
 import { Modal } from "@/components/Modal";
 import { RequisitionCourseEditor } from "@/components/RequisitionCourseEditor";
 import { TeacherBulkActions } from "@/components/TeacherBulkActions";
+import { RequisitionApproval } from "@/components/RequisitionApproval";
+import { REQUISITION_PROGRAMS } from "@/services/requisitionDrafts";
+import { SemesterRequisitions } from "@/components/SemesterRequisitions";
 import { TableFilterBar } from "@/components/TableFilterBar";
 import {
   NewRequisitionDialog,
@@ -109,11 +112,7 @@ import {
 
 const UNFILED = "unfiled";
 const ALL_FOLDERS = "all";
-const PROGRAMS = [
-  "Foundation year in Sciences",
-  "Bachelor in Mathematics, Specialization in Data Science for Artificial Intelligence",
-  "Bachelor in Physics",
-];
+const PROGRAMS = REQUISITION_PROGRAMS;
 const JOB_TITLES = [
   "Part Time Lecturer",
   "Researcher",
@@ -486,6 +485,7 @@ export function TeacherLibrary({
           </>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
+          <SemesterRequisitions className={SECONDARY_BUTTON} onOpenRequisition={onOpenRequisition} onChanged={onChanged} />
           <button
             type="button"
             onClick={() => {
@@ -1475,6 +1475,9 @@ export function RequisitionHistory({
                       >
                         {requisition.label}
                       </button>
+                      <span className="pointer-events-auto mt-1 block">
+                        <RequisitionApproval requisition={requisition} />
+                      </span>
                       {/* Below `sm` the columns fold into one line under the title. */}
                       <span className="mt-0.5 block text-xs text-[#667085] sm:hidden">
                         {[
@@ -2032,6 +2035,10 @@ export function TeacherRequisitionEditor({
               ...current,
               revision: saved.revision,
               updatedAt: saved.updatedAt,
+              // A save that changed the courses, hours or dates may have taken an approval away.
+              approvedAt: saved.approvedAt,
+              approvedBy: saved.approvedBy,
+              approvalLapsedAt: saved.approvalLapsedAt,
             };
             draftRef.current = rebased;
             return rebased;
@@ -2181,6 +2188,18 @@ export function TeacherRequisitionEditor({
             </span>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3">
+            <RequisitionApproval
+              requisition={draft}
+              onChanged={(saved) => {
+                const marks = { approvedAt: saved.approvedAt, approvedBy: saved.approvedBy, approvalLapsedAt: saved.approvalLapsedAt };
+                setDraft((current) => {
+                  if (!current) return current;
+                  const next = { ...current, ...marks };
+                  draftRef.current = next;
+                  return next;
+                });
+              }}
+            />
             <AutoSaveStatus
               state={saveState}
               error={saveError}

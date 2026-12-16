@@ -383,7 +383,8 @@ class TeacherStore:
                 connection.execute(
                     text(
                         """
-                        SELECT id, teacher_id, label, academic_year, revision, created_at, updated_at
+                        SELECT id, teacher_id, label, academic_year, revision, created_at, updated_at,
+                               approved_at, approved_by, approval_lapsed_at
                         FROM teacher_requisitions WHERE teacher_id = :teacher_id
                         ORDER BY academic_year DESC, updated_at DESC
                         """
@@ -412,6 +413,7 @@ class TeacherStore:
             "revision": 1,
             "createdAt": now,
             "updatedAt": now,
+            **NOT_APPROVED,
         }
         with self.engine.begin() as connection:
             connection.execute(
@@ -451,29 +453,160 @@ class TeacherStore:
         current = self.get_requisition(requisition_id)
         if current["revision"] != expected_revision:
             raise RevisionConflict
+        with self.engine.begin() as connection:
+            return self._update_requisition(
+                connection, current, label=label, academic_year=academic_year, content=content
+            )
+
+    def _update_requisition(
+        self, connection: Any, current: dict[str, Any], *, label: str, academic_year: str, content: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Write a requisition's new label, year and content over `current`, inside `connection`.
+
+        An approval does not survive a change to what the Head of Department approved: the
+        courses and their hours, the admin hours, or the contract dates (user, 16 Dec 2026).
+        Renaming it, or changing the year it is filed under, keeps the approval.
+        """
+        now = _timestamp()
         updated = {
             **current,
             "label": label,
             "academicYear": academic_year,
             "content": content,
             "revision": current["revision"] + 1,
-            "updatedAt": _timestamp(),
+            "updatedAt": now,
         }
-        with self.engine.begin() as connection:
-            result = connection.execute(
-                text(
-                    """
-                    UPDATE teacher_requisitions
-                    SET label = :label, academic_year = :academic_year, content_json = CAST(:content_json AS JSONB),
-                        revision = :revision, updated_at = :updated_at
-                    WHERE id = :id AND revision = :expected_revision
-                    """
-                ),
-                {**_requisition_params(updated), "expected_revision": expected_revision},
-            )
+        if current.get("approvedAt") and approval_lapses(current["content"], content):
+            updated.update({"approvedAt": "", "approvedBy": "", "approvalLapsedAt": now})
+        result = connection.execute(
+            text(
+                """
+                UPDATE teacher_requisitions
+                SET label = :label, academic_year = :academic_year, content_json = CAST(:content_json AS JSONB),
+                    revision = :revision, updated_at = :updated_at,
+                    approved_at = :approved_at, approved_by = :approved_by, approval_lapsed_at = :approval_lapsed_at
+                WHERE id = :id AND revision = :expected_revision
+                """
+            ),
+            {**_requisition_params(updated), **_approval_params(updated), "expected_revision": current["revision"]},
+        )
         if result.rowcount != 1:
             raise RevisionConflict
         return updated
+
+    def list_all_requisitions(self) -> list[dict[str, Any]]:
+        """Every teacher's requisitions, whole, for a page that drafts a semester's at once."""
+        with self.engine.connect() as connection:
+            rows = (
+                connection.execute(
+                    text(
+                        """SELECT *, content_json::text AS content_json_text FROM teacher_requisitions
+                           ORDER BY teacher_id, academic_year DESC, updated_at DESC"""
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        return [{**_requisition_summary_from_row(row), "content": json.loads(row["content_json_text"])} for row in rows]
+
+    def save_requisitions(
+        self, *, creates: list[dict[str, Any]], updates: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Several teachers' new and rewritten requisitions, all or none.
+
+        `creates`: teacherId, label, academicYear, content. `updates`: id, expectedRevision,
+        content; the label and year stay as they are. A requisition somebody changed since it
+        was read refuses the whole save, so nothing half-written is left behind.
+        """
+        saved: list[dict[str, Any]] = []
+        with self.engine.begin() as connection:
+            known = {
+                row[0]
+                for row in connection.execute(
+                    text("SELECT id FROM part_time_teachers WHERE id = ANY(:ids)"),
+                    {"ids": [str(entry["teacherId"]) for entry in creates]},
+                )
+            }
+            for entry in creates:
+                if entry["teacherId"] not in known:
+                    raise TeacherNotFound
+                now = _timestamp()
+                record = {
+                    "id": str(uuid4()),
+                    "teacherId": entry["teacherId"],
+                    "label": entry["label"],
+                    "academicYear": entry["academicYear"],
+                    "content": entry["content"],
+                    "revision": 1,
+                    "createdAt": now,
+                    "updatedAt": now,
+                    **NOT_APPROVED,
+                }
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO teacher_requisitions (
+                            id, teacher_id, label, academic_year, content_json, revision, created_at, updated_at
+                        ) VALUES (
+                            :id, :teacher_id, :label, :academic_year, CAST(:content_json AS JSONB), :revision,
+                            :created_at, :updated_at
+                        )
+                        """
+                    ),
+                    _requisition_params(record),
+                )
+                saved.append(record)
+            for entry in updates:
+                row = (
+                    connection.execute(
+                        text(
+                            """SELECT *, content_json::text AS content_json_text FROM teacher_requisitions
+                               WHERE id = :id FOR UPDATE"""
+                        ),
+                        {"id": entry["id"]},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if row is None:
+                    raise RequisitionNotFound
+                current = {**_requisition_summary_from_row(row), "content": json.loads(row["content_json_text"])}
+                if current["revision"] != entry["expectedRevision"]:
+                    raise RevisionConflict
+                saved.append(
+                    self._update_requisition(
+                        connection,
+                        current,
+                        label=current["label"],
+                        academic_year=current["academicYear"],
+                        content=entry["content"],
+                    )
+                )
+        return saved
+
+    def set_approval(self, requisition_id: str, *, approved: bool, actor: str = "") -> dict[str, Any]:
+        """Mark a requisition approved by the Head of Department, or take the mark away.
+
+        Not a revision: an approval changes nothing anybody wrote, so an editor open on the
+        requisition can go on saving without being told it is out of date.
+        """
+        current = self.get_requisition(requisition_id)
+        marks = (
+            {"approvedAt": _timestamp(), "approvedBy": str(actor or "").strip(), "approvalLapsedAt": ""}
+            if approved
+            else dict(NOT_APPROVED)
+        )
+        with self.engine.begin() as connection:
+            connection.execute(
+                text(
+                    """UPDATE teacher_requisitions
+                       SET approved_at = :approved_at, approved_by = :approved_by,
+                           approval_lapsed_at = :approval_lapsed_at
+                       WHERE id = :id"""
+                ),
+                {"id": requisition_id, **_approval_params(marks)},
+            )
+        return {**current, **marks}
 
     def delete_requisition(self, requisition_id: str) -> None:
         self.get_requisition(requisition_id)
@@ -1127,7 +1260,50 @@ def _requisition_summary_from_row(row: Any) -> dict[str, Any]:
         "revision": row["revision"],
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
+        "approvedAt": row["approved_at"],
+        "approvedBy": row["approved_by"],
+        "approvalLapsedAt": row["approval_lapsed_at"],
     }
+
+
+#: A requisition nobody has approved, and nobody has changed after an approval.
+NOT_APPROVED: dict[str, str] = {"approvedAt": "", "approvedBy": "", "approvalLapsedAt": ""}
+
+
+def _approval_params(requisition: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "approved_at": requisition.get("approvedAt") or "",
+        "approved_by": requisition.get("approvedBy") or "",
+        "approval_lapsed_at": requisition.get("approvalLapsedAt") or "",
+    }
+
+
+def approval_lapses(before: Any, after: Any) -> bool:
+    """Whether a change from `before` to `after` touches what the Head of Department approved.
+
+    The course lines (codes, titles, CRNs, levels, hours, class types), the admin lines, and
+    the contract dates. A course line's own id is the editor's and means nothing to anybody.
+    """
+
+    def approved_part(content: Any) -> Any:
+        held = content if isinstance(content, dict) else {}
+
+        def lines(value: Any) -> list[dict[str, Any]]:
+            rows = value if isinstance(value, list) else []
+            return [
+                {key: str(item).strip() for key, item in row.items() if key != "id"}
+                for row in rows
+                if isinstance(row, dict)
+            ]
+
+        return (
+            lines(held.get("courses")),
+            lines(held.get("admin")),
+            str(held.get("contractFrom") or "").strip(),
+            str(held.get("contractTo") or "").strip(),
+        )
+
+    return approved_part(before) != approved_part(after)
 
 
 def _requisition_params(requisition: dict[str, Any]) -> dict[str, Any]:

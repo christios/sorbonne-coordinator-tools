@@ -16,7 +16,23 @@ export type Teacher = {
 };
 
 export type TeacherFolder = { id: string; name: string; parentId: string | null; createdAt: string; updatedAt: string };
-export type TeacherRequisitionSummary = { id: string; teacherId: string; label: string; academicYear: string; revision: number; createdAt: string; updatedAt: string };
+export type TeacherRequisitionSummary = {
+  id: string;
+  teacherId: string;
+  label: string;
+  academicYear: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  /**
+   * The Head of Department's approval (16 Dec 2026): when, and by whom; "" while it is not
+   * approved. `approvalLapsedAt` says when a change to its courses, hours or contract dates
+   * took an approval away. Absent from a server older than the approval.
+   */
+  approvedAt?: string;
+  approvedBy?: string;
+  approvalLapsedAt?: string;
+};
 export type TeacherRequisition = TeacherRequisitionSummary & { content: RequisitionContent };
 export type TeacherInput = Pick<Teacher, "fullName" | "email" | "phone" | "notes"> & {
   taskTemplateIds?: string[];
@@ -73,6 +89,44 @@ export function createTeacherRequisition(teacherId: string, input: RequisitionIn
 export function getTeacherRequisition(id: string): Promise<TeacherRequisition> { return request<TeacherRequisition>(`/teacher-requisitions/${id}`); }
 export function updateTeacherRequisition(requisition: TeacherRequisition): Promise<TeacherRequisition> { return request<TeacherRequisition>(`/teacher-requisitions/${requisition.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedRevision: requisition.revision, label: requisition.label, academicYear: requisition.academicYear, content: requisition.content }) }); }
 export async function deleteTeacherRequisition(id: string): Promise<void> { await emptyRequest(`/teacher-requisitions/${id}`, { method: "DELETE" }); }
+
+/** Every teacher's requisitions, whole, and whether the person signed in may approve them. */
+export async function listEveryRequisition(): Promise<{ items: TeacherRequisition[]; canApprove: boolean }> {
+  return request<{ items: TeacherRequisition[]; canApprove: boolean }>("/teacher-requisitions");
+}
+
+export type NewRequisition = { teacherId: string; label: string; academicYear: string; content: RequisitionContent };
+export type RewrittenRequisition = { id: string; expectedRevision: number; content: RequisitionContent };
+
+/** New requisitions and rewritten ones for several teachers, saved together or not at all. */
+export async function saveRequisitions(input: { creates: NewRequisition[]; updates: RewrittenRequisition[] }): Promise<TeacherRequisition[]> {
+  return (
+    await request<{ items: TeacherRequisition[] }>("/teacher-requisitions/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    })
+  ).items;
+}
+
+/** Requisitions of any teachers as one zip, a form each: "Jane Doe - Semester 2 2026-2027.docx". */
+export async function downloadRequisitionsById(ids: string[], name: string): Promise<void> {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/teacher-requisitions/export`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids, name }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(body.detail ?? `Request failed with status ${response.status}`);
+  }
+  await saveResponse(response, `${name || "requisitions"}.zip`);
+}
+
+/** The Head of Department marks a requisition approved, or takes the mark away. */
+export function setRequisitionApproval(id: string, approved: boolean): Promise<TeacherRequisition> {
+  return request<TeacherRequisition>(`/teacher-requisitions/${id}/approval`, { method: approved ? "POST" : "DELETE" });
+}
 
 /**
  * A labelled link to a time sheet, which lives in OneDrive rather than here.

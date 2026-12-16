@@ -159,6 +159,8 @@ export function PlanSettingsPage({
   const [without, setWithout] = useState(plan.without);
   const [holidays, setHolidays] = useState<HolidayRange[]>(() => holidayRanges(plan.holidays));
   const [periods, setPeriods] = useState<Held[]>(() => startPeriods.map(held));
+  const [requisitionFrom, setRequisitionFrom] = useState(plan.requisitionFrom ?? "");
+  const [requisitionTo, setRequisitionTo] = useState(plan.requisitionTo ?? "");
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState("");
 
@@ -181,10 +183,21 @@ export function PlanSettingsPage({
     without,
     holidays: holidayDays(holidays),
     periods: periods.map((each) => each.period),
+    requisitionFrom,
+    requisitionTo,
   };
   const dirty =
     JSON.stringify(settings) !==
-      JSON.stringify({ name: plan.name, weekOne: plan.weekOne, weeks: plan.weeks, without: plan.without, holidays: holidayDays(holidayRanges(plan.holidays)), periods: startPeriods }) ||
+      JSON.stringify({
+        name: plan.name,
+        weekOne: plan.weekOne,
+        weeks: plan.weeks,
+        without: plan.without,
+        holidays: holidayDays(holidayRanges(plan.holidays)),
+        periods: startPeriods,
+        requisitionFrom: plan.requisitionFrom ?? "",
+        requisitionTo: plan.requisitionTo ?? "",
+      }) ||
     short.trim() !== savedShort ||
     payDay !== savedPayDay;
 
@@ -192,6 +205,8 @@ export function PlanSettingsPage({
   const problems = [
     !weekOne ? "Set Week 1." : "",
     weeks < 1 ? "Say how many teaching weeks it has." : "",
+    Boolean(requisitionFrom) !== Boolean(requisitionTo) ? "Give the requisition period both its first and its last day." : "",
+    requisitionFrom && requisitionTo && requisitionTo < requisitionFrom ? "The requisition period ends before it starts." : "",
     ...holidays.map((range, index) => {
       const problem = rangeProblem(range);
       return problem ? `Holiday ${range.label || index + 1}: ${problem.charAt(0).toLowerCase()}${problem.slice(1)}` : "";
@@ -497,6 +512,23 @@ export function PlanSettingsPage({
               />
             </div>
             <span className="text-xs text-[#667085]">What a part-time claim covers: now {periodLabel(periodContaining(new Date(), payDay))}.</span>
+          </Card>
+
+          <Card title="Requisition period">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <DateField
+                label="From"
+                value={requisitionFrom}
+                onChange={(from) => {
+                  setRequisitionFrom(from);
+                  if (from && (!requisitionTo || requisitionTo < from)) setRequisitionTo(from);
+                }}
+              />
+              <DateField label="To" value={requisitionTo} onChange={setRequisitionTo} />
+            </div>
+            <span className="text-xs text-[#667085]">
+              The contract dates of the part-time teachers' requisitions drafted for this semester on Part-time Teachers.
+            </span>
           </Card>
         </div>
 

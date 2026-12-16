@@ -103,6 +103,9 @@ class SettingsInput(BaseModel):
     holidays: list[Holiday] = Field(default_factory=list, max_length=400)
     # Absent from a page that does not edit them: the periods there are stay.
     periods: list[Period] | None = Field(default=None, max_length=100)
+    # The days part-time teachers' requisitions run; absent, the ones there are stay.
+    requisitionFrom: str | None = Field(default=None, max_length=10)
+    requisitionTo: str | None = Field(default=None, max_length=10)
 
 
 class SeriesInput(BaseModel):

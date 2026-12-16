@@ -313,3 +313,25 @@ describe("a period's shorter sessions (7 Dec 2026)", () => {
     expect(screen.getByRole("button", { name: "Fold Ramadan" }).textContent).not.toContain("no need to make up");
   });
 });
+
+describe("the requisition period", () => {
+  it("is kept with the semester and saved with the rest", () => {
+    const { onSave } = page({
+      ...BARE,
+      holidays: [{ date: "2027-03-31", label: "Eid al-Fitr" }],
+      requisitionFrom: "2027-01-25",
+      requisitionTo: "2027-05-31",
+    });
+    expect(screen.getByRole("heading", { name: "Requisition period" })).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("Eid al-Fitr"), { target: { value: "Eid" } });
+    save();
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ requisitionFrom: "2027-01-25", requisitionTo: "2027-05-31" }));
+  });
+
+  it("is saved empty for a semester that has none", () => {
+    const { onSave } = page({ ...BARE, holidays: [{ date: "2027-03-31", label: "Eid al-Fitr" }] });
+    fireEvent.change(screen.getByPlaceholderText("Eid al-Fitr"), { target: { value: "Eid" } });
+    save();
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ requisitionFrom: "", requisitionTo: "" }));
+  });
+});

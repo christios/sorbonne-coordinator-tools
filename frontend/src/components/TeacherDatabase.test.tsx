@@ -162,10 +162,18 @@ describe("PhoneField", () => {
   });
 });
 
+// A card's approval tag asks who may approve, so the cards need a query client around them.
+const renderWithClient = (ui: Parameters<typeof render>[0]) =>
+  render(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>
+    ),
+  });
+
 describe("RequisitionHistory", () => {
   it("opens a requisition when the coordinator clicks anywhere on its card outside its controls", () => {
     const onOpen = vi.fn();
-    render(
+    renderWithClient(
       <RequisitionHistory
         requisitions={[
           {
@@ -191,7 +199,7 @@ describe("RequisitionHistory", () => {
   });
 
   it("shows outlined requisition items and filters them by label or academic year", () => {
-    render(
+    renderWithClient(
       <RequisitionHistory
         requisitions={[
           {
@@ -236,7 +244,7 @@ describe("RequisitionHistory", () => {
 
   it("lets the coordinator rename a requisition directly from its history card", async () => {
     const onRename = vi.fn();
-    render(
+    renderWithClient(
       <RequisitionHistory
         requisitions={[
           {

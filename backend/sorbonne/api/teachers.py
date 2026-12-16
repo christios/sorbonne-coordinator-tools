@@ -21,6 +21,8 @@ from sorbonne.api.timesheets import get_closures, get_intake
 from sorbonne.services import coordinator_directory
 from sorbonne.services.time_sheet_closures import TimeSheetClosures
 from sorbonne.services.time_sheet_intake import TimeSheetIntake
+from sorbonne.services.account_access import HOD, AccountAccess, account_access
+from sorbonne.services.department_roles import DepartmentRoles
 from sorbonne.services.requisition_export import build_requisition_docx
 from sorbonne.services.pay_rates import with_pay
 from sorbonne.services.teacher_store import (
@@ -99,6 +101,35 @@ class BulkRequisitionExportRequest(BaseModel):
     """Whose requisitions to put in the zip: everything each of these teachers has."""
 
     teacherIds: list[str] = Field(min_length=1, max_length=200)
+
+
+class NewRequisitionInput(BaseModel):
+    """A requisition drafted for a teacher, saved as it stands."""
+
+    teacherId: str = Field(min_length=1, max_length=80)
+    label: str = Field(min_length=1, max_length=160)
+    academicYear: str = Field(min_length=1, max_length=20)
+    content: dict[str, Any]
+
+
+class RewrittenRequisitionInput(BaseModel):
+    """A filed requisition's content rewritten from the planning; its label and year stay."""
+
+    id: str = Field(min_length=1, max_length=80)
+    expectedRevision: int = Field(ge=1)
+    content: dict[str, Any]
+
+
+class SaveRequisitionsRequest(BaseModel):
+    creates: list[NewRequisitionInput] = Field(default_factory=list, max_length=300)
+    updates: list[RewrittenRequisitionInput] = Field(default_factory=list, max_length=300)
+
+
+class RequisitionIdsRequest(BaseModel):
+    """Requisitions of any teachers, to put in one zip."""
+
+    ids: list[str] = Field(min_length=1, max_length=300)
+    name: str = Field(default="", max_length=120)
 
 
 class UpdateTeacherRequisitionRequest(BaseModel):
@@ -548,6 +579,140 @@ def delete_teacher_time_sheet(
     return Response(status_code=204)
 
 
+def get_account_access() -> AccountAccess:
+    return account_access()
+
+
+def can_approve(request: Request, access: AccountAccess, store: TeacherStore) -> bool:
+    """Whether the person signed in may mark requisitions approved: the Head of Department.
+
+    An account given the Head of Department's role in Students and Timetables, or the person
+    named Head of Department in Settings, by the address they sign in with. Not every
+    administrator: the mark says the Head of Department saw it (user, 16 Dec 2026).
+    """
+    email = str(getattr(getattr(request.state, "staff_user", None), "email", "") or "").strip().casefold()
+    if not email:
+        return False
+    if access.apps_for(email).get("database") == HOD:
+        return True
+    head = DepartmentRoles(store.engine).head()
+    return email == str(head.get("email") or "").strip().casefold()
+
+
+@requisition_router.get("")
+def list_every_requisition(
+    request: Request,
+    store: TeacherStore = Depends(get_store),
+    access: AccountAccess = Depends(get_account_access),
+) -> dict[str, Any]:
+    """Every teacher's requisitions, whole: what a semester's are drafted beside."""
+    return {"items": store.list_all_requisitions(), "canApprove": can_approve(request, access, store)}
+
+
+@requisition_router.post("/batch")
+def save_requisitions(request: SaveRequisitionsRequest, store: TeacherStore = Depends(get_store)) -> dict[str, Any]:
+    """New requisitions and rewritten ones for several teachers, saved together or not at all."""
+    try:
+        saved = store.save_requisitions(
+            creates=[
+                {
+                    "teacherId": entry.teacherId,
+                    "label": entry.label.strip(),
+                    "academicYear": entry.academicYear.strip(),
+                    "content": entry.content,
+                }
+                for entry in request.creates
+            ],
+            updates=[
+                {"id": entry.id, "expectedRevision": entry.expectedRevision, "content": entry.content}
+                for entry in request.updates
+            ],
+        )
+    except TeacherNotFound as exc:
+        raise HTTPException(
+            status_code=404, detail="One of these teachers is no longer in Part-time Teachers."
+        ) from exc
+    except RequisitionNotFound as exc:
+        raise HTTPException(status_code=404, detail="One of these requisitions was deleted.") from exc
+    except RevisionConflict as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "One of these requisitions changed since you opened the list. Nothing was saved; reload and try again."
+            ),
+        ) from exc
+    return {"items": saved}
+
+
+@requisition_router.post("/export")
+def export_requisitions_by_id(
+    request: RequisitionIdsRequest,
+    background_tasks: BackgroundTasks,
+    store: TeacherStore = Depends(get_store),
+) -> FileResponse:
+    """Requisitions of any teachers, one zip, a form each at its top: "Jane Doe - Semester 2 2026-2027.docx"."""
+    wanted = list(dict.fromkeys(request.ids))
+    try:
+        chosen = [store.get_requisition(identifier) for identifier in wanted]
+        teachers = {entry["teacherId"]: store.get_teacher(entry["teacherId"]) for entry in chosen}
+    except (RequisitionNotFound, TeacherNotFound) as exc:
+        raise HTTPException(status_code=404, detail="One of these requisitions was deleted.") from exc
+    with NamedTemporaryFile(prefix="scen-requisitions-", suffix=".zip", delete=False) as file:
+        bundle_path = Path(file.name)
+    background_tasks.add_task(bundle_path.unlink, missing_ok=True)
+    used: set[str] = set()
+    with TemporaryDirectory() as workspace, ZipFile(bundle_path, "w", ZIP_DEFLATED) as bundle:
+        for requisition in chosen:
+            teacher = teachers[requisition["teacherId"]]
+            document = Path(workspace) / f"{uuid4()}.docx"
+            build_requisition_docx({**requisition, "employeeName": teacher["fullName"]}, document)
+            stem = _plain_name(f"{teacher['fullName']} - {requisition['label']} {requisition['academicYear']}")
+            name, count = f"{stem}.docx", 1
+            while name in used:
+                count += 1
+                name = f"{stem} ({count}).docx"
+            used.add(name)
+            bundle.write(document, arcname=name)
+    return FileResponse(
+        bundle_path,
+        media_type="application/zip",
+        filename=f"{_plain_name(request.name) or 'requisitions'}.zip",
+        background=background_tasks,
+    )
+
+
+@requisition_router.post("/{requisition_id}/approval")
+def approve_requisition(
+    requisition_id: str,
+    request: Request,
+    store: TeacherStore = Depends(get_store),
+    access: AccountAccess = Depends(get_account_access),
+) -> dict[str, Any]:
+    return _set_approval(requisition_id, request, store, access, approved=True)
+
+
+@requisition_router.delete("/{requisition_id}/approval")
+def unapprove_requisition(
+    requisition_id: str,
+    request: Request,
+    store: TeacherStore = Depends(get_store),
+    access: AccountAccess = Depends(get_account_access),
+) -> dict[str, Any]:
+    return _set_approval(requisition_id, request, store, access, approved=False)
+
+
+def _set_approval(
+    requisition_id: str, request: Request, store: TeacherStore, access: AccountAccess, *, approved: bool
+) -> dict[str, Any]:
+    if not can_approve(request, access, store):
+        raise HTTPException(status_code=403, detail="Only the Head of Department can approve requisitions.")
+    actor = str(getattr(getattr(request.state, "staff_user", None), "email", "") or "")
+    try:
+        return store.set_approval(requisition_id, approved=approved, actor=actor)
+    except RequisitionNotFound as exc:
+        raise HTTPException(status_code=404, detail="Requisition not found.") from exc
+
+
 @requisition_router.get("/{requisition_id}")
 def get_requisition(requisition_id: str, store: TeacherStore = Depends(get_store)) -> dict[str, Any]:
     try:
@@ -651,6 +816,12 @@ def export_teacher_requisitions(
         filename=f"{_safe_stem(teacher['fullName'])}-requisitions.zip",
         background=background_tasks,
     )
+
+
+def _plain_name(name: str) -> str:
+    """A name as a file can carry it: its spaces and accents kept, what a file system refuses taken out."""
+    kept = "".join("-" if character in '\\/:*?"<>|' or not character.isprintable() else character for character in name)
+    return " ".join(kept.split()).strip(" .-")
 
 
 def _safe_stem(name: str) -> str:

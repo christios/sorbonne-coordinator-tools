@@ -21,6 +21,9 @@ export type PlanSummary = {
   name: string;
   weekOne: string;
   weeks: number;
+  /** The days part-time teachers' requisitions for the semester run; "" until set. Absent from an older server. */
+  requisitionFrom?: string;
+  requisitionTo?: string;
   sections: number;
   series: number;
 };
@@ -207,6 +210,9 @@ export type Plan = {
   holidays: Holiday[];
   /** Absent from a server older than the periods. */
   periods?: Period[];
+  /** The days part-time teachers' requisitions for the semester run; "" until set (16 Dec 2026). */
+  requisitionFrom?: string;
+  requisitionTo?: string;
   updatedAt: string;
   updatedBy: string;
   sections: PlanSection[];
@@ -216,7 +222,7 @@ export type Plan = {
   skipped: (PlanClass & { holiday: string })[];
 };
 
-export type PlanSettings = Pick<Plan, "name" | "weekOne" | "weeks" | "without" | "holidays" | "periods">;
+export type PlanSettings = Pick<Plan, "name" | "weekOne" | "weeks" | "without" | "holidays" | "periods" | "requisitionFrom" | "requisitionTo">;
 
 export type Scope = "one" | "following" | "all";
 

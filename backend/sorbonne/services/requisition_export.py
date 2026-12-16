@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from copy import deepcopy
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,8 @@ _FONT = "Arial"
 _FONT_HALF_POINTS = "16"
 _COLOUR = "474A4C"
 _CLONED_SDT_ID_BASE = 900000000
+#: Abu Dhabi keeps UTC+4 all year, so no time-zone database is needed to name the day.
+_ABU_DHABI = timezone(timedelta(hours=4))
 
 
 def build_requisition_docx(requisition: dict[str, Any], output_path: Path) -> None:
@@ -44,9 +47,28 @@ def build_requisition_docx(requisition: dict[str, Any], output_path: Path) -> No
     _set_checkbox(employee_type, 1, part_time)
 
     _fill_courses(_table_with(body, "Subject Code"), lines)
+    approved = approval_day(requisition.get("approvedAt"))
+    if approved:
+        # The Head of Department's column of the approval table; the signature stays theirs to give.
+        approvals = _table_with(body, "Head of Department")
+        _set_cell(_cells(_row_with(approvals, "Date"))[1], _display_date(approved))
     _normalise_content_controls(body)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     document.save(output_path)
+
+
+def approval_day(approved_at: Any) -> str:
+    """The day, in Abu Dhabi, a requisition was approved on: "2026-12-16"; "" when it is not approved."""
+    stamp = _text(approved_at)
+    if not stamp:
+        return ""
+    try:
+        moment = datetime.fromisoformat(stamp)
+    except ValueError:
+        return stamp[:10] if re.fullmatch(r"\d{4}-\d{2}-\d{2}.*", stamp) else ""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(_ABU_DHABI).date().isoformat()
 
 
 def total_hours(courses: Any) -> str:

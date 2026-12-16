@@ -82,6 +82,15 @@ export type LoadSection = {
   label: string;
   crn: string;
   teacherId: string;
+  /**
+   * The teacher chosen on the section in Groups & CRNs, and nobody for a written name alone:
+   * what a part-time teacher's requisition is drafted from (16 Dec 2026). Absent from older rows.
+   */
+  chosenTeacherId?: string;
+  /** Its group's id, so a shared set's class can be placed by the cohorts of its students. */
+  groupId?: string;
+  /** "Pre-Calculus 1 G.2-TD": the section as the timetable workbook names it. */
+  sectionName?: string;
   /** Empty when nobody teaches it yet. */
   teacher: string;
   status: StaffStatus | "";
@@ -192,6 +201,9 @@ export function loadSections(
           label: `${set.scope.code} ${group}`.trim() + part,
           crn: section.crn.trim(),
           teacherId: record?.id ?? section.teacherId,
+          chosenTeacherId: section.teacherId && byId.has(section.teacherId) ? section.teacherId : "",
+          groupId: row.group.id,
+          sectionName: `${card.name || card.code} G.${row.group.label}-${row.course.component || row.scope.code}`,
           teacher: teacher.trim(),
           status: staffStatusOf(record),
           kind: kindOf(row.course.component || row.scope.code),

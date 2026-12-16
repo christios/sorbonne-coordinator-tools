@@ -107,6 +107,18 @@ Important frontend boundaries:
   may name cohorts that needn't make the time up (`noMakeUp`, Foundation Year): a course every one
   of whose cohorts is named (`CoursePlan.notMadeUp`) still has its sessions shortened, but its
   hours count them at the usual length, so nothing is short or asked to be made up.
+- **2026-12-16 — A semester's part-time requisitions** (migration `0107`): Part-time Teachers →
+  Export requisitions drafts one requisition per linked part-timer per semester from the sections
+  *chosen* for them in Groups & CRNs (never a written name), read as Teaching loads reads them
+  (`requisitionDrafts.ts`). Contract dates come from the semester's Requisition period in
+  Semester settings (`plan_terms.requisition_from/_to`); nothing new is drafted until it is set.
+  A requisition filed in the semester (by its dates) is never changed unasked: where the
+  planning differs, the row asks for Extra hours (a new requisition for what is uncovered),
+  Update filed (rewrites its course lines; only when one is filed) or Leave. Only ticked rows
+  are saved, on Save to profiles or Save and download (a flat zip of the approved forms). The
+  Head of Department (the `hod` role, or the person named in Settings) marks a requisition
+  approved: a tag that never blocks an export, dropped by any change to its courses, hours or
+  contract dates, and printed as the date in the form's Head of Department box.
 - History controls belong inside the shared field/control layout. Do not manually position an icon beside individual text fields.
 - Legacy syllabus history can require a parent-path fallback for migrated structured data; preserve that compatibility in the store.
 - The teacher database was created by migration `0007`, which intentionally removed legacy requisition and requisition-folder data. Treat later destructive data migrations with the same explicit care.

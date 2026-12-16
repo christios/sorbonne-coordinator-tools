@@ -881,3 +881,30 @@ def test_a_class_shortened_by_hand_to_the_periods_length_is_read_as_shortened_by
     week_one = next(entry for entry in client.get(f"{AT}/{TERM}").json()["classes"] if entry["week"] == 1)
     assert week_one["endsAt"] == "12:15"
     assert "shortened" not in week_one
+
+
+def test_a_semester_keeps_the_days_its_requisitions_run(client: TestClient):
+    """Part-time teachers' requisitions take their contract dates from here (user, 16 Dec 2026)."""
+    assert client.post(AT, json={"termCode": TERM, "name": "Semester 2 2026-27"}).status_code == 201
+    settled = client.put(
+        f"{AT}/{TERM}/settings",
+        json={"name": "Semester 2 2026-27", "requisitionFrom": "2027-01-25", "requisitionTo": "2027-05-31"},
+    )
+    assert settled.status_code == 200, settled.text
+    assert (settled.json()["requisitionFrom"], settled.json()["requisitionTo"]) == ("2027-01-25", "2027-05-31")
+    listed = next(plan for plan in client.get(AT).json()["plans"] if plan["termCode"] == TERM)
+    assert (listed["requisitionFrom"], listed["requisitionTo"]) == ("2027-01-25", "2027-05-31")
+    # A page that does not edit it leaves it be.
+    again = client.put(f"{AT}/{TERM}/settings", json={"name": "Semester 2 2026-27", "weeks": 14}).json()
+    assert again["requisitionTo"] == "2027-05-31"
+    # Both days or neither, the first before the last.
+    half = client.put(
+        f"{AT}/{TERM}/settings", json={"name": "S2", "requisitionFrom": "2027-01-25", "requisitionTo": ""}
+    )
+    assert half.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    backwards = client.put(
+        f"{AT}/{TERM}/settings", json={"name": "S2", "requisitionFrom": "2027-05-31", "requisitionTo": "2027-01-25"}
+    )
+    assert backwards.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    cleared = client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "requisitionFrom": "", "requisitionTo": ""})
+    assert (cleared.json()["requisitionFrom"], cleared.json()["requisitionTo"]) == ("", "")

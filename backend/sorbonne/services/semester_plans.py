@@ -161,6 +161,26 @@ def _monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
+def _requisition_period(given_from: Any, given_to: Any) -> tuple[str, str] | None:
+    """The semester's requisition period as saved: both days, or neither.
+
+    None when the page saving the settings says nothing of it, so the period there is stays.
+    """
+    if given_from is None and given_to is None:
+        return None
+    start = str(given_from or "").strip()
+    end = str(given_to or "").strip()
+    if not start and not end:
+        return ("", "")
+    if not start or not end:
+        raise InvalidPlan("A requisition period needs both its first and its last day.")
+    first = _iso_day(start, "The requisition period's first day")
+    last = _iso_day(end, "The requisition period's last day")
+    if last < first:
+        raise InvalidPlan("The requisition period ends before it starts.")
+    return (first.isoformat(), last.isoformat())
+
+
 def _iso_day(value: object, label: str) -> date:
     raw = str(value or "").strip()
     try:
@@ -767,7 +787,7 @@ class PlanStore:
     def plans(self) -> list[dict[str, Any]]:
         with self.engine.connect() as connection:
             rows = connection.execute(
-                text("""SELECT t.term_code, t.name, t.week_one, t.weeks,
+                text("""SELECT t.term_code, t.name, t.week_one, t.weeks, t.requisition_from, t.requisition_to,
                                (SELECT count(*) FROM plan_sections s WHERE s.term_code = t.term_code) AS sections,
                                (SELECT count(*) FROM plan_series r WHERE r.term_code = t.term_code) AS series
                         FROM plan_terms t ORDER BY t.term_code DESC""")
@@ -779,6 +799,8 @@ class PlanStore:
                     "name": row["name"],
                     "weekOne": row["week_one"],
                     "weeks": row["weeks"],
+                    "requisitionFrom": row["requisition_from"],
+                    "requisitionTo": row["requisition_to"],
                     "sections": row["sections"],
                     "series": row["series"],
                 }
@@ -882,6 +904,9 @@ class PlanStore:
             "holidays": json.loads(row["holidays"] or "[]"),
             # Stretches binding everybody, beside the holidays: Ramadan, when classes end early.
             "periods": json.loads(row["periods"] or "[]"),
+            # The days part-time teachers' requisitions for the semester run (16 Dec 2026).
+            "requisitionFrom": row["requisition_from"],
+            "requisitionTo": row["requisition_to"],
             "updatedAt": row["updated_at"],
             "updatedBy": row["updated_by"],
         }
@@ -931,11 +956,15 @@ class PlanStore:
             holidays[day] = _short(entry.get("label"), "holiday's name")
         given_periods = fields.get("periods")
         periods = None if given_periods is None else [_period(entry) for entry in given_periods[:MOST_PERIODS]]
+        requisition = _requisition_period(fields.get("requisitionFrom"), fields.get("requisitionTo"))
         with self.engine.begin() as connection:
             term = self._term(connection, term_code)
             if periods is None:
                 # Settings saved by a page that says nothing of periods keep the ones there are.
                 periods = term["periods"]
+            if requisition is None:
+                # And the same for the requisition period.
+                requisition = (term["requisitionFrom"], term["requisitionTo"])
             longest = connection.execute(
                 text("SELECT weeks FROM plan_series WHERE term_code = :term"), {"term": term_code}
             ).scalars()
@@ -947,8 +976,9 @@ class PlanStore:
                 )
             connection.execute(
                 text("""UPDATE plan_terms SET name = :name, week_one = :week_one, weeks = :weeks,
-                            without = :without, holidays = :holidays, periods = :periods, updated_at = :at,
-                            updated_by = :by
+                            without = :without, holidays = :holidays, periods = :periods,
+                            requisition_from = :requisition_from, requisition_to = :requisition_to,
+                            updated_at = :at, updated_by = :by
                         WHERE term_code = :term"""),
                 {
                     "term": term_code,
@@ -958,6 +988,8 @@ class PlanStore:
                     "without": json.dumps(without),
                     "holidays": json.dumps([{"date": day, "label": label} for day, label in sorted(holidays.items())]),
                     "periods": json.dumps(periods),
+                    "requisition_from": requisition[0],
+                    "requisition_to": requisition[1],
                     "at": _now(),
                     "by": actor,
                 },
