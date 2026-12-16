@@ -10,14 +10,13 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Download, FileStack, Link2, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FileStack, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
 import { ClockHours } from "@/components/ClockHours";
 import { Modal } from "@/components/Modal";
-import { RequisitionApproval } from "@/components/RequisitionApproval";
-import { useCanApproveRequisitions } from "@/components/useCanApproveRequisitions";
-import { approvalLink, approvalState } from "@/services/requisitionApproval";
+import { ApprovalTag } from "@/components/RequisitionApproval";
+import { RequisitionLinesTable } from "@/components/RequisitionLinesTable";
 import { SelectMenu } from "@/components/SelectMenu";
 import { useCoursePrograms } from "@/components/useCoursePrograms";
 import { useRemembered } from "@/components/useRemembered";
@@ -37,7 +36,6 @@ import {
   type DraftRow,
   type DraftSection,
 } from "@/services/requisitionDrafts";
-import type { CourseRow } from "@/services/requisitions";
 import { fetchPlans } from "@/services/semesterPlans";
 import { ALL_COHORTS, fetchCohorts, fetchCourseCards } from "@/services/studentDatabase";
 import {
@@ -104,101 +102,19 @@ function Gaps({ sections, program }: { sections: DraftSection[]; program: string
   );
 }
 
-const CELL = "border-b border-[#eef1f5] px-2 py-1 align-top";
-
-/** A requisition's course lines, as the form lists them. */
-function LinesTable({ lines, muted = false }: { lines: CourseRow[]; muted?: boolean }) {
-  if (!lines.length) return <p className="text-xs text-[#667085]">No course lines.</p>;
-  return (
-    <div className="overflow-x-auto rounded-md border border-[#e4e8ef] bg-white">
-      <table className={`w-full border-separate border-spacing-0 text-xs ${muted ? "text-[#667085]" : "text-[#344054]"}`}>
-        <thead>
-          <tr className="bg-[#f8fafc] text-left text-[11px] font-semibold text-[#475467]">
-            <th className={CELL}>CRN</th>
-            <th className={CELL}>Code</th>
-            <th className={CELL}>Level</th>
-            <th className={CELL}>Section</th>
-            <th className={`${CELL} text-right`}>Hours</th>
-            <th className={CELL}>Type</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((line) => (
-            <tr key={line.id}>
-              <td className={`${CELL} tabular-nums`}>{line.crn}</td>
-              <td className={`${CELL} whitespace-nowrap`}>{line.courseCode || [line.subjectCode, line.courseNumber].filter(Boolean).join("-")}</td>
-              <td className={`${CELL} whitespace-nowrap`}>
-                {line.level || <span className="font-semibold text-[#8a6116]">Not set</span>}
-              </td>
-              <td className={CELL}>{line.title}</td>
-              <td className={`${CELL} text-right`}>
-                <ClockHours hours={Number(String(line.hours).replace(",", ".")) || 0} />
-              </td>
-              <td className={CELL}>{line.classType}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-export function SemesterRequisitions({
-  className,
-  onChanged,
-  linkedSemester = "",
-  onLinkClosed,
-}: {
-  className: string;
-  onChanged?: () => void;
-  /** A semester a link asked for, opened on its requisitions waiting for approval. */
-  linkedSemester?: string;
-  onLinkClosed?: () => void;
-}) {
-  const [open, setOpen] = useState(Boolean(linkedSemester));
-  useEffect(() => {
-    if (linkedSemester) setOpen(true);
-  }, [linkedSemester]);
+export function SemesterRequisitions({ className, onChanged }: { className: string; onChanged?: () => void }) {
+  const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className}>
         <FileStack size={16} /> Export requisitions
       </button>
-      {open ? (
-        <SemesterRequisitionsDialog
-          key={linkedSemester || "button"}
-          initialSemester={linkedSemester}
-          initialView={linkedSemester ? "waiting" : "all"}
-          onClose={() => {
-            setOpen(false);
-            // The link has been followed: the address goes back to the page itself.
-            if (linkedSemester) onLinkClosed?.();
-          }}
-          onChanged={onChanged}
-        />
-      ) : null}
+      {open ? <SemesterRequisitionsDialog onClose={() => setOpen(false)} onChanged={onChanged} /> : null}
     </>
   );
 }
 
-type View = "all" | "waiting";
-
-/** A filed requisition the Head of Department has not approved, or approved before a change. */
-function awaitsApproval(row: DraftRow): boolean {
-  return row.kind === "filed" && approvalState(row.requisition) !== "approved";
-}
-
-function SemesterRequisitionsDialog({
-  onClose,
-  onChanged,
-  initialSemester = "",
-  initialView = "all",
-}: {
-  onClose: () => void;
-  onChanged?: () => void;
-  initialSemester?: string;
-  initialView?: View;
-}) {
+function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
   const client = useQueryClient();
   const catalogues = useQuery({ queryKey: ["course-cards"], queryFn: fetchCourseCards });
   const terms = useQuery({ queryKey: ["timetable-terms"], queryFn: fetchTimetableTerms, retry: false });
@@ -218,12 +134,7 @@ function SemesterRequisitionsDialog({
     const linked = links.data?.[headerTerm];
     return semesters.find((plan) => plan.semesterId === headerTerm || (linked && plan.termCode === linked))?.semesterId ?? "";
   }, [semesters, links.data, headerTerm]);
-  // The Head of Department is who the link is for; they are not offered it.
-  const canApprove = useCanApproveRequisitions();
-  const [chosen, setChosen] = useState(initialSemester);
-  const [view, setView] = useState<View>(initialView);
-  // "copied" once the link is on the clipboard; "shown" where the browser refused it, so it can be copied by hand.
-  const [shared, setShared] = useState<"" | "copied" | "shown">("");
+  const [chosen, setChosen] = useState("");
   const semesterId = chosen || fromHeader || semesters[semesters.length - 1]?.semesterId || "";
   const plan = semesters.find((entry) => entry.semesterId === semesterId) ?? null;
 
@@ -289,7 +200,6 @@ function SemesterRequisitionsDialog({
 
   // Another semester starts afresh.
   useEffect(() => {
-    setShared("");
     setTicked(new Set());
     setChoices({});
     setOpened(new Set());
@@ -308,15 +218,9 @@ function SemesterRequisitionsDialog({
   }, [drafts]);
 
   const needle = search.trim().toLowerCase();
-  const waitingCount = (drafts?.teachers ?? []).flatMap((teacher) => teacher.rows).filter(awaitsApproval).length;
   const shown = useMemo(
-    () =>
-      (drafts?.teachers ?? [])
-        .filter((teacher) => !needle || teacher.name.toLowerCase().includes(needle))
-        // Waiting for approval: each teacher's filed requisitions the HoD has still to approve.
-        .map((teacher) => (view === "waiting" ? { ...teacher, rows: teacher.rows.filter(awaitsApproval) } : teacher))
-        .filter((teacher) => teacher.rows.length),
-    [drafts, needle, view],
+    () => (drafts?.teachers ?? []).filter((teacher) => !needle || teacher.name.toLowerCase().includes(needle)),
+    [drafts, needle],
   );
   const order = shown.flatMap((teacher) => teacher.rows).filter((row) => tickable(row, choices[row.key])).map((row) => row.key);
   // What is on screen: a save or a download only ever acts on rows the person can see.
@@ -416,58 +320,6 @@ function SemesterRequisitionsDialog({
               Requisition period {formatDay(plan.requisitionFrom)} to {formatDay(plan.requisitionTo)}, from Semester settings
             </p>
           ) : null}
-          <div className="ml-auto flex flex-wrap items-center gap-2 pb-1">
-            <div role="tablist" aria-label="Which requisitions" className="inline-flex overflow-hidden rounded-md border border-[#b7bec8] text-sm font-semibold">
-              {(
-                [
-                  ["all", "Everything"],
-                  ["waiting", `Waiting for approval (${waitingCount})`],
-                ] as const
-              ).map(([value, label], index) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={view === value}
-                  onClick={() => setView(value)}
-                  className={`px-3 py-1.5 ${index ? "border-l border-[#b7bec8]" : ""} ${view === value ? CHOICE_ON : CHOICE_OFF}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {plan && !canApprove ? (
-              <button
-                type="button"
-                onClick={() => {
-                  const writing = navigator.clipboard?.writeText(approvalLink(plan.semesterId));
-                  if (!writing) setShared("shown");
-                  else
-                    writing.then(
-                      () => setShared("copied"),
-                      () => setShared("shown"),
-                    );
-                }}
-                title="A link that opens this semester's requisitions waiting for approval"
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#b7bec8] bg-white px-3 py-1.5 text-sm font-semibold text-[#1f4e79] hover:bg-[#f2f7fb]"
-              >
-                <Link2 size={15} aria-hidden="true" /> {shared === "copied" ? "Link copied" : "Copy link for the HoD"}
-              </button>
-            ) : null}
-          </div>
-          {shared === "shown" && plan ? (
-            <label className="flex w-full items-center gap-2 text-sm text-[#475467]">
-              <span className="shrink-0">Copy this link for the HoD:</span>
-              <input
-                readOnly
-                autoFocus
-                aria-label="Link for the HoD"
-                value={approvalLink(plan.semesterId)}
-                onFocus={(event) => event.currentTarget.select()}
-                className="h-8 min-w-0 flex-1 rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2 text-xs text-[#344054]"
-              />
-            </label>
-          ) : null}
         </div>
       }
       footer={
@@ -563,11 +415,7 @@ function SemesterRequisitionsDialog({
 
           {!shown.length ? (
             <p className="py-4 text-sm text-[#667085]">
-              {needle
-                ? "No teacher by that name."
-                : view === "waiting"
-                  ? "Nothing is waiting for approval in this semester."
-                  : "Groups & CRNs chooses no linked part-time teacher in this semester, and none has a requisition in it."}
+              {needle ? "No teacher by that name." : "Groups & CRNs chooses no linked part-time teacher in this semester, and none has a requisition in it."}
             </p>
           ) : (
             <ul className="grid">
@@ -690,7 +538,7 @@ function DraftLine({
         <Gaps sections={row.sections} program={row.content.program} />
         {opened ? (
           <div className="ml-12">
-            <LinesTable lines={row.content.courses} />
+            <RequisitionLinesTable lines={row.content.courses} />
           </div>
         ) : null}
       </li>
@@ -706,7 +554,8 @@ function DraftLine({
           {opener}
           <span className="text-sm font-medium text-[#171717]">{row.requisition.label}</span>
           <span className={FILED_PILL}>Filed</span>
-          <RequisitionApproval requisition={row.requisition} />
+          {/* Read only: approving is done in Approvals. */}
+          <ApprovalTag requisition={row.requisition} />
           <span className="ml-auto flex items-center gap-2 text-sm">
             <ClockHours hours={row.hours} className="font-semibold text-[#1f4e79]" />
             <span className="text-xs text-[#667085]">
@@ -716,7 +565,7 @@ function DraftLine({
         </div>
         {opened ? (
           <div className="ml-12">
-            <LinesTable lines={lines} />
+            <RequisitionLinesTable lines={lines} />
           </div>
         ) : null}
       </li>
@@ -762,18 +611,18 @@ function DraftLine({
             <>
               <div>
                 <p className="text-xs font-semibold text-[#667085]">Filed now</p>
-                <LinesTable lines={row.update.requisition.content.courses} muted />
+                <RequisitionLinesTable lines={row.update.requisition.content.courses} muted />
               </div>
               <div>
                 <p className="text-xs font-semibold text-[#667085]">After the update</p>
-                <LinesTable lines={row.update.content.courses} />
+                <RequisitionLinesTable lines={row.update.content.courses} />
               </div>
               {row.update.requisition.approvedAt ? <p className="text-xs text-[#8a6116]">Updating it takes its HoD approval away.</p> : null}
             </>
           ) : choice === "extra" && row.extra ? (
             <div>
               <p className="text-xs font-semibold text-[#667085]">{row.extra.label}</p>
-              <LinesTable lines={row.extra.content.courses} />
+              <RequisitionLinesTable lines={row.extra.content.courses} />
               <Gaps sections={row.extra.sections} program={row.extra.content.program} />
             </div>
           ) : (

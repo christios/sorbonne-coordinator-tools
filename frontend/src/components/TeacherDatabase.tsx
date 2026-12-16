@@ -42,6 +42,7 @@ import { RequisitionCourseEditor } from "@/components/RequisitionCourseEditor";
 import { TeacherBulkActions } from "@/components/TeacherBulkActions";
 import { RequisitionApproval } from "@/components/RequisitionApproval";
 import { REQUISITION_PROGRAMS } from "@/services/requisitionDrafts";
+import { RequisitionApprovals } from "@/components/RequisitionApprovals";
 import { SemesterRequisitions } from "@/components/SemesterRequisitions";
 import { APPROVE } from "@/services/requisitionApproval";
 import { TableFilterBar } from "@/components/TableFilterBar";
@@ -237,7 +238,7 @@ export function TeacherLibrary({
 }: {
   /** The page's own heading row, where the Google Form documents sync sits beside the title. */
   header?: HTMLElement | null;
-  /** A semester whose requisitions waiting for approval a link asked to open; "" for none. */
+  /** A semester whose Approvals a link asked to open; "" for none. */
   approving?: string;
   onApprovingClosed?: () => void;
   onOpen: (id: string) => void;
@@ -502,12 +503,8 @@ export function TeacherLibrary({
           </>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
-          <SemesterRequisitions
-            className={SECONDARY_BUTTON}
-            onChanged={onChanged}
-            linkedSemester={approving}
-            onLinkClosed={onApprovingClosed}
-          />
+          <RequisitionApprovals className={SECONDARY_BUTTON} linkedSemester={approving} onLinkClosed={onApprovingClosed} />
+          <SemesterRequisitions className={SECONDARY_BUTTON} onChanged={onChanged} />
           <button
             type="button"
             onClick={() => {

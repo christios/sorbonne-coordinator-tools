@@ -122,9 +122,11 @@ Important frontend boundaries:
   A shared (All cohorts) group carries its own level for requisitions (`scope_groups.level`,
   Group schema → Level); a language course's programme is its ordinary one in Settings →
   Programmes → Each course (user, 16 Dec 2026: "assign a programme there for now"). Anything
-  still unknown is named on the draft with where to set it. The HoD's link
-  `#/database/part-time-teachers/approve:<semester id>` opens the dialog on that semester's
-  requisitions waiting for approval; saves and downloads act only on the rows on screen.
+  still unknown is named on the draft with where to set it. Approving is not part of the
+  export (user, 16 Dec 2026): Part-time Teachers → **Approvals** is its own modal (Waiting /
+  All per semester, Approve and Approve all waiting for the HoD only, Copy link for the HoD for
+  coordinators); Export requisitions shows the approval tag read-only. The HoD's link
+  `#/database/part-time-teachers/approve:<semester id>` opens Approvals on that semester.
 - History controls belong inside the shared field/control layout. Do not manually position an icon beside individual text fields.
 - Legacy syllabus history can require a parent-path fallback for migrated structured data; preserve that compatibility in the store.
 - The teacher database was created by migration `0007`, which intentionally removed legacy requisition and requisition-folder data. Treat later destructive data migrations with the same explicit care.
