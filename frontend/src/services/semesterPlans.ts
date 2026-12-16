@@ -8,6 +8,7 @@
  */
 
 import { apiFetch } from "@/services/http";
+import { programCode } from "@/services/programmes";
 import { minutesOf } from "@/services/weekSchedule";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
@@ -390,19 +391,27 @@ export const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Fri
  * Said by how the sets are built, not by who has been placed yet, so it holds while a
  * semester is being planned:
  *
- *   - one group: the same students (a sub-row taught apart is the others' only when it is theirs)
+ *   - one group: the same students (a sub-row taught apart is the others' only when it is theirs,
+ *     and two courses taught to other sub-rows of it are other students)
  *   - two groups of one set, or groups to be held at the same hour: never the same student
  *   - two cohorts: nobody in common, unless one of the sets is open to every cohort
+ *   - two classes taught to majors none of which is the other's: nobody in common — FYS physics'
+ *     TP and a maths-only TD-M (16 Dec 2026). A place naming no majors is everybody's.
  *   - a nested set's group and its parent set's: the same students when it goes with that group,
  *     none when it goes with another
- *   - a set of one group holds the whole cohort, so its students are everybody's
+ *   - two nested sets' groups going with groups of one parent set that have none in common: none
+ *   - a set of one group holds the whole cohort, so its students are everybody's — unless it is
+ *     nested, when it holds only its parent groups' students (FYS TP inside TD-P 1)
  *   - anything else — two sets that cut a cohort differently, a language group — may be
  */
 export function studentsOf(a: Place, b: Place): "same" | "none" | "maybe" {
-  if (a.groupId === b.groupId) return a.majorId && b.majorId && a.majorId !== b.majorId ? "none" : "same";
+  // One group: its sub-rows taught apart, or courses taught to other sub-rows of it (L1's one lecture
+  // group taught PHYS-119 for physics and MATH-160 for maths), are other students.
+  if (a.groupId === b.groupId) return (a.majorId && b.majorId && a.majorId !== b.majorId) || !majorsMeet(a, b) ? "none" : "same";
   if (a.setId === b.setId || a.parallelWith.includes(b.groupId) || b.parallelWith.includes(a.groupId)) return "none";
   if (a.openToAll || b.openToAll) return "maybe";
   if (a.cohortId !== b.cohortId) return "none";
+  if (!majorsMeet(a, b)) return "none";
   for (const [inner, outer] of [
     [a, b],
     [b, a],
@@ -411,7 +420,28 @@ export function studentsOf(a: Place, b: Place): "same" | "none" | "maybe" {
       return inner.parentGroupIds.includes(outer.groupId) ? "same" : "none";
     }
   }
-  return a.onlyGroup || b.onlyGroup ? "same" : "maybe";
+  if (
+    a.parentSetId &&
+    a.parentSetId === b.parentSetId &&
+    a.parentGroupIds.length &&
+    b.parentGroupIds.length &&
+    !a.parentGroupIds.some((group) => b.parentGroupIds.includes(group))
+  ) {
+    return "none";
+  }
+  const wholeCohort = (place: Place) => place.onlyGroup && !place.parentSetId;
+  return wholeCohort(a) || wholeCohort(b) ? "same" : "maybe";
+}
+
+/**
+ * Whether two places are taught to a major in common, by its code: a group with no sub-rows
+ * says the cohort's codes ("MATH"), a sub-row its programme ("MATH - Mathematics"). A place
+ * naming none — a shared set's — is everybody's.
+ */
+function majorsMeet(a: Place, b: Place): boolean {
+  if (!a.majors.length || !b.majors.length) return true;
+  const theirs = new Set(b.majors.map(programCode));
+  return a.majors.some((major) => theirs.has(programCode(major)));
 }
 
 /**

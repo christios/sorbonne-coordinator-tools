@@ -149,6 +149,40 @@ describe("whose students two groups of Groups & CRNs are", () => {
     expect(studentsOf(at("FYS-S2", "LANG", "A0-F1", { openToAll: true }), at("FYS-S2", "LANG", "A0-F2", { openToAll: true }))).toBe("none");
   });
 
+  it("finds nobody in common between classes for other majors, however the majors are spelled (16 Dec 2026)", () => {
+    const physics = { majors: ["PHYS - Physics"] };
+    const maths = { majors: ["MATH - Mathematics"] };
+    // FYS PHYS-008 TP 1 (one group, nested in TD-P 1) against MATH-008 TD-M 2 (nested in TD, with TD 2 and TD 4).
+    const tp = at("FYS", "TP", "1", { onlyGroup: true, parentSetId: "FYS-TD-P", parentGroupIds: ["FYS-TD-P-1"], ...physics });
+    const tdm2 = at("FYS", "TD-M", "2", { parentSetId: "FYS-TD", parentGroupIds: ["FYS-TD-2", "FYS-TD-4"], ...maths });
+    expect(studentsOf(tp, tdm2)).toBe("none");
+    // FYS PHYS-008 ALL 1 (physics) against MATH-006 TD-M 1.
+    const all = at("FYS", "ALL", "1", { onlyGroup: true, ...physics });
+    expect(studentsOf(all, at("FYS", "TD-M", "1", { parentSetId: "FYS-TD", parentGroupIds: ["FYS-TD-1"], ...maths }))).toBe("none");
+    // MATH-002 TD k, maths and physics, against PHYS-008 TD-P 1: still may share.
+    const tdk = at("FYS", "TD", "2", { majors: ["MATH - Mathematics", "PHYS - Physics"] });
+    expect(studentsOf(tdk, at("FYS", "TD-P", "1", physics))).toBe("maybe");
+    // L1 MATH-175 AS-TD 1 (with TD 1 and TD 3, the cohort's codes) against MATH-160 TD 3: the same students.
+    const asTd = at("L1", "AS-TD", "1", { parentSetId: "L1-TD", parentGroupIds: ["L1-TD-1", "L1-TD-3"], majors: ["MATH", "PHYS"] });
+    expect(studentsOf(asTd, at("L1", "TD", "3", maths))).toBe("same");
+    // L1's one lecture group, taught PHYS-119 for physics and MATH-160 for maths: other students.
+    const cm = at("L1", "CM", "1", { onlyGroup: true });
+    expect(studentsOf({ ...cm, ...physics }, { ...cm, ...maths })).toBe("none");
+    expect(studentsOf({ ...cm, ...physics }, { ...cm, majors: ["MATH", "PHYS"] })).toBe("same");
+    // A shared set names no majors: everybody's.
+    expect(studentsOf(at("FYS", "CM", "1", { onlyGroup: true }), tp)).toBe("same");
+  });
+
+  it("takes a nested set of one group for its parent groups' students, not the whole cohort", () => {
+    const tp = at("FYS", "TP", "1", { onlyGroup: true, parentSetId: "FYS-TD-P", parentGroupIds: ["FYS-TD-P-1"] });
+    expect(studentsOf(tp, at("FYS", "TD-M", "2", { parentSetId: "FYS-TD", parentGroupIds: ["FYS-TD-2"] }))).toBe("maybe");
+    // Two nested sets going with other groups of one parent set: apart.
+    const left = at("L1", "AS-TD", "1", { parentSetId: "L1-TD", parentGroupIds: ["L1-TD-1"] });
+    const right = at("L1", "PHIL-TD", "2", { parentSetId: "L1-TD", parentGroupIds: ["L1-TD-2"] });
+    expect(studentsOf(left, right)).toBe("none");
+    expect(studentsOf(left, at("L1", "PHIL-TD", "1", { parentSetId: "L1-TD", parentGroupIds: ["L1-TD-1"] }))).toBe("maybe");
+  });
+
   it("is what a clash between two such classes goes by", () => {
     const one = section("a", { places: [td1] });
     const other = section("b", { courseCode: "PHYS-126", places: [td2] });

@@ -299,6 +299,23 @@ def classes_from_groups(  # noqa: PLR0913 - one argument per table Groups & CRNs
     for cell in cells:
         held.setdefault((cell["group_id"], cell["course_id"], cell["major_id"] or ""), []).append(cell)
 
+    group_by_id = {group["id"]: group for group in groups}
+
+    def reach(group: Any, everyone: list[str], depth: int = 0) -> list[str]:
+        """Whose majors a group with no sub-rows of its own holds: those of the groups its nested set
+        goes with (FYS TP inside physics' TD-P 1 is physics'), else the cohort's (16 Dec 2026)."""
+        parents = _group_ids(group["parent_group_ids"]) or [each for each in [group["parent_group_id"]] if each]
+        if not parents or depth > 5:  # noqa: PLR2004 - sets nested five deep: none exist
+            return everyone
+        held: set[str] = set()
+        for parent_id in parents:
+            parent = group_by_id.get(parent_id)
+            if parent is None:
+                return everyone
+            own = [str(major["program"]) for major in majors_of.get(parent_id, [])]
+            held.update(own or reach(parent, everyone, depth + 1))
+        return sorted(held)
+
     found: list[dict[str, Any]] = []
     by_crn: dict[str, dict[str, Any]] = {}
 
@@ -335,7 +352,7 @@ def classes_from_groups(  # noqa: PLR0913 - one argument per table Groups & CRNs
                 everyone = [str(code) for code in _group_ids(scope["cohort_majors"])]
                 shared = held.get((group["id"], course["id"], ""), [])
                 taught = (
-                    [(None, shared, [major["program"] for major in with_group] or everyone)]
+                    [(None, shared, [major["program"] for major in with_group] or reach(group, everyone))]
                     if with_group or not subrows
                     else []
                 )

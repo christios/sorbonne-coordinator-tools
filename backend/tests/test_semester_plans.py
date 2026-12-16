@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+import json
 
 import pytest
 from fastapi import status
@@ -442,6 +443,26 @@ def test_an_unplaced_class_follows_its_cell_when_its_crn_is_cleared(client, grou
     groups.change("UPDATE group_crns SET crn = '' WHERE group_id = :g", g=four)
     # Nothing placed: Groups & CRNs is all there is to it.
     assert [row[1:5] for row in _physics(client)[0]] == [("", "TD 4", False, False)]
+
+
+def test_a_nested_group_with_no_sub_rows_is_for_the_majors_of_the_groups_it_goes_with(client, groups, section):
+    """FYS TP, one group inside physics' TD-P 1, is physics' — not the whole cohort's (16 Dec 2026)."""
+    groups.change("UPDATE student_cohorts SET major_codes = :m WHERE id = 'plan-test-FYS-S2'", m='["MATH", "PHYS"]')
+    physics_tds = groups.set("plan-test-FYS-S2", "TD-P")
+    one = groups.group(physics_tds, "1")
+    groups.major(one, "PHYS - Physics")
+    groups.course(physics_tds, "PHYS-008", "Physics tutorials", "TD")
+    labs = groups.set("plan-test-FYS-S2", "TP", parent_scope_id=physics_tds)
+    groups.group(labs, "1", parent_group_ids=json.dumps([one]))
+    groups.course(labs, "PHYS-008", "Physics labs", "TP")
+    # A group nested in nothing, with no sub-rows: the cohort's majors.
+    everyone = groups.set("plan-test-FYS-S2", "ALL")
+    groups.group(everyone, "1")
+    groups.course(everyone, "PHYS-008", "Physics for all", "CM")
+    sections = client.get(f"{AT}/{TERM}").json()["sections"]
+    majors = {each["groupLabel"]: each["places"][0]["majors"] for each in sections}
+    assert majors["TP 1"] == ["PHYS - Physics"]
+    assert majors["ALL 1"] == ["MATH", "PHYS"]
 
 
 def test_the_semester_cannot_end_before_a_week_classes_are_planned_in(client, section):
