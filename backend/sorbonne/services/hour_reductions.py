@@ -392,18 +392,26 @@ class HourReductions:
         )
         items = []
         total = Decimal(0)
+        # A research reduction counts once validated with SAFIR; declared, it waits (user, 16 Dec
+        # 2026). The department's own count as set.
+        pending = Decimal(0)
         for rule in rules:
             row = held.get(rule["kind"])
             amount = _dec(row["amount"]) if row else Decimal(0)
             detail = row["detail"] if row else ""
             hours = _hours(rule, amount, detail)
-            total += hours
+            counted = rule["group"] != SAFIR or (row is not None and row["state"] == VALIDATED)
+            if counted:
+                total += hours
+            else:
+                pending += hours
             items.append(
                 {
                     **_shown_rule(rule),
                     "amount": _plain(amount),
                     "detail": detail,
                     "hours": _plain(hours),
+                    "counted": counted,
                     "state": row["state"] if row else "",
                     "updatedAt": row["updated_at"] if row else "",
                     "updatedBy": row["updated_by"] if row else "",
@@ -430,6 +438,8 @@ class HourReductions:
             "ownService": own,
             "items": items,
             "total": _plain(total),
+            # Declared research reductions still to validate: not in the total, nor taken off.
+            "pending": _plain(pending),
             # Never below nothing: a reduction past the service is a year with no teaching, not a debt.
             "owed": _plain(max(Decimal(0), owes - total)),
             "declaredAt": declared["declared_at"] if declared else "",

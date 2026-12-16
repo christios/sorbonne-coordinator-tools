@@ -66,7 +66,7 @@ beforeEach(() => {
 describe("a full-timer's first step: their hour reductions", () => {
   it("comes before the preferences, adds up as it is typed, and goes on once saved", async () => {
     vi.spyOn(invite, "fetchInviteeForm").mockResolvedValue(FORM);
-    const declared = { ...SHEET, declaredAt: "2026-11-16T09:00:00Z", total: 18, owed: 174 };
+    const declared = { ...SHEET, declaredAt: "2026-11-16T09:00:00Z", total: 3, pending: 15, owed: 189 };
     const save = vi.spyOn(invite, "saveInviteeReductions").mockResolvedValue({ ...FORM, reductions: declared });
     page();
 
@@ -92,10 +92,11 @@ describe("a full-timer's first step: their hour reductions", () => {
 
     fireEvent.change(screen.getByRole("spinbutton", { name: "PhD students" }), { target: { value: "3" } });
     expect(screen.getByText(/Declared, to be validated/)).toBeTruthy();
-    // 3 × 5 h, and the committee's 3 h: 18 h off 192.
+    // The committee's 3 h off 192; the 3 × 5 h declared wait for validation with SAFIR (16 Dec 2026).
     const totals = screen.getByText("Reductions").closest("div") as HTMLElement;
-    expect(within(totals).getByText("18 h")).toBeTruthy();
-    expect(within(totals).getByText("174 h")).toBeTruthy();
+    expect(within(totals).getByText("3 h")).toBeTruthy();
+    expect(within(totals).getByText("189 h")).toBeTruthy();
+    expect(within(totals).getByText(/^15 h more to validate with SAFIR/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Save and go on to your preferences" }));
     await waitFor(() =>

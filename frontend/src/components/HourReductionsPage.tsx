@@ -14,6 +14,7 @@ import { usePageState } from "@/components/usePageState";
 import { type GridColumn, optionsFor } from "@/services/studentColumns";
 import { applyFilters, type FilterModel } from "@/services/tableFilter";
 import {
+  countsNow,
   type ReductionInput,
   type ReductionItem,
   type ReductionRule,
@@ -146,8 +147,10 @@ function applied(teacher: Teacher, items: Record<string, ReductionInput>): Teach
           : "declared";
     return { ...item, amount, detail, hours: hoursOf(item, amount, detail), state };
   });
-  const total = next.reduce((sum, item) => sum + item.hours, 0);
-  return { ...teacher, items: next, total, owed: Math.max(0, teacher.service - total) };
+  // A research reduction is taken off once validated; declared, it waits (16 Dec 2026).
+  const total = next.filter(countsNow).reduce((sum, item) => sum + item.hours, 0);
+  const pending = next.filter((item) => !countsNow(item)).reduce((sum, item) => sum + item.hours, 0);
+  return { ...teacher, items: next, total, pending, owed: Math.max(0, teacher.service - total) };
 }
 
 /** A teacher's year with their own yearly service, or the rules' again (null), worked out as the server will. */
@@ -444,7 +447,12 @@ export function HourReductionsPage() {
               ))}
               <HeadTip
                 title="Total"
-                tip={<TipPoint>Every reduction the teacher has this year, in hours.</TipPoint>}
+                tip={
+                  <>
+                    <TipPoint>The reductions taken off this year, in hours: the department&rsquo;s, and research ones validated with SAFIR.</TipPoint>
+                    <TipPoint tone="caution">Research ones still to validate are under it in amber, and not taken off until they are.</TipPoint>
+                  </>
+                }
               >
                 Total
               </HeadTip>
@@ -483,7 +491,17 @@ export function HourReductionsPage() {
                   <ReductionFigure key={item.kind} teacher={teacher} item={item} />
                 ),
               )}
-              <LabelledFigure value={hoursText(teacher.total)} tone="text-[#171717]" />
+              <LabelledFigure
+                value={
+                  <>
+                    {hoursText(teacher.total)}
+                    {teacher.pending ? (
+                      <span className="block text-[11px] font-normal text-[#8a6116]">+{hoursText(teacher.pending)} to validate</span>
+                    ) : null}
+                  </>
+                }
+                tone="text-[#171717]"
+              />
               {year.canChange ? (
                 <ServiceEditor teacher={teacher} onChange={(service) => changeService(teacher, service)} />
               ) : (
@@ -498,7 +516,7 @@ export function HourReductionsPage() {
       <p className="text-xs text-[#475467]">
         Every figure is in hours, with what it is made of under it.{" "}
         <span className="font-semibold text-[#8a6116]">Amber, marked !</span>: declared by the teacher, still to validate with
-        SAFIR. <Check size={11} className="inline align-[-1px] text-[#2e7d55]" aria-hidden="true" /> validated.
+        SAFIR, and not taken off the teaching owed until it is. <Check size={11} className="inline align-[-1px] text-[#2e7d55]" aria-hidden="true" /> validated.
         {year.canChange
           ? " Click a figure to change it: it is saved when it closes, and Escape leaves it as it was. A 0, No or None is kept as a figure; Clear leaves it not set. Any decimal is taken, as typed."
           : ""}{" "}

@@ -90,7 +90,10 @@ export function TeachingLoads({
       Object.fromEntries(
         (reductions.data?.teachers ?? [])
           .filter((teacher) => teacher.fullTime)
-          .map((teacher) => [teacher.teacherId, { owed: teacher.owed, service: teacher.service, reductions: teacher.total }]),
+          .map((teacher) => [
+            teacher.teacherId,
+            { owed: teacher.owed, service: teacher.service, reductions: teacher.total, pending: teacher.pending ?? 0 },
+          ]),
       ),
     [reductions.data],
   );

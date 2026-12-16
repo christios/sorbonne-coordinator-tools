@@ -306,7 +306,7 @@ function changedFrom(item: ReductionItem, value: { amount: number; detail: strin
 }
 
 /** The year in two numbers: reductions, and teaching still owed out of the service. */
-export function ReductionTotals({ total, owed, service }: { total: number; owed: number; service: number }) {
+export function ReductionTotals({ total, owed, service, pending = 0 }: { total: number; owed: number; service: number; pending?: number }) {
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-lg border border-[#1f4e79] bg-[#f2f7fb] px-4 py-3">
       <p className="text-sm text-[#344054]">
@@ -316,6 +316,12 @@ export function ReductionTotals({ total, owed, service }: { total: number; owed:
         Teaching owed <b className="text-base tabular-nums text-[#171717]">{hours(owed)}</b> of {hours(service)}
       </p>
       {total > service ? <p className="text-xs text-[#7a5410]">More than the year&rsquo;s service: nothing is left to teach.</p> : null}
+      {/* Research reductions count once the Head of Department validates them with SAFIR (16 Dec 2026). */}
+      {pending ? (
+        <p className="w-full text-xs text-[#8a6116]">
+          {hours(pending)} more to validate with SAFIR: taken off the teaching owed once the Head of Department validates them.
+        </p>
+      ) : null}
     </div>
   );
 }

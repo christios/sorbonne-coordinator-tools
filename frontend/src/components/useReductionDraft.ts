@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 
-import { type ReductionInput, type ReductionItem, hoursOf } from "@/services/hourReductions";
+import { type ReductionInput, type ReductionItem, countsNow, hoursOf } from "@/services/hourReductions";
 
 /** What a kind holds while it is being changed. */
 export type ReductionDraft = Record<string, { amount: number; detail: string; validated: boolean }>;
@@ -17,10 +17,22 @@ export function useReductionDraft(items: ReductionItem[], service: number) {
       items.map((item) => [item.kind, { amount: item.amount, detail: item.detail, validated: item.state === "validated" }]),
     ),
   );
-  const total = useMemo(
-    () => items.reduce((sum, item) => sum + hoursOf(item, draft[item.kind]?.amount ?? 0, draft[item.kind]?.detail ?? ""), 0),
-    [items, draft],
-  );
+  /*
+   * Taken off as the server will: the department's, and a research figure only while it is the
+   * one validated — changed, it waits to be checked again (16 Dec 2026). The rest waits.
+   */
+  const [total, pending] = useMemo(() => {
+    let taken = 0;
+    let waiting = 0;
+    for (const item of items) {
+      const value = draft[item.kind];
+      const hours = hoursOf(item, value?.amount ?? 0, value?.detail ?? "");
+      const unchanged = value?.amount === item.amount && value?.detail === item.detail;
+      if (countsNow(item) && (item.group !== "safir" || unchanged)) taken += hours;
+      else waiting += hours;
+    }
+    return [taken, waiting];
+  }, [items, draft]);
   const set = (kind: string, value: Partial<ReductionDraft[string]>) =>
     setDraft((current) => ({ ...current, [kind]: { ...current[kind], ...value } }));
   /** What changed, for the server: only the kinds `may` allows. */
@@ -36,5 +48,5 @@ export function useReductionDraft(items: ReductionItem[], service: number) {
           ];
         }),
     );
-  return { draft, set, total, owed: Math.max(0, service - total), changes };
+  return { draft, set, total, pending, owed: Math.max(0, service - total), changes };
 }

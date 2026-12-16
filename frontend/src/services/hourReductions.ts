@@ -46,6 +46,8 @@ export type ReductionItem = ReductionRule & {
   /** Which committees ("budget,ethics"), or which option. */
   detail: string;
   hours: number;
+  /** Taken off the teaching owed: the department's, and research ones once validated with SAFIR (16 Dec 2026). */
+  counted?: boolean;
   state: ReductionState;
   updatedAt: string;
   updatedBy: string;
@@ -64,7 +66,10 @@ export type ReductionSheet = {
   /** Whether the Head of Department gave this teacher a service of their own this year. */
   ownService: boolean;
   items: ReductionItem[];
+  /** The reductions taken off: the department's, and research ones validated with SAFIR. */
   total: number;
+  /** Research reductions declared and still to validate with SAFIR: not taken off until they are. */
+  pending?: number;
   /** What is left to teach: never below nothing. */
   owed: number;
   declaredAt: string;
@@ -101,6 +106,14 @@ export const yearWords = (year: string) => year.replace("-", "–");
  */
 export function hourFigure(value: number): string {
   return String(Math.round(value * 1000) / 1000);
+}
+
+/**
+ * Whether a reduction is taken off the teaching owed (user, 16 Dec 2026: "only once validated"):
+ * the department's own always; a research one once validated with SAFIR, not while declared.
+ */
+export function countsNow(item: { group: ReductionGroup; state: ReductionState }): boolean {
+  return item.group !== "safir" || item.state === "validated";
 }
 
 /** The hours a kind gives for what it is given, as the server works them out. */

@@ -130,7 +130,9 @@ describe("changing a figure where it stands", () => {
 
     await waitFor(() => expect(save).toHaveBeenCalledWith("2026-2027", "t-grace", { phd: { amount: 3, detail: "", validated: false } }));
     const grace = screen.getByText("Grace Younes").closest("[role=listitem]") as HTMLElement;
-    await waitFor(() => expect(within(grace).getByText("177 h")).toBeTruthy());
+    // Not ticked validated: the 15 h wait, and the whole 192 h is still owed (16 Dec 2026).
+    await waitFor(() => expect(within(grace).getByText("+15 h to validate")).toBeTruthy());
+    expect(within(grace).getByText("192 h")).toBeTruthy();
     expect(within(grace).getByText("3 students")).toBeTruthy();
     answer(sheetOf({ amount: 3, hours: 15, state: "declared" }, {}));
     expect(await screen.findByText("Saved")).toBeTruthy();

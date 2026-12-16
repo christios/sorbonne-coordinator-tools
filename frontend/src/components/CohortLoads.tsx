@@ -46,7 +46,7 @@ const DEPARTMENT = "department";
  * What each full-timer owes of the year's service once their hour reductions are taken off
  * (Budget → Hour reductions), by their Active teachers row.
  */
-export type TeachingOwed = Record<string, { owed: number; service: number; reductions: number }>;
+export type TeachingOwed = Record<string, { owed: number; service: number; reductions: number; pending?: number }>;
 const NO_OWED: TeachingOwed = {};
 // "52h30", never "52.5" rounded to a tenth (2.75 read "2.8"; user, 15 Dec 2026).
 const hours = (value: number) => clockHours(value);
@@ -573,7 +573,7 @@ function OwedTag({ planned, due }: { planned: number; due: TeachingOwed[string] 
   );
   return (
     <span
-      title={`Owes ${clockHours(due.owed)} this year: ${clockHours(due.service)} of service less ${clockHours(due.reductions)} of hour reductions (Budget → Hour reductions). ${hours(planned)} are planned.`}
+      title={`Owes ${clockHours(due.owed)} this year: ${clockHours(due.service)} of service less ${clockHours(due.reductions)} of hour reductions (Budget → Hour reductions).${due.pending ? ` ${clockHours(due.pending)} more are declared and still to validate with SAFIR: not taken off yet.` : ""} ${hours(planned)} are planned.`}
       className="whitespace-nowrap text-xs tabular-nums text-[#475467]"
     >
       owes <ClockHours hours={due.owed} />

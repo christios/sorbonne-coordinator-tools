@@ -147,8 +147,14 @@ def test_a_full_timer_declares_research_and_reads_what_the_head_of_department_se
     # 3 × 5 h, and 30 × 0.5 h held to its 10 h.
     assert (_item(sheet, "phd")["hours"], _item(sheet, "internships")["hours"]) == (15, 10)
     assert _item(sheet, "phd")["state"] == "declared"
-    assert (sheet["total"], sheet["owed"], sheet["note"]) == (70, 122, "Two theses defended in June.")
+    # Declared, they wait for the Head of Department to validate them with SAFIR: not taken off
+    # the teaching owed until then (user, 16 Dec 2026).
+    assert (sheet["total"], sheet["pending"], sheet["owed"]) == (45, 25, 147)
+    assert (_item(sheet, "phd")["counted"], _item(sheet, "hod")["counted"]) == (False, True)
+    assert sheet["note"] == "Two theses defended in June."
     assert sheet["declaredAt"]
+    validated = client.put(f"{AT}/{YEAR}/{FT}", json={"items": {"phd": {"amount": 3, "validated": True}}}).json()
+    assert (validated["total"], validated["pending"], validated["owed"]) == (60, 10, 132)
 
     # The department's own are not the teacher's to set.
     refused = client.put(f"{DOOR}/{code}/reductions", json={"items": {"new_joiner": {"amount": 1}}})
@@ -322,7 +328,8 @@ def test_an_administrator_adjusts_the_rules_and_every_total_follows(client: Test
     assert phd["rule"].startswith("6 h for each PhD student")
 
     sheet = client.get(f"{DOOR}/{code}/form").json()["reductions"]
-    assert (_item(sheet, "phd")["hours"], sheet["service"], sheet["owed"]) == (18, 180, 162)
+    # Declared, not validated: the 18 h wait, and the whole 180 h is owed.
+    assert (_item(sheet, "phd")["hours"], sheet["service"], sheet["pending"], sheet["owed"]) == (18, 180, 18, 180)
 
 
 def test_an_administrator_names_adds_and_takes_away_the_options_of_a_headship(client: TestClient):
@@ -375,7 +382,13 @@ def test_any_decimal_is_kept_and_added_as_it_was_typed(client: TestClient, store
     """9 Dec 2026: 0.5 or 2.5 students, 0.1 h — never refused, never rounded on the way."""
     set_ = client.put(
         f"{AT}/{YEAR}/{FT}",
-        json={"items": {"phd": {"amount": 0.5}, "project": {"amount": 0.1}, "innovation": {"amount": 0.2}}},
+        json={
+            "items": {
+                "phd": {"amount": 0.5, "validated": True},
+                "project": {"amount": 0.1, "validated": True},
+                "innovation": {"amount": 0.2},
+            }
+        },
     )
     assert set_.status_code == status.HTTP_200_OK, set_.text
     sheet = set_.json()
@@ -414,7 +427,8 @@ def test_a_teacher_owes_their_own_service_the_rules_are_the_default(client: Test
     code = _invitee(client, FT, "lama@example.com")
     assert client.get(f"{DOOR}/{code}/form").json()["reductions"]["service"] == 160.5
     declared = client.put(f"{DOOR}/{code}/reductions", json={"items": {"phd": {"amount": 1}}}).json()["reductions"]
-    assert (declared["service"], declared["owed"]) == (160.5, 118.5)
+    # A PhD student declared is 5 h waiting for validation: nothing taken off yet.
+    assert (declared["service"], declared["pending"], declared["owed"]) == (160.5, 5, 123.5)
 
     # The rules' own figure, or nothing, is the rules' again, and follows them.
     back = client.put(f"{AT}/{YEAR}/{FT}", json={"service": 192}).json()

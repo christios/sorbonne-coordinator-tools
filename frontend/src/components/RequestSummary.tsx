@@ -108,7 +108,7 @@ export function ReductionsSummaryBody({ sheet }: { sheet: ReductionSheet }) {
   return (
     <div className="grid gap-3">
       <div className="grid grid-cols-2 gap-2 sm:max-w-md">
-        <Tile label="Reductions" value={`${figure(sheet.total)} h`} />
+        <Tile label="Reductions" value={`${figure(sheet.total)} h`} of={sheet.pending ? `+ ${figure(sheet.pending)} h to validate` : undefined} />
         <Tile label="Teaching owed" value={`${figure(sheet.owed)} h`} of={`of ${sheet.service} h`} />
       </div>
       {held.length ? (

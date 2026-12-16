@@ -29,7 +29,7 @@ export function ReductionsStep({
   /** What comes after this step, for its button: "your preferences", or a course lead's course schedule. */
   next?: string;
 }) {
-  const { draft, set, total, owed, changes } = useReductionDraft(sheet.items, sheet.service);
+  const { draft, set, total, pending, owed, changes } = useReductionDraft(sheet.items, sheet.service);
   const [note, setNote] = useState(sheet.note);
   const research = sheet.items.filter((item) => item.group === "safir");
   const department = sheet.items.filter((item) => item.group === "department");
@@ -93,7 +93,7 @@ export function ReductionsStep({
         />
       </label>
 
-      <ReductionTotals total={total} owed={owed} service={sheet.service} />
+      <ReductionTotals total={total} owed={owed} service={sheet.service} pending={pending} />
 
       {error ? (
         <p role="alert" className="text-sm text-[#a6292f]">
