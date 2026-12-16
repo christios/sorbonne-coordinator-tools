@@ -58,6 +58,47 @@ describe("a class on the plan's week", () => {
     expect(bubble.textContent).toContain("At most 2 days on campus");
   });
 
+  it("is red when placed where it clashes, as the drag showed, with the clash first on its flag (16 Dec 2026)", async () => {
+    const clash = "Clash · Same teacher as PHYS-126 · CM (15:30–17:00)";
+    const { container } = render(
+      <WeekTimeline
+        weekStart={new Date(2027, 0, 11)}
+        sessions={[{ ...SESSION, clashes: true, clashMust: true, wish: { level: "must", said: `${clash}\n${BROKEN.split("\n")[1]}` } }]}
+        courses={new Map([["22229", COURSE]])}
+        today="2027-01-01"
+        widthZoom={1}
+        heightZoom={1}
+      />,
+    );
+    const box = container.querySelector("[data-box]") as HTMLElement;
+    expect(box.className).toContain("outline-[#d92d20]");
+    expect(box.className).not.toContain("outline-[#d9a441]");
+    // Said on the flag, not twice.
+    expect(box.getAttribute("title")).not.toContain("PHYS-126");
+    const flag = container.querySelector("[data-flag]") as HTMLElement;
+    expect(flag.dataset.flag).toBe("must");
+    fireEvent.focus(flag);
+    const bubble = await screen.findByRole("tooltip");
+    expect(bubble.textContent).toContain("Clashes with a class, breaks a soft constraint");
+    expect(bubble.textContent).toContain("Same teacher as PHYS-126 · CM (15:30–17:00)");
+  });
+
+  it("keeps an overlap amber where the calendar only knows two classes overlap", () => {
+    const { container } = render(
+      <WeekTimeline
+        weekStart={new Date(2027, 0, 11)}
+        sessions={[{ ...SESSION, clashes: true, wish: undefined }]}
+        courses={new Map([["22229", COURSE]])}
+        today="2027-01-01"
+        widthZoom={1}
+        heightZoom={1}
+      />,
+    );
+    const box = container.querySelector("[data-box]") as HTMLElement;
+    expect(box.className).toContain("outline-[#d9a441]");
+    expect(box.getAttribute("title")).toContain("overlaps another class");
+  });
+
   it("shows where a class dragged in would land, at its own length, red where it would clash", async () => {
     const judge = vi.fn(() => ({ worst: "must" as const, label: "Clash", said: "Same teacher as PHYS-126 · CM" }));
     const { container } = week({

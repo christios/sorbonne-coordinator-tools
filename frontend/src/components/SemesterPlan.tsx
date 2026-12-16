@@ -191,10 +191,11 @@ const keyOf = (section: PlanSection) => section.crn || section.id;
 /** 1 for Monday, as the plan counts weekdays. */
 const weekdayOf = (date: string) => ((parseIsoDate(date).getDay() + 6) % 7) + 1;
 
-const CLASH_WORDS: Record<Clash["kind"], string> = {
-  teacher: "same teacher as",
-  room: "same room as",
-  students: "may share students with",
+/** What a clash is, opening its line on a class's flag: "Clash · Same teacher as MATH-008 · TD-M 2 (10:30–12:00)". */
+const CLASH_LINES: Record<Clash["kind"], string> = {
+  teacher: "Same teacher as",
+  room: "Same room as",
+  students: "May share students with",
 };
 
 /** The Semester Timetable's buttons, so the two pages' controls look alike. */
@@ -628,16 +629,21 @@ export function SemesterPlan({
           }
         : {}),
       clashes: its.length > 0,
-      clashSaid: its
-        .map((clash) => `${CLASH_WORDS[clash.kind]} ${sectionLabel(sectionsById.get(clash.with.sectionId))} (${clash.with.startsAt}–${clash.with.endsAt})`)
-        .join("; "),
+      clashMust: its.length > 0,
       wish: (() => {
         const flag = wishCheck?.flags.get(entry);
         // Off its course's plan: amber, after any wish it breaks, on the same flag.
         const off = drift.get(entry.sectionId);
-        if (!flag && !off) return undefined;
-        // A line each on the flag's hover: the Musts and periods first, then the course plan.
-        return { level: flag?.level ?? "would", said: [...(flag?.said ?? []), ...(off?.lines ?? [])].join("\n") };
+        // A clash: red, first, as the box a drag shows says it (user, 16 Dec 2026).
+        const clashLines = its.map(
+          (clash) => `Clash · ${CLASH_LINES[clash.kind]} ${sectionLabel(sectionsById.get(clash.with.sectionId))} (${clash.with.startsAt}–${clash.with.endsAt})`,
+        );
+        if (!flag && !off && !clashLines.length) return undefined;
+        // A line each on the flag's hover: the clashes, the Musts and periods, then the course plan.
+        return {
+          level: clashLines.length ? "must" : (flag?.level ?? "would"),
+          said: [...clashLines, ...(flag?.said ?? []), ...(off?.lines ?? [])].join("\n"),
+        };
       })(),
     };
     classOf.set(session, entry);

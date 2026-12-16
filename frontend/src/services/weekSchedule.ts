@@ -45,10 +45,11 @@ export type PlacedSession = Session & {
   /** Runs into another session of the same calendar on the same day. */
   clashes: boolean;
   /**
-   * What the clash is, where the calendar knows better than "overlaps another class" — the
-   * semester plan says which teacher, room or students the two have in common.
+   * A clash the calendar knows is one, not just an overlap: the Semester plan's same teacher,
+   * same room or students in common. Red, as the box a drag shows there (user, 16 Dec 2026),
+   * and listed on the class's flag, first; an overlap elsewhere (two parallel groups) stays amber.
    */
-  clashSaid?: string;
+  clashMust?: boolean;
   /**
    * Drawn where a change would put it, while the change is being asked about — the semester
    * plan's "this class, the following ones, or all of them?" — so a dropped class stays

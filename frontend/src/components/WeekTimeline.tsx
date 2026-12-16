@@ -110,6 +110,32 @@ const GHOST_TONES = {
 } as const;
 
 /**
+ * A class's flag, said in a few words from its lines: "Clashes with a class, breaks a hard
+ * constraint and 2 soft constraints". Each line says what it is by its tag ("Clash ·",
+ * "Hard constraint ·"…); the course plan's lines have none and count as constraints.
+ */
+function flagHeading(said: string): string {
+  const all = said.split("\n");
+  const clashing = all.filter((line) => line.startsWith("Clash ·")).length;
+  const lines = all.filter((line) => !line.startsWith("Clash ·"));
+  const parts = (
+    [
+      ["Hard constraint", "hard constraint"],
+      ["Soft constraint", "soft constraint"],
+      ["Everybody", "semester rule"],
+    ] as const
+  )
+    .map(([tag, word]) => {
+      const count = lines.filter((line) => line.startsWith(`${tag} ·`)).length;
+      return count === 1 ? `a ${word}` : count ? `${count} ${word}s` : "";
+    })
+    .filter(Boolean);
+  const breaks = parts.length ? parts.join(" and ") : lines.length === 1 ? "a constraint" : lines.length ? `${lines.length} constraints` : "";
+  const clashes = clashing ? `Clashes with ${clashing === 1 ? "a class" : `${clashing} classes`}` : "";
+  return [clashes, breaks ? `${clashes ? "breaks" : "Breaks"} ${breaks}` : ""].filter(Boolean).join(", ");
+}
+
+/**
  * Where a class picked up is drawn while it is held: its own height, and how far down its row
  * its top is. A class moved or stretched keeps the size it has on the grid (user, 9 Dec 2026):
  * its landing box was the whole day's height, ten classes tall on a busy Tuesday.
@@ -1140,11 +1166,14 @@ function Class({
         cancelled ? "CANCELLED" : "",
         covered ? `covered by ${covered.coverTeacherName}` : "",
         session.change?.note ?? "",
-        session.clashes ? (session.clashSaid ?? clash) : "",
+        // A clash on the flag is said there, not twice.
+        session.clashes && !session.clashMust ? clash : "",
       ].filter(Boolean),
     ),
   ];
   const details = facts.join(" · ");
+  // What the flag is for, its bubble's heading: "Clashes with a class, breaks a soft constraint".
+  const flagTitle = session.wish ? flagHeading(session.wish.said) : "";
   // Over the flag, its own bubble says what is broken: the class's hover gives way to it.
   const [onFlag, setOnFlag] = useState(false);
   const opens = Boolean(onPick && (course?.openable || onGrab));
@@ -1175,7 +1204,7 @@ function Class({
       onClick={opens ? () => onPick?.(session) : undefined}
       // The class, on its hover; the wishes it breaks are the flag's own. With more to say, the bubble says it.
       title={about ? undefined : details}
-      aria-label={`${opens ? `Open CRN ${session.crn}: ` : ""}${details}${session.wish ? ` · Breaks: ${session.wish.said.split("\n").join("; ")}` : ""}`}
+      aria-label={`${opens ? `Open CRN ${session.crn}: ` : ""}${details}${session.wish ? ` · ${flagTitle}: ${session.wish.said.split("\n").join("; ")}` : ""}`}
       data-line={line}
       data-box={name}
       onPointerDown={onGrab}
@@ -1185,7 +1214,14 @@ function Class({
         oneLine ? "rounded-sm" : "rounded-md"
       } ${
         outline ? "border-2 border-dashed bg-white" : "text-white"
-      } ${cancelled ? "opacity-55" : ""} ${session.clashes ? "outline-2 -outline-offset-2 outline-[#d9a441]" : ""} ${
+      } ${cancelled ? "opacity-55" : ""} ${
+        // A clash, red and outside the box, so no course's colour swallows it (user, 16 Dec 2026); an overlap, amber inside.
+        session.clashes
+          ? session.clashMust
+            ? "outline-[3px] outline-offset-1 outline-[#d92d20] shadow-[0_0_0_6px_rgba(217,45,32,0.18)]"
+            : "outline-2 -outline-offset-2 outline-[#d9a441]"
+          : ""
+      } ${
         opens ? "cursor-pointer hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1f4e79]" : ""
       } ${onGrab ? "cursor-grab touch-none active:cursor-grabbing" : ""} ${dimmed ? "opacity-40" : ""} ${
         session.tentative ? "outline-2 outline-dashed outline-offset-1 outline-[#1f4e79]" : ""
@@ -1247,23 +1283,7 @@ function Class({
           delay={0}
           wide={false}
           side="right"
-          title={(() => {
-            // "Breaks a hard constraint and 2 soft constraints": each line says which it is.
-            const lines = session.wish.said.split("\n");
-            const parts = (
-              [
-                ["Hard constraint", "hard constraint"],
-                ["Soft constraint", "soft constraint"],
-                ["Everybody", "semester rule"],
-              ] as const
-            )
-              .map(([tag, word]) => {
-                const count = lines.filter((line) => line.startsWith(`${tag} ·`)).length;
-                return count === 1 ? `a ${word}` : count ? `${count} ${word}s` : "";
-              })
-              .filter(Boolean);
-            return `Breaks ${parts.length ? parts.join(" and ") : lines.length === 1 ? "a constraint" : `${lines.length} constraints`}`;
-          })()}
+          title={flagTitle}
           icon={Flag}
           iconClassName={session.wish.level === "must" ? "text-[#a6292f]" : "text-[#d99b1c]"}
           content={<TipWishes lines={session.wish.said.split("\n")} />}

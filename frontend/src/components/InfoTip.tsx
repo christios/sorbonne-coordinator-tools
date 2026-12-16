@@ -157,13 +157,13 @@ export function TipWishes({ lines }: { lines: string[] }) {
     <span className="grid gap-1">
       {lines.map((line) => {
         const [tag, ...rest] = line.split(" · ");
-        const known = tag === "Hard constraint" || tag === "Soft constraint" || tag === "Everybody";
+        const known = tag === "Clash" || tag === "Hard constraint" || tag === "Soft constraint" || tag === "Everybody";
         return (
           <span key={line} className="flex items-start gap-1.5">
             {known ? (
               <span
                 className={`mt-px shrink-0 rounded px-1.5 text-[11px] font-semibold leading-[18px] ${
-                  tag === "Hard constraint" ? "bg-[#fdf3f3] text-[#a6292f]" : "bg-[#fdf6e3] text-[#8a6116]"
+                  tag === "Clash" || tag === "Hard constraint" ? "bg-[#fdf3f3] text-[#a6292f]" : "bg-[#fdf6e3] text-[#8a6116]"
                 }`}
               >
                 {tag}
