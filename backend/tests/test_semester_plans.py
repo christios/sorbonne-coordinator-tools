@@ -14,6 +14,7 @@ from sorbonne.main import app
 from sorbonne.services import auth_gate
 from sorbonne.services.engine import engine_for
 from sorbonne.services.semester_plans import PlanStore, teaching_mondays
+from sorbonne.services.student_database import StudentDatabase
 from sorbonne.services.staff_auth import StaffUser
 from tests.conftest import TEST_DATABASE_URL
 
@@ -379,6 +380,57 @@ def test_a_crn_moved_in_any_order_takes_its_placements_to_the_new_group(client, 
     assert rows == [(moving["id"], "23929", "TD 1", False, False)]
     teacher = next(each["teacherName"] for each in plan["sections"] if each["id"] == moving["id"])
     assert teacher == "Ahmed Menaa"
+
+
+def _ahmed(groups) -> None:
+    groups.change("DELETE FROM active_teachers WHERE id = 'plan-test-ahmed'")
+    groups.change(
+        "INSERT INTO active_teachers (id, full_name, added_at) VALUES ('plan-test-ahmed', 'Ahmed Menaa', 'x')"
+    )
+
+
+def test_a_crn_entered_on_a_group_nobody_teaches_brings_its_teacher_along(client, groups, section):
+    """"Carry the teacher" (16 Dec 2026): from the group the CRN is still on, in the safe order."""
+    _ahmed(groups)
+    tutorials = groups.set("plan-test-FYS-S2", "TD")
+    physics = groups.course(tutorials, "PHYS-008", "Physics tutorials", "TD")
+    one, four = groups.group(tutorials, "1"), groups.group(tutorials, "4")
+    groups.cell(four, physics, "23929", teacher_id="plan-test-ahmed")
+    database = StudentDatabase(TEST_DATABASE_URL)
+    assert database.set_cell(group_id=one, course_id=physics, crn="23929") == "plan-test-ahmed"
+    # Saved again as it is, it brings nothing; and a group with its own teacher keeps them.
+    assert database.set_cell(group_id=one, course_id=physics, crn="23929") == ""
+    two = groups.group(tutorials, "2")
+    groups.cell(two, physics, "", teacher="Somebody Else")
+    # The section dialog sends the name written on the row along with the CRN.
+    assert database.set_cell(group_id=two, course_id=physics, crn="23929", teacher="Somebody Else") == ""
+    with database.engine.connect() as connection:
+        teachers = dict(
+            connection.execute(
+                text("SELECT group_id, coalesce(nullif(teacher_id, ''), teacher) FROM group_crns WHERE course_id = :c"),
+                {"c": physics},
+            ).all()
+        )
+    assert teachers == {four: "plan-test-ahmed", one: "plan-test-ahmed", two: "Somebody Else"}
+
+
+def test_a_crn_cleared_before_it_reaches_its_new_group_brings_its_teacher_from_the_plan(client, groups, section):
+    _ahmed(groups)
+    tutorials = groups.set("plan-test-FYS-S2", "TD")
+    physics = groups.course(tutorials, "PHYS-008", "Physics tutorials", "TD")
+    one, four = groups.group(tutorials, "1"), groups.group(tutorials, "4")
+    groups.cell(four, physics, "23929", teacher_id="plan-test-ahmed")
+    moving = next(each for each in client.get(f"{AT}/{TERM}").json()["sections"] if each["crn"] == "23929")
+    place(client, moving)
+    groups.change("UPDATE group_crns SET crn = '', not_taught = true WHERE group_id = :g", g=four)
+    client.get(f"{AT}/{TERM}")
+    # Only the Semester plan still knows who taught CRN 23929.
+    database = StudentDatabase(TEST_DATABASE_URL)
+    assert database.set_cell(group_id=one, course_id=physics, crn="23929") == "plan-test-ahmed"
+    rows, plan = _physics(client)
+    assert rows == [(moving["id"], "23929", "TD 1", False, False)]
+    teacher = next(each for each in plan["sections"] if each["id"] == moving["id"])
+    assert (teacher["teacherName"], teacher["teacherId"]) == ("Ahmed Menaa", "plan-test-ahmed")
 
 
 def test_an_unplaced_class_follows_its_cell_when_its_crn_is_cleared(client, groups, section):

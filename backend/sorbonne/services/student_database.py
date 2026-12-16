@@ -2968,8 +2968,9 @@ class StudentDatabase:
         part: int = 1,
         major_id: str = "",
         not_taught: bool = False,
-    ) -> None:
-        """One part of one cell: which CRN this group holds for this course, when.
+    ) -> str:
+        """One part of one cell: which CRN this group holds for this course, when. Says the
+        teacher it brought along with the CRN, if any (`_carried_teacher`).
 
         `part` is 1 for a section taught by one person from start to finish, which is
         almost all of them. A course split between two professors carries a part each, and
@@ -2979,14 +2980,20 @@ class StudentDatabase:
         value = _text(crn)
         with self.engine.begin() as connection:
             major = self._major_of(connection, group_id, major_id)
+            where = {"group_id": group_id, "course_id": course_id, "part": _part_number(part), "major": major}
             if not value and not not_taught:
                 connection.execute(
                     text("""DELETE FROM group_crns
                             WHERE group_id = :group_id AND course_id = :course_id AND part = :part
                               AND major_id = :major"""),
-                    {"group_id": group_id, "course_id": course_id, "part": _part_number(part), "major": major},
+                    where,
                 )
-                return
+                return ""
+            before = connection.execute(
+                text("""SELECT crn FROM group_crns WHERE group_id = :group_id AND course_id = :course_id
+                          AND part = :part AND major_id = :major"""),
+                where,
+            ).scalar()
             # "Not taught" is a sub-row's word about a course, and it has no CRN. Said on
             # the whole group it would mean nothing, so it is only kept for a sub-row.
             # A name written on a section whose teacher is chosen is not kept, and a placeholder
@@ -3008,6 +3015,53 @@ class StudentDatabase:
                     "struck": struck,
                 },
             )
+            if struck or value == (before or ""):
+                return ""
+            return self._carried_teacher(connection, where, value)
+
+    def _carried_teacher(self, connection: Connection, where: dict[str, Any], crn: str) -> str:
+        """A CRN entered on a section nobody teaches brings its teacher from where it was (user,
+        16 Dec 2026: "Carry the teacher"), so PHYS-008's CRN moved from TD 4 to TD 1 keeps Ahmed
+        Menaa on its placed classes. From another section of the semester holding the CRN, else
+        from the Semester plan's class placed as it (the CRN cleared in TD 4 before it reached
+        TD 1). Says the teacher chosen, by their Active teachers record; nothing when the section
+        has its own teacher or none is found. It can be changed like any other after."""
+        cell = connection.execute(
+            text("""SELECT teacher, teacher_id FROM group_crns WHERE group_id = :group_id
+                      AND course_id = :course_id AND part = :part AND major_id = :major"""),
+            where,
+        ).mappings().first()
+        if cell is None or cell["teacher_id"] or written_name(cell["teacher"]):
+            return ""
+        semester = connection.execute(
+            text("""SELECT s.term_id FROM scope_groups g JOIN cohort_scopes s ON s.id = g.scope_id
+                    WHERE g.id = :group_id"""),
+            where,
+        ).scalar() or ""
+        found = connection.execute(
+            text("""SELECT gc.teacher_id FROM group_crns gc
+                    JOIN scope_groups g ON g.id = gc.group_id JOIN cohort_scopes s ON s.id = g.scope_id
+                    WHERE s.term_id = :semester AND gc.crn = :crn AND gc.teacher_id <> ''
+                      AND NOT (gc.group_id = :group_id AND gc.course_id = :course_id AND gc.part = :part
+                               AND gc.major_id = :major)
+                    LIMIT 1"""),
+            {**where, "semester": semester, "crn": crn},
+        ).scalar()
+        if not found and semester.startswith("plan:"):
+            found = connection.execute(
+                text("""SELECT teacher_id FROM plan_sections
+                        WHERE term_code = :term AND crn = :crn AND teacher_id <> '' LIMIT 1"""),
+                {"term": semester.removeprefix("plan:"), "crn": crn},
+            ).scalar()
+        if not found:
+            return ""
+        connection.execute(
+            text("""UPDATE group_crns SET teacher_id = :teacher_id, teacher = ''
+                    WHERE group_id = :group_id AND course_id = :course_id AND part = :part
+                      AND major_id = :major AND teacher_id = ''"""),
+            {**where, "teacher_id": found},
+        )
+        return str(found)
 
     def update_section(
         self, *, group_id: str, course_id: str, part: int = 1, major_id: str = "", **fields: Any

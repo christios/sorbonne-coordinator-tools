@@ -1344,14 +1344,14 @@ def _named(entry: dict[str, Any], key: str) -> dict[str, Any]:
 @router.put("/groups/{group_id}/courses/{course_id}")
 def set_cell(
     group_id: str, course_id: str, body: CellInput, database: StudentDatabase = Depends(get_database)
-) -> dict[str, bool]:
+) -> dict[str, bool | str]:
     # A CRN is what the registration check compares; clearing one, or "not taught", needs no link.
     if body.crn.strip() and not body.not_taught:
         try:
             _linked(database, database.semester_of_group(group_id))
         except GroupNotFound as exc:
             raise _missing(exc, "group") from exc
-    database.set_cell(
+    carried = database.set_cell(
         group_id=group_id,
         course_id=course_id,
         crn=body.crn,
@@ -1360,4 +1360,5 @@ def set_cell(
         major_id=body.major_id,
         not_taught=body.not_taught,
     )
-    return {"saved": True}
+    # The teacher the CRN brought from its old group, for the page to keep when it saves the rest.
+    return {"saved": True, "teacherId": carried}

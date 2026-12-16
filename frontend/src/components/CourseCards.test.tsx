@@ -102,7 +102,7 @@ describe("the course cards", () => {
   });
 
   it("changes a CRN and a teacher through the section's dialog", async () => {
-    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue(undefined);
     const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
     show();
 
@@ -126,9 +126,22 @@ describe("the course cards", () => {
     await waitFor(() => expect(saveDetails).toHaveBeenCalledWith("td-2", "td-math", expect.objectContaining({ teacherId: "act-2" })));
   });
 
+  it("keeps the teacher a CRN brings from its old group when none is chosen here (16 Dec 2026)", async () => {
+    vi.spyOn(database, "setGroupCrn").mockResolvedValue({ saved: true, teacherId: "act-2" });
+    const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
+    show();
+
+    fireEvent.click(await screen.findByLabelText("Edit TD 2 MATH001"));
+    fireEvent.click(await screen.findByRole("combobox", { name: "CRN for TD 2 MATH001" }));
+    fireEvent.click(await screen.findByRole("option", { name: /23999/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(saveDetails).toHaveBeenCalledWith("td-2", "td-math", expect.objectContaining({ teacherId: "act-2" })));
+  });
+
   it("sets a group's seats from its card, for every course of the set, and writes no empty section", async () => {
     const resize = vi.spyOn(database, "updateGroup").mockResolvedValue();
-    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue(undefined);
     const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
     show();
 
@@ -382,7 +395,7 @@ describe("a section taught in more than one stretch", () => {
     // The details used to be written after the CRN was cleared, which put the part straight
     // back as "no CRN" with its teacher and hours: a part could not be taken off at all.
     vi.spyOn(database, "fetchCourseCards").mockResolvedValue(withSection(split()));
-    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue(undefined);
     const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
     show();
 
@@ -400,7 +413,7 @@ describe("a section taught in more than one stretch", () => {
   it("keeps a section taught start to finish whose CRN is cleared, waiting for its CRN", async () => {
     // The user's call (25 Nov 2026): a whole section without a CRN is one the portal has not
     // made yet, so its teacher and hours stay. Only a part comes off when its CRN is cleared.
-    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue(undefined);
     const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
     show();
 
@@ -421,7 +434,7 @@ describe("a section taught in more than one stretch", () => {
     vi.spyOn(database, "fetchCourseCards").mockResolvedValue(
       withSection(split({ parts: [split().parts[0], { ...database.EMPTY_PART, part: 2 }] })),
     );
-    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue(undefined);
     const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
     show();
 
@@ -500,7 +513,7 @@ describe("a section taught in more than one stretch", () => {
     // It wrote part 2 alone: the card showed one part where two were asked for, and pressing
     // again made parts 2 and 3 with no part 1, as PHYS-213's lab held on live.
     const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
-    vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    vi.spyOn(database, "setGroupCrn").mockResolvedValue(undefined);
     show();
     await openSpare();
 
@@ -515,7 +528,7 @@ describe("a section taught in more than one stretch", () => {
   it("keeps the teacher chosen before the next part is asked for", async () => {
     // Only the new part was written: a teacher picked, then "Taught in another part", was lost.
     const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
-    vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    vi.spyOn(database, "setGroupCrn").mockResolvedValue(undefined);
     show();
     await openSpare();
 
@@ -589,7 +602,7 @@ describe("a set whose groups hold one major each", () => {
 
   it("keeps a group that is not taught the course pressable, so it can be taught again", async () => {
     vi.spyOn(database, "fetchCourseCards").mockResolvedValue(byMajor(true));
-    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue();
+    const saveCrn = vi.spyOn(database, "setGroupCrn").mockResolvedValue(undefined);
     vi.spyOn(database, "updateSection").mockResolvedValue();
     show();
 

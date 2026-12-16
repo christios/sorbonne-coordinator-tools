@@ -755,8 +755,9 @@ export function setGroupCrn(
   groupId: string,
   courseId: string,
   input: { crn: string; teacher?: string; part?: number; majorId?: string; notTaught?: boolean },
-): Promise<void> {
-  return send<void>(`${BASE}/groups/${groupId}/courses/${courseId}`, "PUT", {
+): Promise<{ saved: boolean; teacherId?: string } | undefined> {
+  // `teacherId`: the teacher a CRN entered on a section nobody teaches brought from its old group (16 Dec 2026).
+  return send<{ saved: boolean; teacherId?: string } | undefined>(`${BASE}/groups/${groupId}/courses/${courseId}`, "PUT", {
     teacher: "",
     part: 1,
     majorId: "",

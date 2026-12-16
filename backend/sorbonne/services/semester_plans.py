@@ -409,6 +409,32 @@ def _class_of(  # noqa: PLR0913 - the set, group, course, sub-row and cell a cla
     }
 
 
+def _found_again(wanted: list[dict[str, Any]], rows: list[Any]) -> dict[int, Any]:
+    """Which of the plan's classes each class of Groups & CRNs is, by its place in `wanted`.
+
+    Every CRN first, wherever it now is, so none is taken by a class found by its cells before
+    its turn: the class waiting empty in the group a CRN moved to never takes it from the placed
+    one (16 Dec 2026). Then the rest by their cells."""
+    by_crn = {row["crn"]: row for row in rows if row["crn"]}
+    by_cell = {cell: row for row in rows for cell in json.loads(row["cells"] or "[]")}
+    taken: set[str] = set()
+    found: dict[int, Any] = {}
+    for index, item in enumerate(wanted):
+        row = by_crn.get(item["crn"]) if item["crn"] else None
+        if row is not None and row["id"] not in taken:
+            found[index] = row
+            taken.add(row["id"])
+    for index, item in enumerate(wanted):
+        if index in found:
+            continue
+        free = (by_cell[cell] for cell in item["cells"] if cell in by_cell and by_cell[cell]["id"] not in taken)
+        row = next(free, None)
+        if row is not None:
+            found[index] = row
+            taken.add(row["id"])
+    return found
+
+
 def _group_ids(raw: object) -> list[str]:
     """A JSON list of group ids as Groups & CRNs keeps them; anything else, none."""
     try:
@@ -992,26 +1018,8 @@ class PlanStore:
                 text("SELECT DISTINCT section_id FROM plan_series WHERE term_code = :term"), {"term": term_code}
             ).scalars()
         )
-        by_crn = {row["crn"]: row for row in rows if row["crn"]}
-        by_cell = {cell: row for row in rows for cell in json.loads(row["cells"] or "[]")}
-        kept: set[str] = set()
-        found: dict[int, Any] = {}
-        # Every CRN first, so none is taken by a class found by its cells before its turn.
-        for index, item in enumerate(wanted):
-            row = by_crn.get(item["crn"]) if item["crn"] else None
-            if row is not None and row["id"] not in kept:
-                found[index] = row
-                kept.add(row["id"])
-        for index, item in enumerate(wanted):
-            if index in found:
-                continue
-            row = next(
-                (by_cell[cell] for cell in item["cells"] if cell in by_cell and by_cell[cell]["id"] not in kept),
-                None,
-            )
-            if row is not None:
-                found[index] = row
-                kept.add(row["id"])
+        found = _found_again(wanted, rows)
+        kept = {row["id"] for row in found.values()}
         at = _now()
         for index, item in enumerate(wanted):
             row = found.get(index)

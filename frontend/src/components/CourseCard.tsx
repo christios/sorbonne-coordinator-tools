@@ -551,10 +551,13 @@ export function SectionDialog({
     }
     // Moved from the shared cell to the sub-row's own, or back: the old one is not
     // touched — a shared lecture stays the other sub-rows' — and the new one is written.
+    let carried = "";
     if (crn !== held.crn || majorId !== held.majorId || held.notTaught) {
-      await setGroupCrn(row.group.id, row.course.id, { crn, teacher: held.teacher, part, majorId });
+      carried = (await setGroupCrn(row.group.id, row.course.id, { crn, teacher: held.teacher, part, majorId }))?.teacherId ?? "";
     }
     const details: Partial<SectionPart> = { ...draft, part, majorId };
+    // A CRN moved here from another group brought its teacher (user, 16 Dec 2026): kept, unless one was chosen here.
+    if (carried && !details.teacherId) details.teacherId = carried;
     delete details.crn;
     delete details.teacher;
     delete details.notTaught;
