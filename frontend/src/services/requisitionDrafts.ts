@@ -16,6 +16,7 @@
  * Nothing here fetches or saves: it arranges what the dialog has read.
  */
 
+import { clockHours } from "@/services/clockHours";
 import type { CourseRow, RequisitionContent } from "@/services/requisitions";
 import { requisitionCourseCode, semestersOfRequisition, type SemesterDays } from "@/services/requisitionCheck";
 import type { TeacherRequisition } from "@/services/teachers";
@@ -372,4 +373,108 @@ export function draftSemester(input: {
     periodSet,
     waitingForPeriod,
   };
+}
+
+// ------------------------------------------------------------------ what an update changes
+
+/** A course line's field that can change when a filed requisition is updated. */
+export type LineField = "crn" | "courseCode" | "level" | "title" | "hours" | "classType";
+
+/**
+ * One line of a filed requisition against the same line after the update (user, 16 Dec 2026: "it
+ * should be clearer what is being updated"): kept as it was, changed (with the fields that did),
+ * added by the planning, or removed because the planning no longer gives it.
+ */
+export type LineChange =
+  | { kind: "same"; line: CourseRow }
+  | { kind: "changed"; before: CourseRow; after: CourseRow; fields: LineField[] }
+  | { kind: "added"; line: CourseRow }
+  | { kind: "removed"; line: CourseRow };
+
+const lineCode = (line: CourseRow) => requisitionCourseCode(line);
+const lineType = (line: CourseRow) => (line.classType ?? "").trim().toUpperCase();
+const lineCrn = (line: CourseRow) => (line.crn ?? "").trim();
+
+/**
+ * The lines of a filed requisition set against the lines it is updated to, in the order of the
+ * update, the removed ones last. A line is the same line by its CRN; one without a CRN (written
+ * by hand) by its course and type, then by its course alone, as the coverage reads them.
+ */
+export function lineChanges(before: CourseRow[], after: CourseRow[]): LineChange[] {
+  const left = [...before];
+  const takeWhere = (test: (line: CourseRow) => boolean) => {
+    const at = left.findIndex(test);
+    return at < 0 ? null : left.splice(at, 1)[0];
+  };
+  const changes: LineChange[] = after.map((line) => {
+    const was =
+      (lineCrn(line) ? takeWhere((old) => lineCrn(old) === lineCrn(line)) : null) ??
+      takeWhere((old) => !lineCrn(old) && lineCode(old) === lineCode(line) && lineType(old) === lineType(line)) ??
+      takeWhere((old) => !lineCrn(old) && lineCode(old) === lineCode(line));
+    if (!was) return { kind: "added", line };
+    const fields: LineField[] = [];
+    if (lineCrn(was) !== lineCrn(line)) fields.push("crn");
+    if (lineCode(was) !== lineCode(line)) fields.push("courseCode");
+    if (was.level.trim() !== line.level.trim()) fields.push("level");
+    if (was.title.trim() !== line.title.trim()) fields.push("title");
+    if (Math.abs(hoursOf(was.hours) - hoursOf(line.hours)) > 0.001) fields.push("hours");
+    if (lineType(was) !== lineType(line)) fields.push("classType");
+    return fields.length ? { kind: "changed", before: was, after: line, fields } : { kind: "same", line };
+  });
+  return [...changes, ...left.map((line) => ({ kind: "removed" as const, line }))];
+}
+
+/** "PHYS-213 TD (24122)": a line as a sentence names it. */
+function lineName(line: CourseRow): string {
+  return [lineCode(line), lineType(line)].filter(Boolean).join(" ") + (lineCrn(line) ? ` (${lineCrn(line)})` : "");
+}
+
+/**
+ * What an update does, in words, one item per line it touches: "PHYS-213 TD (24122): 15h → 20h",
+ * "adds PHYS-310 TD (24125), 30h", "removes MATH-009 TD (24005), 20h". Nothing for lines it keeps.
+ */
+export function changeWords(changes: LineChange[]): string[] {
+  return changes.flatMap((change) => {
+    if (change.kind === "same") return [];
+    if (change.kind === "added") return [`adds ${lineName(change.line)}, ${clockHours(hoursOf(change.line.hours))}`];
+    if (change.kind === "removed") return [`removes ${lineName(change.line)}, ${clockHours(hoursOf(change.line.hours))}`];
+    const { before, after } = change;
+    const said = change.fields.map((field) =>
+      field === "hours"
+        ? `${clockHours(hoursOf(before.hours))} → ${clockHours(hoursOf(after.hours))}`
+        : field === "level"
+          ? `level ${before.level.trim() || "not set"} → ${after.level.trim() || "not set"}`
+          : field === "classType"
+            ? `type ${lineType(before) || "none"} → ${lineType(after) || "none"}`
+            : field === "crn"
+              ? `CRN ${lineCrn(before) || "none"} → ${lineCrn(after) || "none"}`
+              : field === "courseCode"
+                ? `course ${lineCode(before)} → ${lineCode(after)}`
+                : "section renamed",
+    );
+    return [`${lineName(after)}: ${said.join(", ")}`];
+  });
+}
+
+/** "The planning gives 21h more than filed", "9h less", "21h more and 9h less". */
+export function differenceWords(row: Pick<DraftDiffers, "more" | "fewer">): string {
+  const parts = [row.more > 0 ? `${clockHours(row.more)} more` : "", row.fewer > 0 ? `${clockHours(row.fewer)} less` : ""].filter(Boolean);
+  return `The planning gives ${parts.join(" and ")} than filed`;
+}
+
+/**
+ * For each Part-time Teachers profile whose sections changed in Groups & CRNs after its
+ * requisitions were filed, what changed (user, 16 Dec 2026: Approvals badges them): line by line
+ * when one requisition is filed, else the hours more or less. Nothing for the others.
+ */
+export function planningChanges(drafts: Pick<SemesterDrafts, "teachers"> | null): Map<string, string[]> {
+  const changed = new Map<string, string[]>();
+  for (const teacher of drafts?.teachers ?? []) {
+    for (const row of teacher.rows) {
+      if (row.kind !== "differs") continue;
+      const lines = row.update ? changeWords(lineChanges(row.update.requisition.content.courses, row.update.content.courses)) : [];
+      changed.set(teacher.teacherId, lines.length ? lines : [differenceWords(row)]);
+    }
+  }
+  return changed;
 }

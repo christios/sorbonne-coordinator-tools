@@ -242,8 +242,14 @@ describe("Export requisitions", () => {
     fireEvent.click(within(jane).getByRole("checkbox", { name: "Tick Semester 2" }));
 
     fireEvent.click(within(sam).getByRole("radio", { name: "Update filed" }));
-    // The second opener is the change's; the first is the filed requisition's.
-    fireEvent.click(within(sam).getAllByRole("button", { name: "Show the course lines" })[1]);
+    // Chosen, it opens on what it does: said first, then line by line in colour (16 Dec 2026).
+    expect(within(sam).getByText(/Update filed rewrites “Semester 2”:/).closest("p")?.textContent).toContain("adds MATH-009 TD (24006), 20h.");
+    const kept = sam.querySelector('tr[data-change="same"]') as HTMLElement;
+    expect(kept.textContent).toContain("24005");
+    const added = sam.querySelector('tr[data-change="added"]') as HTMLElement;
+    expect(added.textContent).toContain("Added");
+    expect(added.textContent).toContain("24006");
+    expect(sam.querySelector("tfoot")?.textContent).toMatch(/20h\s*→\s*40h/);
     expect(within(sam).getByText("Updating it takes its HoD approval away.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save to profiles (1)" }));
 

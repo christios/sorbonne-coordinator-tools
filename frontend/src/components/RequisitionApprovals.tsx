@@ -9,7 +9,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, ChevronDown, ChevronRight, Link2, Search } from "lucide-react";
+import { BadgeCheck, ChevronDown, ChevronRight, Link2, Search, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { ClockHours } from "@/components/ClockHours";
@@ -18,10 +18,12 @@ import { RequisitionApproval } from "@/components/RequisitionApproval";
 import { RequisitionLinesTable } from "@/components/RequisitionLinesTable";
 import { SelectMenu } from "@/components/SelectMenu";
 import { useCanApproveRequisitions } from "@/components/useCanApproveRequisitions";
+import { useDraftSources, useSemesterDrafts } from "@/components/useRequisitionDrafts";
 import { useRemembered } from "@/components/useRemembered";
 import { fetchTermLinks } from "@/services/portalLists";
 import { SCHEMA_TERM } from "@/services/remembered";
 import { approvalLink, semesterApprovals } from "@/services/requisitionApproval";
+import { planningChanges } from "@/services/requisitionDrafts";
 import { fetchPlans } from "@/services/semesterPlans";
 import { listEveryRequisition, listTeachers, setRequisitionApproval } from "@/services/teachers";
 
@@ -59,9 +61,13 @@ export function RequisitionApprovals({
   }, [linkedSemester]);
   const sources = useApprovalSources(open);
   // The button counts what waits in the semester the header is on.
-  const waiting = semesterApprovals(sources.every.data?.items ?? [], sources.teachers.data ?? [], sources.semesters, sources.fallback).filter(
-    (entry) => entry.waiting,
-  ).length;
+  const entries = semesterApprovals(sources.every.data?.items ?? [], sources.teachers.data ?? [], sources.semesters, sources.fallback);
+  const waiting = entries.filter((entry) => entry.waiting).length;
+  // And the requisitions whose sections changed in Groups & CRNs since they were filed (16 Dec 2026).
+  const drafting = useDraftSources();
+  const { drafts } = useSemesterDrafts(drafting, sources.fallback);
+  const changedTeachers = useMemo(() => planningChanges(drafts), [drafts]);
+  const changed = entries.filter((entry) => changedTeachers.has(entry.requisition.teacherId)).length;
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className}>
@@ -69,6 +75,15 @@ export function RequisitionApprovals({
         {waiting ? (
           <span className="rounded-full bg-[#fdf6e7] px-1.5 text-xs font-semibold text-[#8a6116]" title={`${waiting} waiting for approval`}>
             {waiting}
+          </span>
+        ) : null}
+        {changed ? (
+          <span
+            data-changed=""
+            className="rounded-full bg-[#fdf3f3] px-1.5 text-xs font-semibold text-[#a6292f]"
+            title={`${changed} requisition${changed === 1 ? "" : "s"} no longer match${changed === 1 ? "es" : ""} Groups & CRNs`}
+          >
+            {changed} changed
           </span>
         ) : null}
       </button>
@@ -116,6 +131,10 @@ function ApprovalsDialog({
     () => semesterApprovals(sources.every.data?.items ?? [], sources.teachers.data ?? [], sources.semesters, semesterId),
     [sources.every.data, sources.teachers.data, sources.semesters, semesterId],
   );
+  // What changed in Groups & CRNs since each teacher's requisitions were filed, read afresh as it opens.
+  const drafting = useDraftSources({ fresh: true });
+  const { drafts } = useSemesterDrafts(drafting, semesterId);
+  const changedTeachers = useMemo(() => planningChanges(drafts), [drafts]);
   const waitingCount = entries.filter((entry) => entry.waiting).length;
   const needle = search.trim().toLowerCase();
   const shown = entries.filter((entry) => (view === "all" || entry.waiting) && (!needle || entry.teacher.toLowerCase().includes(needle)));
@@ -287,6 +306,11 @@ function ApprovalsDialog({
                       <span className="text-sm font-semibold text-[#171717]">{teacher}</span>
                       <span className="text-sm text-[#475467]">{requisition.label}</span>
                       <RequisitionApproval requisition={requisition} />
+                      {changedTeachers.has(requisition.teacherId) ? (
+                        <span data-changed="" className="inline-flex items-center gap-1 rounded-md border border-[#efc9cb] bg-[#fdf3f3] px-2 py-0.5 text-xs font-semibold text-[#a6292f]">
+                          <TriangleAlert size={12} aria-hidden="true" /> Groups &amp; CRNs changed
+                        </span>
+                      ) : null}
                       <span className="ml-auto flex items-center gap-2 text-sm">
                         <ClockHours hours={hours} className="font-semibold text-[#1f4e79]" />
                         <span className="text-xs text-[#667085]">
@@ -294,6 +318,11 @@ function ApprovalsDialog({
                         </span>
                       </span>
                     </div>
+                    {changedTeachers.has(requisition.teacherId) ? (
+                      <p className="ml-8 text-xs text-[#a6292f]">
+                        Since it was filed: {(changedTeachers.get(requisition.teacherId) ?? []).join("; ")}. Update it from Export requisitions.
+                      </p>
+                    ) : null}
                     {isOpen ? (
                       <div className="ml-8">
                         <RequisitionLinesTable lines={lines} />

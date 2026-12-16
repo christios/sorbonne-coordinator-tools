@@ -9,44 +9,33 @@
  * until it is answered.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Download, FileStack, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
 import { ClockHours } from "@/components/ClockHours";
 import { Modal } from "@/components/Modal";
 import { ApprovalTag } from "@/components/RequisitionApproval";
+import { RequisitionLinesDiff } from "@/components/RequisitionLinesDiff";
 import { RequisitionLinesTable } from "@/components/RequisitionLinesTable";
 import { SelectMenu } from "@/components/SelectMenu";
-import { useCoursePrograms } from "@/components/useCoursePrograms";
+import { useDraftSources, useSemesterDrafts } from "@/components/useRequisitionDrafts";
 import { useRemembered } from "@/components/useRemembered";
-import { clockHours } from "@/services/clockHours";
-import { loadSections, staffStatusOf } from "@/services/cohortLoads";
-import { buildCards } from "@/services/courseCards";
-import { programmeName } from "@/services/coursePrograms";
-import { fetchActiveCourses, fetchActiveTeachers, fetchTermLinks } from "@/services/portalLists";
 import { SCHEMA_TERM } from "@/services/remembered";
-import { academicYearOfTerm, semesterDaysOf } from "@/services/requisitionCheck";
 import {
-  draftSemester,
-  levelOfYear,
-  programOfSection,
-  semesterLabel,
+  changeWords,
+  differenceWords,
+  lineChanges,
   type DraftDiffers,
   type DraftRow,
   type DraftSection,
 } from "@/services/requisitionDrafts";
-import { fetchPlans } from "@/services/semesterPlans";
-import { ALL_COHORTS, fetchCohorts, fetchCourseCards } from "@/services/studentDatabase";
 import {
   downloadRequisitionsById,
-  listEveryRequisition,
-  listTeachers,
   saveRequisitions,
   type NewRequisition,
   type RewrittenRequisition,
 } from "@/services/teachers";
-import { fetchTimetableTerms } from "@/services/timetables";
 
 type Choice = "extra" | "update" | "leave";
 
@@ -62,10 +51,26 @@ function tickable(row: DraftRow, choice: Choice | undefined): boolean {
   return (choice === "extra" && Boolean(row.extra)) || (choice === "update" && Boolean(row.update));
 }
 
-/** "21h more than filed", "9h less", "21h more and 9h less". */
-function differenceWords(row: DraftDiffers): string {
-  const parts = [row.more > 0 ? `${clockHours(row.more)} more` : "", row.fewer > 0 ? `${clockHours(row.fewer)} less` : ""].filter(Boolean);
-  return `The planning gives ${parts.join(" and ")} than filed`;
+
+/**
+ * What Update filed does to the filed requisition, said first and then shown line by line in
+ * colour (user, 16 Dec 2026: "it should be clearer what is being updated"). Only its course lines
+ * change; everything else on it stays as filed.
+ */
+function UpdateChanges({ update }: { update: NonNullable<DraftDiffers["update"]> }) {
+  const changes = lineChanges(update.requisition.content.courses, update.content.courses);
+  const said = changeWords(changes);
+  return (
+    <div className="grid gap-1.5">
+      <p className="text-xs text-[#344054]">
+        <span className="font-semibold">Update filed rewrites &ldquo;{update.requisition.label}&rdquo;: </span>
+        {said.length ? `${said.join("; ")}.` : "its course lines stay as they are."} Its contract dates, programme and other details stay
+        as filed.
+      </p>
+      <RequisitionLinesDiff changes={changes} />
+      {update.requisition.approvedAt ? <p className="text-xs font-semibold text-[#8a6116]">Updating it takes its HoD approval away.</p> : null}
+    </div>
+  );
 }
 
 /**
@@ -114,89 +119,19 @@ export function SemesterRequisitions({ className, onChanged }: { className: stri
   );
 }
 
-/*
- * Read afresh every time the window opens (user, 16 Dec 2026): the app keeps what it read for up
- * to 30 minutes, so a colleague's change in Groups & CRNs a minute ago was drafted as it was before.
- * Nothing is drafted until the fresh read is in.
- */
-const FRESH = { refetchOnMount: "always" } as const;
-
 function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
   const client = useQueryClient();
-  const [openedAt] = useState(() => Date.now());
-  const catalogues = useQuery({ queryKey: ["course-cards"], queryFn: fetchCourseCards, ...FRESH });
-  const terms = useQuery({ queryKey: ["timetable-terms"], queryFn: fetchTimetableTerms, retry: false, ...FRESH });
-  const courses = useQuery({ queryKey: ["active-courses"], queryFn: () => fetchActiveCourses(), ...FRESH });
-  const actives = useQuery({ queryKey: ["active-teachers"], queryFn: () => fetchActiveTeachers(), ...FRESH });
-  const links = useQuery({ queryKey: ["term-links"], queryFn: fetchTermLinks, retry: false, ...FRESH });
-  const plans = useQuery({ queryKey: ["plans"], queryFn: fetchPlans, ...FRESH });
-  const cohorts = useQuery({ queryKey: ["cohorts"], queryFn: fetchCohorts, ...FRESH });
-  const teachers = useQuery({ queryKey: ["teachers"], queryFn: () => listTeachers(true), ...FRESH });
-  const every = useQuery({ queryKey: ["every-requisition"], queryFn: listEveryRequisition, ...FRESH });
-  const programs = useCoursePrograms();
+  // Read afresh every time the window opens (16 Dec 2026): nothing is drafted until that read is in.
+  const sources = useDraftSources({ fresh: true });
+  const { links, semesters } = sources;
   const [headerTerm] = useRemembered(SCHEMA_TERM);
-
-  // The semesters a requisition can be drafted for: those made on the Semesters page.
-  const semesters = useMemo(() => [...(plans.data ?? [])].sort((left, right) => left.termCode.localeCompare(right.termCode)), [plans.data]);
   const fromHeader = useMemo(() => {
     const linked = links.data?.[headerTerm];
     return semesters.find((plan) => plan.semesterId === headerTerm || (linked && plan.termCode === linked))?.semesterId ?? "";
   }, [semesters, links.data, headerTerm]);
   const [chosen, setChosen] = useState("");
   const semesterId = chosen || fromHeader || semesters[semesters.length - 1]?.semesterId || "";
-  const plan = semesters.find((entry) => entry.semesterId === semesterId) ?? null;
-
-  const termName = (id: string) => (terms.data ?? []).find((term) => term.id === id)?.name ?? "";
-  const cards = useMemo(
-    () => buildCards(catalogues.data ?? [], termName, courses.data ?? []),
-    [catalogues.data, terms.data, courses.data], // eslint-disable-line react-hooks/exhaustive-deps
-  );
-
-  const sections = useMemo<DraftSection[]>(() => {
-    if (!plan) return [];
-    const byId = new Map((cohorts.data ?? []).map((cohort) => [cohort.id, cohort]));
-    return loadSections(cards, [plan.semesterId], actives.data ?? [], programs).map((line) => {
-      // A cohort's own class is its year; a shared set's says its own, set in Group schema.
-      const shared = line.cohortId === ALL_COHORTS;
-      const level = levelOfYear(shared ? (line.groupLevel ?? "") : (byId.get(line.cohortId)?.yearLevel ?? ""));
-      return {
-        key: line.key,
-        crn: line.crn,
-        courseCode: line.courseCode,
-        title: line.sectionName || line.courseName,
-        level,
-        group: line.groupLabel ?? "",
-        shared,
-        program: programOfSection(level, line.program ? programmeName(line.program, programs) : ""),
-        kind: line.kind,
-        hours: line.hours,
-        teacherId: line.chosenTeacherId ?? "",
-      };
-    });
-  }, [plan, cards, actives.data, programs, cohorts.data]);
-
-  const drafts = useMemo(() => {
-    if (!plan) return null;
-    return draftSemester({
-      sections,
-      actives: (actives.data ?? []).map((active) => ({
-        id: active.id,
-        fullName: active.fullName,
-        partTimeTeacherId: active.partTimeTeacherId,
-        partTime: staffStatusOf(active) === "PT",
-      })),
-      teachers: teachers.data ?? [],
-      filed: every.data?.items ?? [],
-      semester: {
-        id: plan.semesterId,
-        label: semesterLabel(plan.name),
-        academicYear: academicYearOfTerm(plan.termCode),
-        requisitionFrom: plan.requisitionFrom ?? "",
-        requisitionTo: plan.requisitionTo ?? "",
-      },
-      semesters: semesterDaysOf(semesters),
-    });
-  }, [plan, sections, actives.data, teachers.data, every.data, semesters]);
+  const { plan, drafts } = useSemesterDrafts(sources, semesterId);
 
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [choices, setChoices] = useState<Record<string, Choice>>({});
@@ -254,6 +189,8 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
   const everyTicked = order.length > 0 && order.every((key) => ticked.has(key));
   const choose = (key: string, choice: Choice) => {
     setChoices((held) => ({ ...held, [key]: choice }));
+    // What the choice does is shown as it is made: the extra requisition, or the update line by line.
+    if (choice !== "leave") setOpened((held) => new Set(held).add(key));
     setTicked((held) => {
       const next = new Set(held);
       if (choice === "leave") next.delete(key);
@@ -302,10 +239,7 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
   });
   const savable = live.filter(({ row }) => row.kind !== "filed").length;
 
-  const reads = [catalogues, terms, courses, actives, links, plans, cohorts, teachers, every];
-  // Still waiting on a read, or on the fresh one this opening asked for.
-  const loading = reads.some((query) => query.isLoading || (query.isFetching && query.dataUpdatedAt < openedAt));
-  const failed = [catalogues, actives, plans, teachers, every].find((query) => query.error)?.error as Error | undefined;
+  const { loading, failed } = sources;
 
   return (
     <Modal
@@ -618,17 +552,7 @@ function DraftLine({
       {opened ? (
         <div className="ml-12 grid gap-2">
           {choice === "update" && row.update ? (
-            <>
-              <div>
-                <p className="text-xs font-semibold text-[#667085]">Filed now</p>
-                <RequisitionLinesTable lines={row.update.requisition.content.courses} muted />
-              </div>
-              <div>
-                <p className="text-xs font-semibold text-[#667085]">After the update</p>
-                <RequisitionLinesTable lines={row.update.content.courses} />
-              </div>
-              {row.update.requisition.approvedAt ? <p className="text-xs text-[#8a6116]">Updating it takes its HoD approval away.</p> : null}
-            </>
+            <UpdateChanges update={row.update} />
           ) : choice === "extra" && row.extra ? (
             <div>
               <p className="text-xs font-semibold text-[#667085]">{row.extra.label}</p>

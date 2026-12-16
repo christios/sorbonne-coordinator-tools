@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RequisitionApprovals } from "@/components/RequisitionApprovals";
 import * as departmentRoles from "@/services/departmentRoles";
 import { semesterApprovals } from "@/services/requisitionApproval";
+import * as requisitionDrafts from "@/services/requisitionDrafts";
 import * as semesterPlans from "@/services/semesterPlans";
 import * as teachers from "@/services/teachers";
 import type { TeacherRequisition } from "@/services/teachers";
@@ -141,6 +142,21 @@ describe("Approvals", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /Copy link for the HoD/ }));
     const field = (await within(dialog).findByRole("textbox", { name: "Link for the HoD" })) as HTMLInputElement;
     expect(field.value).toMatch(/#\/database\/part-time-teachers\/approve:plan:262720$/);
+  });
+
+  it("badges a requisition whose sections changed in Groups & CRNs since it was filed, and counts it on the button (16 Dec 2026)", async () => {
+    vi.spyOn(requisitionDrafts, "planningChanges").mockReturnValue(new Map([["pt-sam", ["PHYS-213 TD (24122): 15h → 20h"]]]));
+    setUp({ hod: true });
+    const button = await screen.findByRole("button", { name: /Approvals/ });
+    await waitFor(() => expect(button.querySelector("[data-changed]")?.textContent).toBe("1 changed"));
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "Approvals" });
+    fireEvent.click(await within(dialog).findByRole("tab", { name: "All (2)" }));
+    const sam = within(dialog).getByText("Sam Lee").closest("li") as HTMLElement;
+    expect(within(sam).getByText("Groups & CRNs changed")).toBeTruthy();
+    expect(sam.textContent).toContain("Since it was filed: PHYS-213 TD (24122): 15h → 20h. Update it from Export requisitions.");
+    const jane = within(dialog).getByText("Jane Doe").closest("li") as HTMLElement;
+    expect(within(jane).queryByText("Groups & CRNs changed")).toBeNull();
   });
 
   it("opens a requisition to its course lines", async () => {

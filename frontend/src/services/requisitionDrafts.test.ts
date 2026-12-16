@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  changeWords,
   coverage,
+  planningChanges,
   draftSemester,
+  lineChanges,
   levelOfYear,
   programOfSection,
   semesterLabel,
   type DraftSection,
   type DraftSemester,
 } from "@/services/requisitionDrafts";
+import type { CourseRow } from "@/services/requisitions";
 import type { SemesterDays } from "@/services/requisitionCheck";
 import type { TeacherRequisition } from "@/services/teachers";
 
@@ -260,6 +264,19 @@ describe("a teacher with a requisition filed in the semester", () => {
     const rows = draft([], [requisition]).teachers[0].rows;
     expect(rows.map((row) => row.kind)).toEqual(["filed", "differs"]);
   });
+
+  it("says, for Approvals, what changed in Groups & CRNs since a teacher's requisitions were filed (16 Dec 2026)", () => {
+    // One filed: line by line. Its group cancelled: the line goes.
+    const one = draft([section({ crn: "24001" })], [filed("pt-jane", [{ crn: "24001", hours: "50" }, { crn: "24009", hours: "20" }])]);
+    const said = planningChanges(one).get("pt-jane") ?? [];
+    expect(said.filter((words) => /^removes .*\(24009\), 20h$/.test(words))).toHaveLength(1);
+    expect(said.some((words) => words.startsWith("adds"))).toBe(false);
+    // Two filed: no line to set against another, so the hours.
+    const two = draft([section({ crn: "24001", hours: 50 })], [filed("pt-jane", [{ crn: "24001", hours: "40" }]), filed("pt-jane", [{ crn: "24001", hours: "5" }], { label: "Semester 2 - Extra hours" })]);
+    expect(planningChanges(two).get("pt-jane")).toEqual(["The planning gives 5h more than filed"]);
+    // Nothing changed: nothing said.
+    expect(planningChanges(draft([section({ crn: "24001" })], [filed("pt-jane", [{ crn: "24001", hours: "50" }])])).size).toBe(0);
+  });
 });
 
 describe("coverage", () => {
@@ -277,5 +294,35 @@ describe("coverage", () => {
     const result = coverage([section({ crn: "24005", hours: 50 })], [filed("pt-jane", [{ crn: "24001", hours: "50" }])]);
     expect(result.more).toBe(0);
     expect(result.fewer).toBe(0);
+  });
+});
+
+describe("what Update filed changes, line by line (16 Dec 2026)", () => {
+  const row = (over: Partial<CourseRow>): CourseRow => ({
+    id: over.crn ?? "x",
+    crn: "",
+    courseCode: "PHYS-213",
+    subjectCode: "PHYS",
+    courseNumber: "213",
+    level: "L2",
+    title: "Electromagnetism G.Physics-TD",
+    hours: "15",
+    classType: "TD",
+    ...over,
+  });
+
+  it("keeps, changes, adds and removes lines, matched by CRN, and says what changes", () => {
+    const before = [row({ crn: "24121", classType: "CM", title: "Electromagnetism G.Physics-CM" }), row({ crn: "24122" }), row({ crn: "21151", courseCode: "PHYS-307", hours: "30" })];
+    const after = [row({ crn: "24121", classType: "CM", title: "Electromagnetism G.Physics-CM" }), row({ crn: "24122", hours: "20" }), row({ crn: "24125", courseCode: "PHYS-310", hours: "30" })];
+    const changes = lineChanges(before, after);
+    expect(changes.map((change) => change.kind)).toEqual(["same", "changed", "added", "removed"]);
+    expect(changes[1]).toMatchObject({ kind: "changed", fields: ["hours"] });
+    expect(changeWords(changes)).toEqual(["PHYS-213 TD (24122): 15h → 20h", "adds PHYS-310 TD (24125), 30h", "removes PHYS-307 TD (21151), 30h"]);
+  });
+
+  it("finds a line written by hand without a CRN by its course and type, and says the CRN it gets", () => {
+    const changes = lineChanges([row({ crn: "", level: "" })], [row({ crn: "24122" })]);
+    expect(changes).toMatchObject([{ kind: "changed", fields: ["crn", "level"] }]);
+    expect(changeWords(changes)).toEqual(["PHYS-213 TD (24122): CRN none → 24122, level not set → L2"]);
   });
 });
