@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, LayoutGrid, Layers, Plus, Trash2, Users, Wand2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, FileStack, LayoutGrid, Layers, Plus, Trash2, Users, Wand2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { CohortMenu } from "@/components/CohortMenu";
@@ -40,6 +40,7 @@ import {
   ALL_COHORTS,
 } from "@/services/studentDatabase";
 import { fetchTimetableTerms, type TimetableTerm } from "@/services/timetables";
+import { REQUISITION_LEVELS } from "@/services/requisitionDrafts";
 
 
 const chip = "rounded-full px-2 py-0.5 text-xs font-semibold";
@@ -1019,6 +1020,26 @@ function SetEditor({
                       </span>
                     </th>
                   ) : null}
+                  {scope.openToAll ? (
+                    <th className="w-px whitespace-nowrap py-2 pr-2 font-semibold">
+                      <span className="inline-flex items-center gap-1 normal-case">
+                        <span className="uppercase">Level</span>
+                        <InfoTip label="What Level is for" title="Level">
+                          <TipDo>Pick the year this group&apos;s classes count as on a part-time teacher&apos;s requisition.</TipDo>
+                          <TipPoint>Only shared sets have one: a cohort&apos;s own groups take its year.</TipPoint>
+                          <TipPoint>
+                            <TipButton icon={FileStack}>Export requisitions</TipButton> on <TipPage name="Part-time Teachers" /> reads it,
+                            before anybody is placed in the group.
+                          </TipPoint>
+                          <TipUsage
+                            when={<>A1-G3 is taught to first years.</>}
+                            todo={<>Set A1-G3&apos;s Level to <TipPill>L1</TipPill></>}
+                            then={<>Its teacher&apos;s requisition gives the A1-G3 line the level L1.</>}
+                          />
+                        </InfoTip>
+                      </span>
+                    </th>
+                  ) : null}
                   <th className="w-px whitespace-nowrap py-2 pr-2 text-right font-semibold">
                     <span className="inline-flex items-center gap-1 normal-case">
                       <span className="uppercase">Placed</span>
@@ -1049,6 +1070,7 @@ function SetEditor({
                   <GroupRow
                     key={group.id}
                     group={group}
+                    shared={scope.openToAll}
                     nested={scope.kind === "nested"}
                     programmes={programmes}
                     pulled={pulled}
@@ -1149,6 +1171,7 @@ function SetEditor({
 /** One group: its label, its seats, where it sits, and how many are in it. */
 function GroupRow({
   group,
+  shared = false,
   nested,
   programmes,
   pulled,
@@ -1158,6 +1181,8 @@ function GroupRow({
   onRemove,
 }: {
   group: CatalogueGroup;
+  /** A set every cohort shares: its groups say their own level for requisitions. */
+  shared?: boolean;
   nested: boolean;
   programmes: string[];
   pulled: boolean;
@@ -1170,7 +1195,7 @@ function GroupRow({
   const [label, setLabel] = useState(group.label);
   const save = useMutation({
     mutationFn: (
-      next: Partial<{ label: string; parentGroupIds: string[]; firstFor: string; parallelWith: string[] }>,
+      next: Partial<{ label: string; parentGroupIds: string[]; firstFor: string; parallelWith: string[]; level: string }>,
     ) =>
       updateGroup(group.id, {
         label: next.label ?? label,
@@ -1179,6 +1204,8 @@ function GroupRow({
         parentGroupIds: next.parentGroupIds ?? parentsOf(group),
         firstFor: next.firstFor ?? group.firstFor ?? "",
         parallelWith: next.parallelWith ?? group.parallelWith,
+        // Only when it is what changed: every other save leaves the level as it is.
+        ...(next.level !== undefined ? { level: next.level } : {}),
       }),
     onSuccess: onChanged,
   });
@@ -1273,6 +1300,18 @@ function GroupRow({
                   label: programme,
                 })),
               ]}
+            />
+          </div>
+        </td>
+      ) : null}
+      {shared ? (
+        <td className="py-1.5 pr-2">
+          <div className="w-36">
+            <SelectMenu
+              label={`Level of ${group.label}`}
+              value={group.level ?? ""}
+              onChange={(value) => save.mutate({ level: value })}
+              options={[{ value: "", label: "Not set" }, ...REQUISITION_LEVELS.map((level) => ({ value: level, label: level }))]}
             />
           </div>
         </td>

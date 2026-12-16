@@ -2054,3 +2054,20 @@ def test_a_sub_row_with_no_seats_takes_nobody_though_its_group_has_seats(
     assert refused.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert "CM 1 · Physics" in refused.json()["detail"]
     assert placed.status_code == status.HTTP_200_OK, placed.text
+
+
+def test_a_shared_group_keeps_the_level_its_requisitions_give_it(client: TestClient, cohort_id: str):
+    """A language group's level is set on it, so a requisition knows it before anybody is placed (16 Dec 2026)."""
+    td = client.post(f"/api/v1/student-database/cohorts/{cohort_id}/scopes", json={"code": "LANG"}).json()
+    group = client.post(f"/api/v1/student-database/scopes/{td['id']}/groups", json={"label": "A1-G3"}).json()
+    assert scope_of(catalogue(client, cohort_id), "LANG")["groups"][0]["level"] == ""
+
+    client.patch(f"/api/v1/student-database/groups/{group['id']}", json={"label": "A1-G3", "level": "L1"})
+    assert scope_of(catalogue(client, cohort_id), "LANG")["groups"][0]["level"] == "L1"
+
+    # A page that saves the group without saying its level leaves it be.
+    client.patch(f"/api/v1/student-database/groups/{group['id']}", json={"label": "A1-G3", "capacity": 20})
+    assert scope_of(catalogue(client, cohort_id), "LANG")["groups"][0]["level"] == "L1"
+
+    client.patch(f"/api/v1/student-database/groups/{group['id']}", json={"label": "A1-G3", "level": ""})
+    assert scope_of(catalogue(client, cohort_id), "LANG")["groups"][0]["level"] == ""

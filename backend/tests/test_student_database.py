@@ -182,6 +182,7 @@ def test_the_catalogue_carries_no_student_identity(database: StudentDatabase, co
         "parentGroupId",
         "parentGroupIds",
         "firstFor",
+        "level",
         "parallelWith",
         "majors",
         "byMajor",

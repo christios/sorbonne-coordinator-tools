@@ -47,6 +47,9 @@ export type DraftSection = {
   title: string;
   /** In the form's words: "Foundation Year", "L1"; "" when unknown. */
   level: string;
+  /** Its group's label ("A1-G3"), and whether the group is a shared set's, whose level is its own. */
+  group?: string;
+  shared?: boolean;
   /** In the form's words; "" when the section belongs to no programme (the languages). */
   program: string;
   /** CM, TD, TP, or anything else. */

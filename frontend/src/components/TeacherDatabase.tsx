@@ -43,6 +43,7 @@ import { TeacherBulkActions } from "@/components/TeacherBulkActions";
 import { RequisitionApproval } from "@/components/RequisitionApproval";
 import { REQUISITION_PROGRAMS } from "@/services/requisitionDrafts";
 import { SemesterRequisitions } from "@/components/SemesterRequisitions";
+import { APPROVE } from "@/services/requisitionApproval";
 import { TableFilterBar } from "@/components/TableFilterBar";
 import {
   NewRequisitionDialog,
@@ -148,7 +149,16 @@ type Screen =
  * Each screen fills the height the page is given and scrolls inside its own panes, so a
  * top bar, a header or a steps rail stays where it is while the long part moves.
  */
-export function TeacherDatabase({ header }: { header?: HTMLElement | null } = {}) {
+export function TeacherDatabase({
+  header,
+  detail = "",
+  onDetail,
+}: {
+  header?: HTMLElement | null;
+  /** What the address names within the page: "approve:plan:262720" opens that semester's approvals. */
+  detail?: string;
+  onDetail?: (next: string) => void;
+} = {}) {
   const client = useQueryClient();
   const [screen, setScreen] = useState<Screen>({ view: "library" });
   // Same reason as the shell: move to the top of the new screen before it paints.
@@ -164,6 +174,8 @@ export function TeacherDatabase({ header }: { header?: HTMLElement | null } = {}
     return (
       <TeacherLibrary
         header={header}
+        approving={detail.startsWith(APPROVE) ? detail.slice(APPROVE.length) : ""}
+        onApprovingClosed={() => onDetail?.("")}
         onOpen={(teacherId) => setScreen({ view: "profile", teacherId })}
         onOpenRequisition={(teacherId, requisitionId) =>
           setScreen({ view: "requisition", teacherId, requisitionId })
@@ -217,12 +229,17 @@ function SegmentCount({ value, on }: { value: number; on: boolean }) {
 
 export function TeacherLibrary({
   header,
+  approving = "",
+  onApprovingClosed,
   onOpen,
   onOpenRequisition,
   onChanged,
 }: {
   /** The page's own heading row, where the Google Form documents sync sits beside the title. */
   header?: HTMLElement | null;
+  /** A semester whose requisitions waiting for approval a link asked to open; "" for none. */
+  approving?: string;
+  onApprovingClosed?: () => void;
   onOpen: (id: string) => void;
   onOpenRequisition: (teacherId: string, requisitionId: string) => void;
   onChanged: () => void;
@@ -485,7 +502,12 @@ export function TeacherLibrary({
           </>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
-          <SemesterRequisitions className={SECONDARY_BUTTON} onOpenRequisition={onOpenRequisition} onChanged={onChanged} />
+          <SemesterRequisitions
+            className={SECONDARY_BUTTON}
+            onChanged={onChanged}
+            linkedSemester={approving}
+            onLinkClosed={onApprovingClosed}
+          />
           <button
             type="button"
             onClick={() => {

@@ -216,6 +216,8 @@ class GroupInput(BaseModel):
     first_for: str = Field(default="", alias="firstFor", max_length=160)
     # The groups this one must be scheduled at the same hour as, for the timetabler.
     parallel_with: list[str] = Field(default_factory=list, alias="parallelWith", max_length=40)
+    # A shared group's level for part-time requisitions ("L1"); left out, it stays as it was.
+    level: str | None = Field(default=None, max_length=40)
 
 
 class CellInput(BaseModel):
@@ -1031,6 +1033,7 @@ def update_group(
             parallel_with=body.parallel_with,
             parent_group_ids=body.parent_group_ids,
             first_for=body.first_for,
+            level=body.level,
         )
     except GroupNotFound as exc:
         raise _missing(exc, "group") from exc

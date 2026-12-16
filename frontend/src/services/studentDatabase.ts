@@ -201,6 +201,12 @@ export type CatalogueGroup = {
    * physicists. A preference, not a wall: others sit here once the rest are full.
    */
   firstFor?: string;
+  /**
+   * A shared (All cohorts) group's level in the requisition form's words: "Foundation Year",
+   * "L1". Blank until set, and for a cohort's own groups, which take its year. Absent from
+   * older readings.
+   */
+  level?: string;
   /** The majors this group holds. Empty for a group that is one thing for everybody. */
   majors?: CatalogueMajor[];
   /** `major id -> course id -> section`: a sub-row's own cells, over the shared ones in `crns`. */
@@ -676,6 +682,8 @@ export function updateGroup(
     parentGroupIds?: string[];
     firstFor?: string;
     parallelWith?: string[];
+    /** Left out, the group keeps its level; "" clears it. */
+    level?: string;
   },
 ): Promise<void> {
   return send<void>(`${BASE}/groups/${groupId}`, "PATCH", input);

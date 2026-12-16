@@ -1185,6 +1185,9 @@ class StudentDatabase:
                             # The major this group takes first, where it has one: TD 3 for
                             # the physicists, and others only once the rest are full.
                             "firstFor": group["first_for"],
+                            # A shared group's level, as a part-time requisition says it:
+                            # "Foundation Year", "L1". Blank for a cohort's own (its year).
+                            "level": group.get("level") or "",
                             # The groups this one must be scheduled at the same hour as.
                             "parallelWith": _ids(group["parallel_with"]),
                             # The majors this group holds, each with its seats and who sits
@@ -2753,9 +2756,9 @@ class StudentDatabase:
                 connection.execute(
                     text("""INSERT INTO scope_groups
                                 (id, scope_id, label, capacity, note, position, parent_group_id,
-                                 parallel_with, parent_group_ids, first_for)
+                                 parallel_with, parent_group_ids, first_for, level)
                             VALUES (:id, :scope, :label, :capacity, :note, :position, :parent,
-                                    :beside, :parents, :first_for)"""),
+                                    :beside, :parents, :first_for, :level)"""),
                     {
                         "id": groups[row["id"]],
                         "scope": made,
@@ -2767,6 +2770,7 @@ class StudentDatabase:
                         "beside": json.dumps(beside),
                         "parents": json.dumps(parents),
                         "first_for": row["first_for"] or "",
+                        "level": row.get("level") or "",
                     },
                 )
                 for program, seats, position in connection.execute(
@@ -2921,7 +2925,9 @@ class StudentDatabase:
         parallel_with: list[str] | None = None,
         parent_group_ids: list[str] | None = None,
         first_for: str = "",
+        level: str | None = None,
     ) -> None:
+        """`level` left out (None) keeps the group's; "" clears it."""
         parents = _parents(parent_group_ids, parent_group_id)
         with self.engine.begin() as connection:
             # As above: renaming a group onto a sibling is a refusal, not a crash.
@@ -2937,7 +2943,8 @@ class StudentDatabase:
             updated = connection.execute(
                 text("""UPDATE scope_groups SET label = :label, capacity = :capacity, note = :note,
                                                 parent_group_id = :parent, parent_group_ids = :parents,
-                                                first_for = :first_for, parallel_with = :parallel
+                                                first_for = :first_for, parallel_with = :parallel,
+                                                level = coalesce(:level, level)
                         WHERE id = :id"""),
                 {
                     "id": group_id,
@@ -2948,6 +2955,7 @@ class StudentDatabase:
                     "parents": json.dumps(parents),
                     "first_for": _text(first_for),
                     "parallel": json.dumps(_group_ids(parallel_with)),
+                    "level": None if level is None else _text(level),
                 },
             )
             if updated.rowcount == 0:

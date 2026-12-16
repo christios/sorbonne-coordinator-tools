@@ -10,12 +10,14 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Download, FileStack, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FileStack, Link2, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
 import { ClockHours } from "@/components/ClockHours";
 import { Modal } from "@/components/Modal";
 import { RequisitionApproval } from "@/components/RequisitionApproval";
+import { useCanApproveRequisitions } from "@/components/useCanApproveRequisitions";
+import { approvalLink, approvalState } from "@/services/requisitionApproval";
 import { SelectMenu } from "@/components/SelectMenu";
 import { useCoursePrograms } from "@/components/useCoursePrograms";
 import { useRemembered } from "@/components/useRemembered";
@@ -23,7 +25,6 @@ import { clockHours } from "@/services/clockHours";
 import { loadSections, staffStatusOf } from "@/services/cohortLoads";
 import { buildCards } from "@/services/courseCards";
 import { programmeName } from "@/services/coursePrograms";
-import { useGroupCohorts } from "@/services/groupCohorts";
 import { fetchActiveCourses, fetchActiveTeachers, fetchTermLinks } from "@/services/portalLists";
 import { SCHEMA_TERM } from "@/services/remembered";
 import { academicYearOfTerm, semesterDaysOf } from "@/services/requisitionCheck";
@@ -69,60 +70,135 @@ function differenceWords(row: DraftDiffers): string {
   return `The planning gives ${parts.join(" and ")} than filed`;
 }
 
-function lineWords(line: CourseRow): string {
-  const hours = Number(String(line.hours).replace(",", ".")) || 0;
-  return [line.crn, line.courseCode || [line.subjectCode, line.courseNumber].filter(Boolean).join("-"), line.level, line.title, `${clockHours(hours)} ${line.classType ?? ""}`.trim()]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 /**
- * What the planning cannot say and a person must: the programme of a teacher of languages
- * alone, the level of a shared group nobody has been placed in yet. "" when nothing.
+ * What the planning cannot say yet, each with where it is set: a shared group's level
+ * (Group schema) and the programme of a course of neither programme (Settings → Programmes).
+ * Nothing when everything is known.
  */
-function gaps(content: { program: string; courses: CourseRow[] }): string {
-  const levelless = content.courses.filter((line) => !line.level.trim()).length;
-  return [
-    content.program ? "" : "the programme",
-    levelless
-      ? `the level of ${levelless > 1 && levelless === content.courses.length ? "every line" : `${levelless} line${levelless === 1 ? "" : "s"}`}`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" and ");
+function Gaps({ sections, program }: { sections: DraftSection[]; program: string }) {
+  const levelless = [...new Set(sections.filter((section) => !section.level).map((section) => section.group || section.title))];
+  const programless = program ? [] : [...new Set(sections.filter((section) => !section.program).map((section) => section.courseCode))];
+  if (!levelless.length && !programless.length) return null;
+  const list = (names: string[]) => names.join(", ");
+  return (
+    <ul className="ml-12 grid gap-0.5 rounded-md border border-[#f1d9a6] bg-[#fdf6e7] px-2.5 py-1.5 text-xs text-[#7a5a1d]">
+      {levelless.length ? (
+        <li>
+          No level for {list(levelless)}: set it in{" "}
+          <a href="#/database/group-schema" className="font-semibold underline">
+            Group schema
+          </a>
+          , All cohorts.
+        </li>
+      ) : null}
+      {programless.length ? (
+        <li>
+          No programme for {list(programless)}: choose one in{" "}
+          <a href="#/settings/programmes" className="font-semibold underline">
+            Settings → Programmes
+          </a>
+          , Each course.
+        </li>
+      ) : null}
+    </ul>
+  );
 }
 
-function Lines({ lines, tone = "" }: { lines: CourseRow[]; tone?: string }) {
+const CELL = "border-b border-[#eef1f5] px-2 py-1 align-top";
+
+/** A requisition's course lines, as the form lists them. */
+function LinesTable({ lines, muted = false }: { lines: CourseRow[]; muted?: boolean }) {
   if (!lines.length) return <p className="text-xs text-[#667085]">No course lines.</p>;
   return (
-    <ul className={`grid gap-0.5 text-xs text-[#475467] ${tone}`}>
-      {lines.map((line) => (
-        <li key={line.id}>{lineWords(line)}</li>
-      ))}
-    </ul>
+    <div className="overflow-x-auto rounded-md border border-[#e4e8ef] bg-white">
+      <table className={`w-full border-separate border-spacing-0 text-xs ${muted ? "text-[#667085]" : "text-[#344054]"}`}>
+        <thead>
+          <tr className="bg-[#f8fafc] text-left text-[11px] font-semibold text-[#475467]">
+            <th className={CELL}>CRN</th>
+            <th className={CELL}>Code</th>
+            <th className={CELL}>Level</th>
+            <th className={CELL}>Section</th>
+            <th className={`${CELL} text-right`}>Hours</th>
+            <th className={CELL}>Type</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((line) => (
+            <tr key={line.id}>
+              <td className={`${CELL} tabular-nums`}>{line.crn}</td>
+              <td className={`${CELL} whitespace-nowrap`}>{line.courseCode || [line.subjectCode, line.courseNumber].filter(Boolean).join("-")}</td>
+              <td className={`${CELL} whitespace-nowrap`}>
+                {line.level || <span className="font-semibold text-[#8a6116]">Not set</span>}
+              </td>
+              <td className={CELL}>{line.title}</td>
+              <td className={`${CELL} text-right`}>
+                <ClockHours hours={Number(String(line.hours).replace(",", ".")) || 0} />
+              </td>
+              <td className={CELL}>{line.classType}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 export function SemesterRequisitions({
   className,
   onChanged,
+  linkedSemester = "",
+  onLinkClosed,
 }: {
   className: string;
-  onOpenRequisition?: (teacherId: string, requisitionId: string) => void;
   onChanged?: () => void;
+  /** A semester a link asked for, opened on its requisitions waiting for approval. */
+  linkedSemester?: string;
+  onLinkClosed?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(linkedSemester));
+  useEffect(() => {
+    if (linkedSemester) setOpen(true);
+  }, [linkedSemester]);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className}>
         <FileStack size={16} /> Export requisitions
       </button>
-      {open ? <SemesterRequisitionsDialog onClose={() => setOpen(false)} onChanged={onChanged} /> : null}
+      {open ? (
+        <SemesterRequisitionsDialog
+          key={linkedSemester || "button"}
+          initialSemester={linkedSemester}
+          initialView={linkedSemester ? "waiting" : "all"}
+          onClose={() => {
+            setOpen(false);
+            // The link has been followed: the address goes back to the page itself.
+            if (linkedSemester) onLinkClosed?.();
+          }}
+          onChanged={onChanged}
+        />
+      ) : null}
     </>
   );
 }
 
-function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
+type View = "all" | "waiting";
+
+/** A filed requisition the Head of Department has not approved, or approved before a change. */
+function awaitsApproval(row: DraftRow): boolean {
+  return row.kind === "filed" && approvalState(row.requisition) !== "approved";
+}
+
+function SemesterRequisitionsDialog({
+  onClose,
+  onChanged,
+  initialSemester = "",
+  initialView = "all",
+}: {
+  onClose: () => void;
+  onChanged?: () => void;
+  initialSemester?: string;
+  initialView?: View;
+}) {
   const client = useQueryClient();
   const catalogues = useQuery({ queryKey: ["course-cards"], queryFn: fetchCourseCards });
   const terms = useQuery({ queryKey: ["timetable-terms"], queryFn: fetchTimetableTerms, retry: false });
@@ -134,7 +210,6 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
   const teachers = useQuery({ queryKey: ["teachers"], queryFn: () => listTeachers(true) });
   const every = useQuery({ queryKey: ["every-requisition"], queryFn: listEveryRequisition });
   const programs = useCoursePrograms();
-  const groupCohorts = useGroupCohorts(true);
   const [headerTerm] = useRemembered(SCHEMA_TERM);
 
   // The semesters a requisition can be drafted for: those made on the Semesters page.
@@ -143,7 +218,12 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
     const linked = links.data?.[headerTerm];
     return semesters.find((plan) => plan.semesterId === headerTerm || (linked && plan.termCode === linked))?.semesterId ?? "";
   }, [semesters, links.data, headerTerm]);
-  const [chosen, setChosen] = useState("");
+  // The Head of Department is who the link is for; they are not offered it.
+  const canApprove = useCanApproveRequisitions();
+  const [chosen, setChosen] = useState(initialSemester);
+  const [view, setView] = useState<View>(initialView);
+  // "copied" once the link is on the clipboard; "shown" where the browser refused it, so it can be copied by hand.
+  const [shared, setShared] = useState<"" | "copied" | "shown">("");
   const semesterId = chosen || fromHeader || semesters[semesters.length - 1]?.semesterId || "";
   const plan = semesters.find((entry) => entry.semesterId === semesterId) ?? null;
 
@@ -156,28 +236,25 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
   const sections = useMemo<DraftSection[]>(() => {
     if (!plan) return [];
     const byId = new Map((cohorts.data ?? []).map((cohort) => [cohort.id, cohort]));
-    const byName = new Map((cohorts.data ?? []).map((cohort) => [cohort.name, cohort]));
     return loadSections(cards, [plan.semesterId], actives.data ?? [], programs).map((line) => {
-      let yearLevel = byId.get(line.cohortId)?.yearLevel ?? "";
-      if (line.cohortId === ALL_COHORTS) {
-        // A shared set's class is the level of the cohort most of its students come from.
-        const counted = [...(groupCohorts.counts?.get(line.groupId ?? "") ?? new Map<string, number>()).entries()].sort((left, right) => right[1] - left[1]);
-        yearLevel = counted.length ? (byName.get(counted[0][0])?.yearLevel ?? "") : "";
-      }
-      const level = levelOfYear(yearLevel);
+      // A cohort's own class is its year; a shared set's says its own, set in Group schema.
+      const shared = line.cohortId === ALL_COHORTS;
+      const level = levelOfYear(shared ? (line.groupLevel ?? "") : (byId.get(line.cohortId)?.yearLevel ?? ""));
       return {
         key: line.key,
         crn: line.crn,
         courseCode: line.courseCode,
         title: line.sectionName || line.courseName,
         level,
+        group: line.groupLabel ?? "",
+        shared,
         program: programOfSection(level, line.program ? programmeName(line.program, programs) : ""),
         kind: line.kind,
         hours: line.hours,
         teacherId: line.chosenTeacherId ?? "",
       };
     });
-  }, [plan, cards, actives.data, programs, cohorts.data, groupCohorts]);
+  }, [plan, cards, actives.data, programs, cohorts.data]);
 
   const drafts = useMemo(() => {
     if (!plan) return null;
@@ -212,6 +289,7 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
 
   // Another semester starts afresh.
   useEffect(() => {
+    setShared("");
     setTicked(new Set());
     setChoices({});
     setOpened(new Set());
@@ -230,12 +308,19 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
   }, [drafts]);
 
   const needle = search.trim().toLowerCase();
+  const waitingCount = (drafts?.teachers ?? []).flatMap((teacher) => teacher.rows).filter(awaitsApproval).length;
   const shown = useMemo(
-    () => (drafts?.teachers ?? []).filter((teacher) => !needle || teacher.name.toLowerCase().includes(needle)),
-    [drafts, needle],
+    () =>
+      (drafts?.teachers ?? [])
+        .filter((teacher) => !needle || teacher.name.toLowerCase().includes(needle))
+        // Waiting for approval: each teacher's filed requisitions the HoD has still to approve.
+        .map((teacher) => (view === "waiting" ? { ...teacher, rows: teacher.rows.filter(awaitsApproval) } : teacher))
+        .filter((teacher) => teacher.rows.length),
+    [drafts, needle, view],
   );
   const order = shown.flatMap((teacher) => teacher.rows).filter((row) => tickable(row, choices[row.key])).map((row) => row.key);
-  const allRows = (drafts?.teachers ?? []).flatMap((teacher) => teacher.rows.map((row) => ({ teacher, row })));
+  // What is on screen: a save or a download only ever acts on rows the person can see.
+  const allRows = shown.flatMap((teacher) => teacher.rows.map((row) => ({ teacher, row })));
   const live = allRows.filter(({ row }) => ticked.has(row.key) && tickable(row, choices[row.key]));
   const waiting = allRows.filter(({ row }) => row.kind === "differs" && !choices[row.key]).length;
 
@@ -330,6 +415,58 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
             <p className="pb-2 text-sm text-[#475467]">
               Requisition period {formatDay(plan.requisitionFrom)} to {formatDay(plan.requisitionTo)}, from Semester settings
             </p>
+          ) : null}
+          <div className="ml-auto flex flex-wrap items-center gap-2 pb-1">
+            <div role="tablist" aria-label="Which requisitions" className="inline-flex overflow-hidden rounded-md border border-[#b7bec8] text-sm font-semibold">
+              {(
+                [
+                  ["all", "Everything"],
+                  ["waiting", `Waiting for approval (${waitingCount})`],
+                ] as const
+              ).map(([value, label], index) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === value}
+                  onClick={() => setView(value)}
+                  className={`px-3 py-1.5 ${index ? "border-l border-[#b7bec8]" : ""} ${view === value ? CHOICE_ON : CHOICE_OFF}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {plan && !canApprove ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const writing = navigator.clipboard?.writeText(approvalLink(plan.semesterId));
+                  if (!writing) setShared("shown");
+                  else
+                    writing.then(
+                      () => setShared("copied"),
+                      () => setShared("shown"),
+                    );
+                }}
+                title="A link that opens this semester's requisitions waiting for approval"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#b7bec8] bg-white px-3 py-1.5 text-sm font-semibold text-[#1f4e79] hover:bg-[#f2f7fb]"
+              >
+                <Link2 size={15} aria-hidden="true" /> {shared === "copied" ? "Link copied" : "Copy link for the HoD"}
+              </button>
+            ) : null}
+          </div>
+          {shared === "shown" && plan ? (
+            <label className="flex w-full items-center gap-2 text-sm text-[#475467]">
+              <span className="shrink-0">Copy this link for the HoD:</span>
+              <input
+                readOnly
+                autoFocus
+                aria-label="Link for the HoD"
+                value={approvalLink(plan.semesterId)}
+                onFocus={(event) => event.currentTarget.select()}
+                className="h-8 min-w-0 flex-1 rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2 text-xs text-[#344054]"
+              />
+            </label>
           ) : null}
         </div>
       }
@@ -426,7 +563,11 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
 
           {!shown.length ? (
             <p className="py-4 text-sm text-[#667085]">
-              {needle ? "No teacher by that name." : "Groups & CRNs chooses no linked part-time teacher in this semester, and none has a requisition in it."}
+              {needle
+                ? "No teacher by that name."
+                : view === "waiting"
+                  ? "Nothing is waiting for approval in this semester."
+                  : "Groups & CRNs chooses no linked part-time teacher in this semester, and none has a requisition in it."}
             </p>
           ) : (
             <ul className="grid">
@@ -539,9 +680,6 @@ function DraftLine({
           <span className="text-sm font-medium text-[#171717]">{row.label}</span>
           <span className={NEW_PILL}>New</span>
           {row.content.program ? <span className="text-xs text-[#475467]">{row.content.program}</span> : null}
-          {gaps(row.content) ? (
-            <span className={`${PILL} border-[#f1d9a6] bg-[#fdf6e7] text-[#8a6116]`}>To fill in after saving: {gaps(row.content)}</span>
-          ) : null}
           <span className="ml-auto flex items-center gap-2 text-sm">
             <ClockHours hours={row.hours} className="font-semibold text-[#1f4e79]" />
             <span className="text-xs text-[#667085]">
@@ -549,9 +687,10 @@ function DraftLine({
             </span>
           </span>
         </div>
+        <Gaps sections={row.sections} program={row.content.program} />
         {opened ? (
           <div className="ml-12">
-            <Lines lines={row.content.courses} />
+            <LinesTable lines={row.content.courses} />
           </div>
         ) : null}
       </li>
@@ -577,7 +716,7 @@ function DraftLine({
         </div>
         {opened ? (
           <div className="ml-12">
-            <Lines lines={lines} />
+            <LinesTable lines={lines} />
           </div>
         ) : null}
       </li>
@@ -623,18 +762,19 @@ function DraftLine({
             <>
               <div>
                 <p className="text-xs font-semibold text-[#667085]">Filed now</p>
-                <Lines lines={row.update.requisition.content.courses} tone="line-through decoration-[#b7bec8]" />
+                <LinesTable lines={row.update.requisition.content.courses} muted />
               </div>
               <div>
                 <p className="text-xs font-semibold text-[#667085]">After the update</p>
-                <Lines lines={row.update.content.courses} />
+                <LinesTable lines={row.update.content.courses} />
               </div>
               {row.update.requisition.approvedAt ? <p className="text-xs text-[#8a6116]">Updating it takes its HoD approval away.</p> : null}
             </>
           ) : choice === "extra" && row.extra ? (
             <div>
               <p className="text-xs font-semibold text-[#667085]">{row.extra.label}</p>
-              <Lines lines={row.extra.content.courses} />
+              <LinesTable lines={row.extra.content.courses} />
+              <Gaps sections={row.extra.sections} program={row.extra.content.program} />
             </div>
           ) : (
             <p className="text-xs text-[#667085]">

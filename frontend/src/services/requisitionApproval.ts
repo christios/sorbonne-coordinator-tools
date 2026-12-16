@@ -16,3 +16,14 @@ export function approvalDay(stamp: string | undefined): string {
   if (Number.isNaN(moment.getTime())) return "";
   return moment.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Dubai" });
 }
+
+/**
+ * The address detail that opens a semester's requisitions waiting for approval on Part-time
+ * Teachers: "#/database/part-time-teachers/approve:plan:262720" — the link sent to the Head
+ * of Department.
+ */
+export const APPROVE = "approve:";
+
+export function approvalLink(semesterId: string, at: Pick<Location, "origin" | "pathname"> = window.location): string {
+  return `${at.origin}${at.pathname}#/database/part-time-teachers/${APPROVE}${semesterId}`;
+}

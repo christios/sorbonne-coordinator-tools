@@ -119,6 +119,12 @@ Important frontend boundaries:
   Head of Department (the `hod` role, or the person named in Settings) marks a requisition
   approved: a tag that never blocks an export, dropped by any change to its courses, hours or
   contract dates, and printed as the date in the form's Head of Department box.
+  A shared (All cohorts) group carries its own level for requisitions (`scope_groups.level`,
+  Group schema → Level); a language course's programme is its ordinary one in Settings →
+  Programmes → Each course (user, 16 Dec 2026: "assign a programme there for now"). Anything
+  still unknown is named on the draft with where to set it. The HoD's link
+  `#/database/part-time-teachers/approve:<semester id>` opens the dialog on that semester's
+  requisitions waiting for approval; saves and downloads act only on the rows on screen.
 - History controls belong inside the shared field/control layout. Do not manually position an icon beside individual text fields.
 - Legacy syllabus history can require a parent-path fallback for migrated structured data; preserve that compatibility in the store.
 - The teacher database was created by migration `0007`, which intentionally removed legacy requisition and requisition-folder data. Treat later destructive data migrations with the same explicit care.

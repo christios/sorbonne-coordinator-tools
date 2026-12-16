@@ -87,8 +87,11 @@ export type LoadSection = {
    * what a part-time teacher's requisition is drafted from (16 Dec 2026). Absent from older rows.
    */
   chosenTeacherId?: string;
-  /** Its group's id, so a shared set's class can be placed by the cohorts of its students. */
+  /** Its group's id and label. */
   groupId?: string;
+  groupLabel?: string;
+  /** A shared group's own level ("L1"), set in Group schema; "" until set. */
+  groupLevel?: string;
   /** "Pre-Calculus 1 G.2-TD": the section as the timetable workbook names it. */
   sectionName?: string;
   /** Empty when nobody teaches it yet. */
@@ -203,6 +206,8 @@ export function loadSections(
           teacherId: record?.id ?? section.teacherId,
           chosenTeacherId: section.teacherId && byId.has(section.teacherId) ? section.teacherId : "",
           groupId: row.group.id,
+          groupLabel: row.group.label,
+          groupLevel: row.group.level ?? "",
           sectionName: `${card.name || card.code} G.${row.group.label}-${row.course.component || row.scope.code}`,
           teacher: teacher.trim(),
           status: staffStatusOf(record),

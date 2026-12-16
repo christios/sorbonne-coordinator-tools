@@ -162,8 +162,16 @@ describe("Export requisitions", () => {
     const dialog = await screen.findByRole("dialog");
     const jane = (await within(dialog).findByText("Jane Doe")).closest("li") as HTMLElement;
     fireEvent.click(within(jane).getByRole("button", { name: "Show the course lines" }));
-    expect(within(jane).getByText("24001 · MATH-001 · Foundation Year · Pre-Calculus 1 G.2-TD · 50h TD")).toBeTruthy();
-    expect(within(jane).getByText("24002 · MATH-001 · Foundation Year · Pre-Calculus 1 G.5-TD · 21h30 TD")).toBeTruthy();
+    const table = within(jane).getByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["CRN", "Code", "Level", "Section", "Hours", "Type"]);
+    const rows = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ["24001", "MATH-001", "Foundation Year", "Pre-Calculus 1 G.2-TD", "50h", "TD"],
+      ["24002", "MATH-001", "Foundation Year", "Pre-Calculus 1 G.5-TD", "21h30", "TD"],
+    ]);
   });
 
   it("saves the ticked new requisition and an extra-hours one, then downloads them with the filed one ticked", async () => {
@@ -236,5 +244,89 @@ describe("Export requisitions", () => {
     fireEvent.click(boxes[1], { shiftKey: true });
     expect(ticked(boxes[0])).toBe(true);
     expect(ticked(boxes[1])).toBe(true);
+  });
+
+  it("says where to set a shared group's level and a course's programme when they are missing", async () => {
+    setUp();
+    vi.spyOn(cohortLoads, "loadSections").mockReturnValue([
+      line({ crn: "23934", cohortId: "all-cohorts", courseCode: "SCEN-101", groupLabel: "A1-G3", groupLevel: "", sectionName: "French A1 G.A1-G3-TD", hours: 21 }),
+      line({ crn: "23935", cohortId: "all-cohorts", courseCode: "SCEN-101", groupLabel: "A0-F1", groupLevel: "Foundation Year", sectionName: "French A0 G.A0-F1-TD", hours: 21 }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /Export requisitions/ }));
+    const dialog = await screen.findByRole("dialog");
+    const jane = (await within(dialog).findByText("Jane Doe")).closest("li") as HTMLElement;
+
+    // The group with a level gives it; the other is named, with where to set it.
+    expect(within(jane).getByText(/No level for A1-G3/)).toBeTruthy();
+    expect(within(jane).getByRole("link", { name: "Group schema" }).getAttribute("href")).toBe("#/database/group-schema");
+    // Its Foundation Year line gives the requisition a programme, so none is asked for.
+    expect(within(jane).queryByText(/No programme for/)).toBeNull();
+  });
+
+  it("names the course whose programme is missing, and where to choose it", async () => {
+    setUp();
+    vi.spyOn(cohortLoads, "loadSections").mockReturnValue([
+      line({ crn: "23934", cohortId: "all-cohorts", courseCode: "SCEN-101", groupLabel: "A1-G3", groupLevel: "L1", sectionName: "French A1 G.A1-G3-TD", hours: 21 }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /Export requisitions/ }));
+    const dialog = await screen.findByRole("dialog");
+    const jane = (await within(dialog).findByText("Jane Doe")).closest("li") as HTMLElement;
+    expect(within(jane).getByText(/No programme for SCEN-101/)).toBeTruthy();
+    expect(within(jane).getByRole("link", { name: "Settings → Programmes" }).getAttribute("href")).toBe("#/settings/programmes");
+    expect(within(jane).queryByText(/No level for/)).toBeNull();
+  });
+
+  it("opens from the HoD's link on the semester's requisitions waiting for approval", async () => {
+    vi.spyOn(semesterPlans, "fetchPlans").mockResolvedValue([S2]);
+    vi.spyOn(teachers, "listTeachers").mockResolvedValue([
+      { id: "pt-jane", fullName: "Jane Doe", folderId: null, email: "", phone: "", notes: "", archivedAt: null, createdAt: "", updatedAt: "" },
+      { id: "pt-sam", fullName: "Sam Lee", folderId: null, email: "", phone: "", notes: "", archivedAt: null, createdAt: "", updatedAt: "" },
+    ]);
+    const waitingOne = { ...filedForSam, id: "req-jane", teacherId: "pt-jane", approvedAt: "", approvedBy: "" };
+    vi.spyOn(teachers, "listEveryRequisition").mockResolvedValue({ items: [filedForSam, waitingOne], canApprove: true });
+    vi.spyOn(cohortLoads, "loadSections").mockReturnValue([]);
+    const closed = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SemesterRequisitions className="" linkedSemester="plan:262720" onLinkClosed={closed} />
+      </QueryClientProvider>,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Jane Doe");
+    expect(within(dialog).getByRole("tab", { name: "Waiting for approval (1)" }).getAttribute("aria-selected")).toBe("true");
+    // Sam's is approved already, so only Jane's waits.
+    expect(within(dialog).queryByText("Sam Lee")).toBeNull();
+    // Nothing hidden is saved or downloaded from here: only the one waiting row counts.
+    expect(within(dialog).getByRole("button", { name: /Save to profiles/ }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Everything" }));
+    expect(within(dialog).getByText("Sam Lee")).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(closed).toHaveBeenCalled();
+  });
+
+  it("copies the link that opens the semester's approvals", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, "clipboard", { value: { writeText }, configurable: true });
+    setUp();
+    fireEvent.click(screen.getByRole("button", { name: /Export requisitions/ }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Jane Doe");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Copy link for the HoD/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(writeText.mock.calls[0][0]).toMatch(/#\/database\/part-time-teachers\/approve:plan:262720$/);
+    expect(await within(dialog).findByText("Link copied")).toBeTruthy();
+  });
+
+  it("shows the link to copy by hand where the browser refuses the clipboard", async () => {
+    Object.defineProperty(window.navigator, "clipboard", { value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) }, configurable: true });
+    setUp();
+    fireEvent.click(screen.getByRole("button", { name: /Export requisitions/ }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Jane Doe");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Copy link for the HoD/ }));
+    const field = (await within(dialog).findByRole("textbox", { name: "Link for the HoD" })) as HTMLInputElement;
+    expect(field.value).toMatch(/#\/database\/part-time-teachers\/approve:plan:262720$/);
   });
 });

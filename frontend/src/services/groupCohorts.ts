@@ -15,11 +15,8 @@ import { useMemo } from "react";
 import type { Card } from "@/services/courseCards";
 import { ALL_COHORTS, fetchAssignments, fetchCohorts } from "@/services/studentDatabase";
 
-/**
- * `group id -> the names of the cohorts with a student placed in it`, and how many of each
- * cohort's students are (`counts`, absent where nobody counted them).
- */
-export type GroupCohorts = { placed: Map<string, Set<string>>; every: string[]; counts?: Map<string, Map<string, number>> };
+/** `group id -> the names of the cohorts with a student placed in it`. */
+export type GroupCohorts = { placed: Map<string, Set<string>>; every: string[] };
 
 export const NO_GROUP_COHORTS: GroupCohorts = { placed: new Map(), every: [] };
 
@@ -38,18 +35,14 @@ export function useGroupCohorts(enabled = true): GroupCohorts {
   const stamp = reads.map((read) => read.dataUpdatedAt).join("|");
   return useMemo(() => {
     const placed = new Map<string, Set<string>>();
-    const counts = new Map<string, Map<string, number>>();
     known.forEach((cohort, index) => {
       for (const byScope of Object.values(reads[index]?.data ?? {})) {
         for (const groupId of Object.values(byScope)) {
           placed.set(groupId, (placed.get(groupId) ?? new Set()).add(cohort.name));
-          const held = counts.get(groupId) ?? new Map<string, number>();
-          held.set(cohort.name, (held.get(cohort.name) ?? 0) + 1);
-          counts.set(groupId, held);
         }
       }
     });
-    return { placed, every: known.map((cohort) => cohort.name), counts };
+    return { placed, every: known.map((cohort) => cohort.name) };
     // `reads` is a new array every render; `stamp` says when any of them changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [known, stamp]);

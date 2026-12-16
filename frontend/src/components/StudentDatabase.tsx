@@ -567,7 +567,10 @@ export function StudentDatabase({ onOpenSettings }: { onOpenSettings?: (section:
           {page === "active-teachers" ? <ActiveTeachers onOpenTeacher={setTeacherRecord} header={pageHeader} /> : null}
           {page === "teacher-preferences" ? <TeacherWishesPage header={pageHeader} /> : null}
           {page === "hour-reductions" ? <HourReductionsPage /> : null}
-          {page === "part-time-teachers" ? <TeacherDatabase header={pageHeader} /> : null}
+          {page === "part-time-teachers" ? (
+            // A link to a semester's requisitions waiting for approval opens them: "approve:plan:262720".
+            <TeacherDatabase header={pageHeader} detail={detail} onDetail={openDetail} />
+          ) : null}
           {page === "group-schema" && withAll.isLoading ? <ScreenLoading label="Loading cohorts…" /> : null}
           {page === "group-schema" && !withAll.isLoading ? (
             <GroupSchema cohorts={settingUp} onOpenGroups={() => openPage("groups")} />
