@@ -1292,7 +1292,7 @@ export function SemesterPlan({
               const excused = excusedCuts.get(section.id);
               const share = asked ? Math.min(1, doneHours / asked) : doneHours ? 1 : 0;
               const over = asked > 0 && doneHours > asked + 0.01;
-              const facts = [section.courseCode, section.crn ? `CRN ${section.crn}` : "no CRN yet", section.teacherName || "no teacher yet"];
+              const facts = [section.courseCode, section.crn ? `CRN ${section.crn}${section.crnKept ? ", no longer on Groups & CRNs" : ""}` : "no CRN yet", section.teacherName || "no teacher yet"];
               if (section.gone) {
                 return (
                   <li key={section.id} className="bg-[#fdf3f3] px-3 py-2">

@@ -144,6 +144,11 @@ export type PlanSection = {
   places: Place[];
   /** Placed on the calendar but no longer on Groups & CRNs: it waits to be taken off. */
   gone: boolean;
+  /**
+   * Placed as a CRN that Groups & CRNs no longer has anywhere, cleared on its way to another group
+   * (16 Dec 2026): kept with its placements until the CRN lands somewhere or is entered again.
+   */
+  crnKept?: boolean;
   comments: string;
   position: number;
   updatedAt: string;

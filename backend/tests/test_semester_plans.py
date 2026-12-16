@@ -321,6 +321,77 @@ def test_a_crn_entered_later_keeps_the_class_where_it_was_placed(client, groups,
     assert {entry["sectionId"] for entry in plan["classes"]} >= {waiting["id"]}
 
 
+def _physics_in_td_4(client, groups) -> tuple[str, str, str, dict]:
+    """FYS tutorials TD 1 and TD 4; PHYS-008 is CRN 23929 in TD 4, placed."""
+    tutorials = groups.set("plan-test-FYS-S2", "TD")
+    physics = groups.course(tutorials, "PHYS-008", "Physics tutorials", "TD")
+    one, four = groups.group(tutorials, "1"), groups.group(tutorials, "4")
+    groups.cell(four, physics, "23929", teacher="Ahmed Menaa")
+    moving = next(each for each in client.get(f"{AT}/{TERM}").json()["sections"] if each["crn"] == "23929")
+    place(client, moving)
+    return physics, one, four, moving
+
+
+def _physics(client) -> tuple[list[tuple], dict]:
+    plan = client.get(f"{AT}/{TERM}").json()
+    rows = [
+        (each["id"], each["crn"], each["groupLabel"], each["gone"], each.get("crnKept", False))
+        for each in plan["sections"]
+        if each["courseCode"] == "PHYS-008"
+    ]
+    return rows, plan
+
+
+def test_a_crn_cleared_on_its_way_to_another_group_keeps_its_placements_when_read_in_between(client, groups, section):
+    """The order Christian was warned off (16 Dec 2026): TD 4's CRN cleared first, the plan read, then
+    the CRN entered on TD 1. The placed class follows its CRN; TD 1's empty class never takes it."""
+    physics, one, four, moving = _physics_in_td_4(client, groups)
+    groups.change("UPDATE group_crns SET crn = '' WHERE group_id = :g", g=four)
+    rows, _ = _physics(client)
+    # TD 4 still taught: the placed class keeps CRN 23929, said to be no longer on Groups & CRNs.
+    assert (moving["id"], "23929", "TD 4", False, True) in rows
+    assert sorted(row[2] for row in rows) == ["TD 1", "TD 4"]
+
+    groups.cell(one, physics, "23929", teacher="Ahmed Menaa")
+    rows, plan = _physics(client)
+    # The CRN on TD 1 takes the placed class along; TD 4, still taught, is a new class to place.
+    assert (moving["id"], "23929", "TD 1", False, False) in rows
+    assert [row[1:4] for row in rows if row[0] != moving["id"]] == [("", "TD 4", False)]
+    assert {entry["sectionId"] for entry in plan["classes"]} >= {moving["id"]}
+
+    groups.change("UPDATE group_crns SET not_taught = true WHERE group_id = :g", g=four)
+    rows, _ = _physics(client)
+    assert rows == [(moving["id"], "23929", "TD 1", False, False)]
+
+
+def test_a_crn_moved_in_any_order_takes_its_placements_to_the_new_group(client, groups, section):
+    """TD 4 marked not taught before the CRN reaches TD 1: the placed class waits, gone, with its CRN,
+    and comes back on TD 1 when the CRN does."""
+    physics, one, four, moving = _physics_in_td_4(client, groups)
+    groups.change("UPDATE group_crns SET crn = '' WHERE group_id = :g", g=four)
+    client.get(f"{AT}/{TERM}")
+    groups.change("UPDATE group_crns SET not_taught = true WHERE group_id = :g", g=four)
+    rows, _ = _physics(client)
+    assert (moving["id"], "23929", "TD 4", True, False) in rows
+
+    groups.cell(one, physics, "23929", teacher="Ahmed Menaa")
+    rows, plan = _physics(client)
+    assert rows == [(moving["id"], "23929", "TD 1", False, False)]
+    teacher = next(each["teacherName"] for each in plan["sections"] if each["id"] == moving["id"])
+    assert teacher == "Ahmed Menaa"
+
+
+def test_an_unplaced_class_follows_its_cell_when_its_crn_is_cleared(client, groups, section):
+    tutorials = groups.set("plan-test-FYS-S2", "TD")
+    physics = groups.course(tutorials, "PHYS-008", "Physics tutorials", "TD")
+    four = groups.group(tutorials, "4")
+    groups.cell(four, physics, "23929")
+    assert ("23929", "TD 4") in [row[1:3] for row in _physics(client)[0]]
+    groups.change("UPDATE group_crns SET crn = '' WHERE group_id = :g", g=four)
+    # Nothing placed: Groups & CRNs is all there is to it.
+    assert [row[1:5] for row in _physics(client)[0]] == [("", "TD 4", False, False)]
+
+
 def test_the_semester_cannot_end_before_a_week_classes_are_planned_in(client, section):
     place(client, section, weeks=[12])
     shorter = client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "weekOne": "2027-01-13", "weeks": 10})

@@ -930,7 +930,7 @@ class PlanStore:
         """
         with self.engine.begin() as connection:
             self._term(connection, term_code)
-            self._follow_groups(connection, term_code)
+            on_groups = self._follow_groups(connection, term_code)
         with self.engine.connect() as connection:
             term = self._term(connection, term_code)
             section_rows = connection.execute(
@@ -954,19 +954,30 @@ class PlanStore:
         for move in move_rows:
             moves.setdefault(move["series_id"], []).append(move)
         sections = [_section(row, names) for row in section_rows]
+        for section in sections:
+            # Placed as a CRN Groups & CRNs no longer has anywhere (cleared on its way to another
+            # group, 16 Dec 2026): kept, and said, until it lands somewhere or is entered again.
+            if section["crn"] and section["crn"] not in on_groups and not section["gone"]:
+                section["crnKept"] = True
         series = [_series(row, moves.get(row["id"], []), names) for row in series_rows]
         classes, skipped = classes_of(term, series, {section["id"]: section for section in sections})
         return {**term, "sections": sections, "series": series, "classes": classes, "skipped": skipped}
 
     # ------------------------------------------------------------------ the classes to place
 
-    def _follow_groups(self, connection: Connection, term_code: str) -> None:
-        """Bring the plan's classes in line with what Groups & CRNs has for its semester.
+    def _follow_groups(self, connection: Connection, term_code: str) -> set[str]:
+        """Bring the plan's classes in line with what Groups & CRNs has for its semester, and say
+        the CRNs it has.
 
-        Each class is found again by its cells first and its CRN second, so a CRN entered or
-        corrected there leaves the class where it was placed. A class no longer there is
-        dropped if it was never placed, and kept, marked, if it was: taking a placement away
-        is for a coordinator to do, having seen it.
+        Each class is found again by its CRN first, wherever Groups & CRNs now has it, and only
+        then by its cells. So a CRN entered or corrected leaves the class where it was placed, and
+        a CRN moved to another group takes its placements along, in whatever order the move is
+        made (user, 16 Dec 2026): the class waiting empty in the new group never takes the CRN
+        from the placed one. A placed class whose cell loses its CRN keeps it, so a reload while
+        the CRN is on its way to another group strands nothing.
+
+        A class no longer there is dropped if it was never placed, and kept, marked, if it was:
+        taking a placement away is for a coordinator to do, having seen it.
 
         Two people opening the plan at once would each add the new classes; the lock makes
         the second wait for the first and then find nothing left to add.
@@ -984,14 +995,26 @@ class PlanStore:
         by_crn = {row["crn"]: row for row in rows if row["crn"]}
         by_cell = {cell: row for row in rows for cell in json.loads(row["cells"] or "[]")}
         kept: set[str] = set()
-        at = _now()
-        for item in wanted:
+        found: dict[int, Any] = {}
+        # Every CRN first, so none is taken by a class found by its cells before its turn.
+        for index, item in enumerate(wanted):
             row = by_crn.get(item["crn"]) if item["crn"] else None
-            if row is None or row["id"] in kept:
-                row = next(
-                    (by_cell[cell] for cell in item["cells"] if cell in by_cell and by_cell[cell]["id"] not in kept),
-                    None,
-                )
+            if row is not None and row["id"] not in kept:
+                found[index] = row
+                kept.add(row["id"])
+        for index, item in enumerate(wanted):
+            if index in found:
+                continue
+            row = next(
+                (by_cell[cell] for cell in item["cells"] if cell in by_cell and by_cell[cell]["id"] not in kept),
+                None,
+            )
+            if row is not None:
+                found[index] = row
+                kept.add(row["id"])
+        at = _now()
+        for index, item in enumerate(wanted):
+            row = found.get(index)
             values = {
                 **{key: item[key] for key in _FOLLOWED},
                 "programmes": json.dumps(item["programmes"]),
@@ -1011,7 +1034,9 @@ class PlanStore:
                     {**values, "id": str(uuid.uuid4())},
                 )
                 continue
-            kept.add(row["id"])
+            if not item["crn"] and row["crn"] and row["id"] in placed:
+                # Placed as this CRN, and its cell has none now: kept until the CRN turns up again.
+                values["crn"] = row["crn"]
             if row["gone_at"] or any(
                 (json.loads(row[key] or "[]") if key in _JSON else row[key])
                 != (json.loads(values[key]) if key in _JSON else values[key])
@@ -1037,6 +1062,7 @@ class PlanStore:
                     )
             else:
                 connection.execute(text("DELETE FROM plan_sections WHERE id = :id"), {"id": row["id"]})
+        return {item["crn"] for item in wanted if item["crn"]}
 
     def _classes_in_groups(self, connection: Connection, term_code: str) -> list[dict[str, Any]]:
         """Read Groups & CRNs for the plan's semester and say what classes it holds."""
