@@ -114,17 +114,25 @@ export function SemesterRequisitions({ className, onChanged }: { className: stri
   );
 }
 
+/*
+ * Read afresh every time the window opens (user, 16 Dec 2026): the app keeps what it read for up
+ * to 30 minutes, so a colleague's change in Groups & CRNs a minute ago was drafted as it was before.
+ * Nothing is drafted until the fresh read is in.
+ */
+const FRESH = { refetchOnMount: "always" } as const;
+
 function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
   const client = useQueryClient();
-  const catalogues = useQuery({ queryKey: ["course-cards"], queryFn: fetchCourseCards });
-  const terms = useQuery({ queryKey: ["timetable-terms"], queryFn: fetchTimetableTerms, retry: false });
-  const courses = useQuery({ queryKey: ["active-courses"], queryFn: () => fetchActiveCourses() });
-  const actives = useQuery({ queryKey: ["active-teachers"], queryFn: () => fetchActiveTeachers() });
-  const links = useQuery({ queryKey: ["term-links"], queryFn: fetchTermLinks, retry: false });
-  const plans = useQuery({ queryKey: ["plans"], queryFn: fetchPlans });
-  const cohorts = useQuery({ queryKey: ["cohorts"], queryFn: fetchCohorts });
-  const teachers = useQuery({ queryKey: ["teachers"], queryFn: () => listTeachers(true) });
-  const every = useQuery({ queryKey: ["every-requisition"], queryFn: listEveryRequisition });
+  const [openedAt] = useState(() => Date.now());
+  const catalogues = useQuery({ queryKey: ["course-cards"], queryFn: fetchCourseCards, ...FRESH });
+  const terms = useQuery({ queryKey: ["timetable-terms"], queryFn: fetchTimetableTerms, retry: false, ...FRESH });
+  const courses = useQuery({ queryKey: ["active-courses"], queryFn: () => fetchActiveCourses(), ...FRESH });
+  const actives = useQuery({ queryKey: ["active-teachers"], queryFn: () => fetchActiveTeachers(), ...FRESH });
+  const links = useQuery({ queryKey: ["term-links"], queryFn: fetchTermLinks, retry: false, ...FRESH });
+  const plans = useQuery({ queryKey: ["plans"], queryFn: fetchPlans, ...FRESH });
+  const cohorts = useQuery({ queryKey: ["cohorts"], queryFn: fetchCohorts, ...FRESH });
+  const teachers = useQuery({ queryKey: ["teachers"], queryFn: () => listTeachers(true), ...FRESH });
+  const every = useQuery({ queryKey: ["every-requisition"], queryFn: listEveryRequisition, ...FRESH });
   const programs = useCoursePrograms();
   const [headerTerm] = useRemembered(SCHEMA_TERM);
 
@@ -294,7 +302,9 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
   });
   const savable = live.filter(({ row }) => row.kind !== "filed").length;
 
-  const loading = [catalogues, terms, courses, actives, links, plans, cohorts, teachers, every].some((query) => query.isLoading);
+  const reads = [catalogues, terms, courses, actives, links, plans, cohorts, teachers, every];
+  // Still waiting on a read, or on the fresh one this opening asked for.
+  const loading = reads.some((query) => query.isLoading || (query.isFetching && query.dataUpdatedAt < openedAt));
   const failed = [catalogues, actives, plans, teachers, every].find((query) => query.error)?.error as Error | undefined;
 
   return (
@@ -337,7 +347,7 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
           ) : null}
           <button
             type="button"
-            disabled={run.isPending || !savable}
+            disabled={loading || run.isPending || !savable}
             onClick={() => {
               setSaid("");
               run.mutate(false);
@@ -348,7 +358,7 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
           </button>
           <button
             type="button"
-            disabled={run.isPending || !live.length}
+            disabled={loading || run.isPending || !live.length}
             onClick={() => {
               setSaid("");
               run.mutate(true);

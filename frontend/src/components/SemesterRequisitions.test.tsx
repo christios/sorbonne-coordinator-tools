@@ -121,6 +121,7 @@ function setUp(plan = S2) {
 }
 
 const ticked = (box: HTMLElement) => (box as HTMLInputElement).checked;
+const lastOf = (found: HTMLElement[]) => found[found.length - 1];
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -154,6 +155,35 @@ describe("Export requisitions", () => {
     // Somebody chosen but not linked to Part-time Teachers is named, not drafted.
     expect(within(dialog).getByText(/Can't be drafted/)).toBeTruthy();
     expect(within(dialog).getByText("Alex Moreau")).toBeTruthy();
+  });
+
+  it("reads Groups & CRNs and the filed requisitions afresh each time it opens (16 Dec 2026)", async () => {
+    setUp();
+    // As the app keeps what it read: for half an hour.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30 * 60_000 } } });
+    const view = (
+      <QueryClientProvider client={client}>
+        <SemesterRequisitions className="" />
+      </QueryClientProvider>
+    );
+    const { unmount } = render(view);
+    fireEvent.click(lastOf(screen.getAllByRole("button", { name: /Export requisitions/ })));
+    let dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("The planning gives 20h more than filed");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Close/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Somebody files Sam's second section meanwhile: the window reads it when it opens again.
+    const both = { ...filedForSam, content: { ...filedForSam.content, courses: [
+      ...filedForSam.content.courses,
+      { ...filedForSam.content.courses[0], id: "c2", crn: "24006", title: "Linear Algebra G.4-TD" },
+    ] } };
+    vi.spyOn(teachers, "listEveryRequisition").mockResolvedValue({ items: [both], canApprove: false });
+    fireEvent.click(lastOf(screen.getAllByRole("button", { name: /Export requisitions/ })));
+    dialog = await screen.findByRole("dialog");
+    const sam = (await within(dialog).findByText("Sam Lee")).closest("li") as HTMLElement;
+    expect(within(sam).queryByText(/The planning gives/)).toBeNull();
+    unmount();
   });
 
   it("opens a requisition to its course lines", async () => {
