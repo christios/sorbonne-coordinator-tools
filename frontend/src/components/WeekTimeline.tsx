@@ -231,6 +231,11 @@ type WeekTimelineProps = {
    */
   shading?: (date: string) => Shade[];
   /**
+   * A line that follows the pointer down the week, its time on the hours across the top (user,
+   * 17 Dec 2026: "a calendar vertical cursor, which projects onto the time axis").
+   */
+  timeCursor?: boolean;
+  /**
    * More for a class's hover, under what the class is: on the plan, its teacher's preferences
    * (user, 9 Dec 2026), so nobody has to open it to see them. Given, the hover is the ⓘ's
    * bubble rather than the browser's line of text, and a bubble can hold a list.
@@ -301,6 +306,7 @@ export function WeekTimeline({
   squeeze,
   editing: editingGiven,
   shading,
+  timeCursor = false,
   about,
   onHover,
 }: WeekTimelineProps) {
@@ -389,6 +395,12 @@ export function WeekTimeline({
    * The height is measured for the same reason, when the grid fills: see `fittedRowHeight`.
    */
   const box = useRef<HTMLDivElement>(null);
+  /*
+   * The time cursor, moved by hand rather than by a state change: a week of classes drawn again
+   * at every move of the pointer would trail behind it.
+   */
+  const cursorLine = useRef<HTMLDivElement>(null);
+  const cursorTime = useRef<HTMLSpanElement>(null);
   const [room, setRoom] = useState({ width: 0, height: 0 });
   /*
    * Measured before the first paint, again whenever the box changes size, and again
@@ -517,6 +529,30 @@ export function WeekTimeline({
   const anchored = (at: number) =>
     at < HALF_A_TIME ? "" : at > width - HALF_A_TIME ? "-translate-x-full" : "-translate-x-1/2";
   const nothing = byRoom && day ? "No classes this day." : "No classes this week.";
+  const hideCursor = () => {
+    if (cursorLine.current) cursorLine.current.style.display = "none";
+    if (cursorTime.current) cursorTime.current.style.display = "none";
+  };
+  // The pointer's time, to the five minutes, on the line it is over and on the hours across the top.
+  const moveCursor = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const line = cursorLine.current;
+    const label = cursorTime.current;
+    const frame = box.current;
+    if (!line || !label || !frame) return;
+    const x = event.clientX - event.currentTarget.getBoundingClientRect().left - LABEL_WIDTH;
+    // Not under the days down the side, which stay in view as the week scrolls sideways.
+    if (x < 0 || x > width || event.clientX < frame.getBoundingClientRect().left + LABEL_WIDTH) {
+      hideCursor();
+      return;
+    }
+    const band = Math.min(bands.length - 1, Math.floor(x / bandWidth));
+    const minute = Math.round((startMinute + (x - band * bandWidth) / perMinute) / 5) * 5;
+    line.style.display = "block";
+    line.style.left = `${LABEL_WIDTH + x}px`;
+    label.style.display = "block";
+    label.style.left = `${x}px`;
+    label.textContent = time(Math.min(endMinute, minute));
+  };
 
   /*
    * The plan's gestures. Only on a week of days, which is what a class is placed on; a room's
@@ -723,7 +759,16 @@ export function WeekTimeline({
         fills ? "relative min-h-0 flex-1 overflow-auto" : "overflow-x-auto"
       }`}
     >
-      <div style={{ minWidth: LABEL_WIDTH + width }}>
+      <div
+        className={timeCursor ? "relative" : undefined}
+        style={{ minWidth: LABEL_WIDTH + width }}
+        onPointerMove={timeCursor ? moveCursor : undefined}
+        onPointerLeave={timeCursor ? hideCursor : undefined}
+      >
+        {timeCursor ? (
+          // Over the classes and under the hours across the top, where its time is said.
+          <div ref={cursorLine} aria-hidden="true" data-time-cursor="" className="pointer-events-none absolute inset-y-0 z-[5] hidden w-px bg-[#1f4e79]/55" />
+        ) : null}
         {/* The hours, once, across the top — under the days, when the days are side by side. */}
         <div className="sticky top-0 z-20 flex border-b border-[#e4e8ef] bg-[#fbfcfe]" style={{ height: headerHeight }}>
           <div className="sticky left-0 z-10 shrink-0 border-r border-[#e4e8ef] bg-[#fbfcfe]" style={{ width: LABEL_WIDTH }} />
@@ -770,6 +815,14 @@ export function WeekTimeline({
                 ))}
               </div>
             ))}
+            {timeCursor ? (
+              <span
+                ref={cursorTime}
+                aria-hidden="true"
+                data-time-cursor-label=""
+                className="pointer-events-none absolute bottom-[3px] z-[1] hidden -translate-x-1/2 rounded bg-[#1f4e79] px-1.5 py-px text-[10px] font-semibold tabular-nums leading-4 text-white shadow-sm"
+              />
+            ) : null}
           </div>
         </div>
 
@@ -879,6 +932,14 @@ export function WeekTimeline({
                   ) : null}
                 </div>
               ))}
+              {/*
+                * A line under each stacked class, so a row can be followed across a
+                * wide week without drifting into the one above it. Drawn before the shades, so a block's
+                * name is written over the grid rather than crossed by it.
+                */}
+              {Array.from({ length: rows - 1 }, (_, row) => (
+                <div key={`r${row}`} className="absolute inset-x-0 border-t border-[#e4e8ef]" style={{ top: (row + 1) * laneOf(index) + GAP + spare / 2 }} />
+              ))}
               {/* What this day's hours are to somebody: drawn behind the classes, never in their way. */}
               {shading && !byRoom
                 ? (() => {
@@ -935,7 +996,13 @@ export function WeekTimeline({
                                     className="block text-[10px] font-semibold leading-3 text-[#8a6116]"
                                     style={{ marginLeft: (from - start) * perMinute + 4, width: room, overflowWrap: "anywhere" }}
                                   >
-                                    {shade.name ?? shade.title}
+                                    {/*
+                                      * Over the grid (user, 17 Dec 2026: "let the text overlay the grid"): each line of
+                                      * the name on the block's own tint, so no grid line runs through its letters.
+                                      */}
+                                    <span className="rounded-sm bg-[#faf1df] px-0.5 [box-decoration-break:clone] [-webkit-box-decoration-break:clone]">
+                                      {shade.name ?? shade.title}
+                                    </span>
                                   </span>
                                 );
                               })}
@@ -946,13 +1013,6 @@ export function WeekTimeline({
                     );
                   })()
                 : null}
-              {/*
-                * And a line under each stacked class, so a row can be followed across a
-                * wide week without drifting into the one above it.
-                */}
-              {Array.from({ length: rows - 1 }, (_, row) => (
-                <div key={`r${row}`} className="absolute inset-x-0 border-t border-[#e4e8ef]" style={{ top: (row + 1) * laneOf(index) + GAP + spare / 2 }} />
-              ))}
               {(() => {
                 /*
                  * Where a class being drawn, moved or dragged in would land, dashed, under the

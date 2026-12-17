@@ -221,6 +221,50 @@ describe("periods over the same hours", () => {
     // The LEA block's name has its whole stretch; the meeting's stops at 16:30, where the class starts.
     expect(parseFloat(lea.style.width)).toBeCloseTo(90 * perMinute - 8, 1);
     expect(parseFloat(meeting.style.width)).toBeCloseTo(60 * perMinute - 8, 1);
+    // Written over the grid (17 Dec 2026): each name on its block's tint, so no grid line crosses its letters.
+    expect((lea.firstElementChild as HTMLElement).className).toMatch(/bg-\[#faf1df\]/);
+  });
+});
+
+describe("the time cursor (17 Dec 2026)", () => {
+  const drawn = (timeCursor: boolean) =>
+    render(
+      <WeekTimeline
+        weekStart={new Date(2027, 0, 11)}
+        sessions={[{ ...SESSION, wish: undefined }]}
+        courses={new Map([["22229", COURSE]])}
+        today="2027-01-01"
+        widthZoom={1}
+        heightZoom={1}
+        timeCursor={timeCursor}
+      />,
+    );
+
+  it("follows the pointer down the week, its time on the hours across the top, and goes when it leaves", () => {
+    const { container } = drawn(true);
+    const line = container.querySelector("[data-time-cursor]") as HTMLElement;
+    const label = container.querySelector("[data-time-cursor-label]") as HTMLElement;
+    const content = line.parentElement as HTMLElement;
+    pointer(content, "pointermove", { clientX: 300, clientY: 60 });
+    expect(line.style.display).toBe("block");
+    expect(label.style.display).toBe("block");
+    const first = label.textContent ?? "";
+    expect(first).toMatch(/^\d\d:\d[05]$/);
+    pointer(content, "pointermove", { clientX: 500, clientY: 60 });
+    expect((label.textContent ?? "") > first).toBe(true);
+    expect(parseFloat(line.style.left) - parseFloat(label.style.left)).toBeGreaterThan(0);
+    // Over the days down the side, none.
+    pointer(content, "pointermove", { clientX: 5, clientY: 60 });
+    expect(line.style.display).toBe("none");
+    pointer(content, "pointermove", { clientX: 500, clientY: 60 });
+    pointer(content, "pointerout", { clientX: -10, clientY: -10 });
+    expect(line.style.display).toBe("none");
+    expect(label.style.display).toBe("none");
+  });
+
+  it("is only there when asked for", () => {
+    const { container } = drawn(false);
+    expect(container.querySelector("[data-time-cursor]")).toBeNull();
   });
 });
 
