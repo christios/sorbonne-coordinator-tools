@@ -550,7 +550,8 @@ export function CourseCards({
                   hint: semesterPlan.isError ? "This semester has no Semester plan yet" : "What is placed on the Semester plan",
                   Icon: CalendarDays,
                 },
-                { value: "leads", label: "Course leads", hint: "The weeks the course leads laid out in their course plans", Icon: ClipboardList },
+                // "Preferences" (user, 17 Dec 2026): the leads' weeks, as they gave them with their timetable preferences.
+                { value: "leads", label: "Preferences", hint: "The weeks the course leads laid out in their timetable preferences", Icon: ClipboardList },
               ] as const
             ).map(({ value, label, hint, Icon }) => (
               <button

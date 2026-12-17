@@ -740,7 +740,7 @@ describe("a set's line says how much of what the course asks its lead's weeks la
     vi.spyOn(coursePlans, "fetchCoursePlans").mockResolvedValue({ termCode: "262710", weeks: [], courses: [course] });
     show();
     // The page reads the Semester plan unless asked for the leads' weeks (17 Dec 2026).
-    fireEvent.click(await screen.findByRole("radio", { name: /Course leads/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Preferences/ }));
   };
 
   it("ticks it when the weeks make the hours", async () => {
@@ -811,10 +811,10 @@ describe("a set's pill reads the Semester plan, or the course leads' weeks on as
     expect(await screen.findByRole("link", { name: /Not placed yet/ })).toBeTruthy();
   });
 
-  it("switches to the course leads' weeks", async () => {
+  it("switches to the course leads' weeks, under Preferences", async () => {
     showPlan(planWith([]));
     await screen.findByRole("link", { name: /Not placed yet/ });
-    fireEvent.click(screen.getByRole("radio", { name: /Course leads/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Preferences/ }));
     expect((await screen.findByRole("button", { name: /Laid out/ })).textContent).toBe("Laid out 30h of 30h");
     expect(screen.queryByRole("link", { name: /placed/i })).toBeNull();
   });
