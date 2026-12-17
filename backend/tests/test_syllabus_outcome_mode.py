@@ -43,9 +43,9 @@ def against_the_test_database():
         connection.execute(text("DELETE FROM syllabus_outcome_mode"))
 
 
-def signed_in_as(monkeypatch: pytest.MonkeyPatch, email: str) -> None:
+def signed_in_as(monkeypatch: pytest.MonkeyPatch, email: str, *, admin: bool = False) -> None:
     monkeypatch.setattr(
-        auth_gate, "user_for_request", lambda *_args, **_kwargs: StaffUser(email=email, name=email, is_admin=False)
+        auth_gate, "user_for_request", lambda *_args, **_kwargs: StaffUser(email=email, name=email, is_admin=admin)
     )
 
 
@@ -59,18 +59,27 @@ def test_teachers_write_their_outcomes_until_somebody_chooses_otherwise(monkeypa
     assert answer.json()["updatedBy"] == ""
 
 
-def test_the_builders_administrator_hands_the_outcomes_to_the_head_of_department(
+def test_a_platform_administrator_hands_the_outcomes_to_the_head_of_department(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    signed_in_as(monkeypatch, "chair@sorbonne.ae")
+    signed_in_as(monkeypatch, "owner@sorbonne.ae", admin=True)
     client = TestClient(app)
 
     changed = client.put("/api/v1/syllabus-outcome-mode", json={"mode": "hod"})
 
     assert changed.status_code == status.HTTP_200_OK
     assert changed.json()["mode"] == "hod"
-    assert changed.json()["updatedBy"] == "chair@sorbonne.ae"
+    assert changed.json()["updatedBy"] == "owner@sorbonne.ae"
     assert client.get("/api/v1/syllabus-outcome-mode").json()["mode"] == "hod"
+
+
+def test_the_builders_own_administrator_no_longer_changes_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Settings are a platform administrator's (17 Dec 2026), not one app's administrator's.
+    signed_in_as(monkeypatch, "chair@sorbonne.ae")
+
+    refused = TestClient(app).put("/api/v1/syllabus-outcome-mode", json={"mode": "hod"})
+
+    assert refused.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_a_teacher_cannot_change_who_writes_the_outcomes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -82,7 +91,7 @@ def test_a_teacher_cannot_change_who_writes_the_outcomes(monkeypatch: pytest.Mon
 
 
 def test_only_the_two_ways_of_writing_outcomes_are_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
-    signed_in_as(monkeypatch, "chair@sorbonne.ae")
+    signed_in_as(monkeypatch, "owner@sorbonne.ae", admin=True)
 
     refused = TestClient(app).put("/api/v1/syllabus-outcome-mode", json={"mode": "anyone"})
 

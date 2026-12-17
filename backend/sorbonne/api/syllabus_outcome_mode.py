@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from sorbonne.api.syllabus_catalogues import require_curator
 from sorbonne.config import config
 from sorbonne.services import coordinator_directory
 from sorbonne.services.engine import engine_for
@@ -35,10 +34,23 @@ def read_outcome_mode(store: SyllabusOutcomeMode = Depends(get_outcome_mode)) ->
     return _named(store.read())
 
 
+def require_platform_admin(request: Request) -> StaffUser:
+    """Settings are a platform administrator's or an owner's (user, 17 Dec 2026: "allow only
+    platform admins/owners to access settings, not the platform specific admin"): the syllabus
+    app's administrator no longer changes it; they still keep the catalogue."""
+    user = getattr(request.state, "staff_user", None)
+    if user is None or not getattr(user, "is_admin", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a platform administrator can change who writes the outcomes.",
+        )
+    return user
+
+
 @router.put("")
 def set_outcome_mode(
     body: OutcomeModeInput,
-    user: StaffUser = Depends(require_curator),
+    user: StaffUser = Depends(require_platform_admin),
     store: SyllabusOutcomeMode = Depends(get_outcome_mode),
 ) -> dict[str, Any]:
     try:

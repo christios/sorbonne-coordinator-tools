@@ -20,7 +20,7 @@ const COLLEAGUE: directory.CoordinatorAccount = {
   lastSeenAt: "2026-08-20T09:00:00+00:00",
 };
 
-function renderSettings(user = ADMIN) {
+function renderSettings(user: typeof ADMIN & { apps?: Record<string, string> } = ADMIN) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -108,25 +108,29 @@ describe("StaffSettings", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("You cannot change your own access here.");
   });
 
-  it("offers a coordinator who does not administer the application only the checks, to read", async () => {
-    renderSettings({ ...ADMIN, isAdmin: false });
+  it("offers anybody but a platform administrator only their own two pages, an app's administrator too (17 Dec 2026)", async () => {
+    window.history.replaceState(null, "", "#/settings");
+    renderSettings({ ...ADMIN, isAdmin: false, apps: { database: "admin", syllabus: "admin" } });
 
-    expect(await screen.findByText("No checks yet.")).toBeTruthy();
-    // The page's explanation is one hover away, not a paragraph under the title.
-    expect(screen.queryByText(/What the application warns about/)).toBeNull();
-    expect(screen.getByRole("button", { name: "How the checks work" })).toBeTruthy();
-    // One page on offer needs no tabs, and the pages they may not use are not dangled.
-    expect(screen.queryByRole("button", { name: /Users/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /API tokens/ })).toBeNull();
+    expect(await screen.findByRole("button", { name: /This browser/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Claude/ })).toBeTruthy();
+    for (const name of [/Users/, /Roles/, /API tokens/, /Checks/, /Programmes/, /Exemption reasons/, /Department/]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(lists.fetchChecks).not.toHaveBeenCalled();
     expect(directory.fetchStaffList).not.toHaveBeenCalled();
   });
 
-  it("does not open the users to somebody sent a link to them who is not an administrator", async () => {
+  it("says a page is a platform administrator's to somebody else sent a link to it, and opens nothing of it", async () => {
     window.history.replaceState(null, "", "#/settings/users");
     renderSettings({ ...ADMIN, isAdmin: false });
 
-    await waitFor(() => expect(lists.fetchChecks).toHaveBeenCalled());
+    expect((await screen.findByRole("status")).textContent).toContain("Users is a platform administrator's to see and change");
     expect(directory.fetchStaffList).not.toHaveBeenCalled();
+    // So is a link to the programmes, which everybody could read before.
+    window.history.replaceState(null, "", "#/settings/programmes");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect((await screen.findByRole("status")).textContent).toContain("Programmes is a platform administrator's");
   });
 });
 

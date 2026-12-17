@@ -9,7 +9,7 @@ import type { ActiveCourse } from "@/services/portalLists";
 import * as codes from "@/services/programmeCodes";
 import * as database from "@/services/studentDatabase";
 import type { CohortCatalogue } from "@/services/studentDatabase";
-import { sectionFrom } from "@/services/settingsSections";
+import { sectionFrom, sectionNamed } from "@/services/settingsSections";
 
 /** SCEN's programmes, from its students: Mathematics, also written MATS; Physics. */
 const SCEN: programs.CoursePrograms = {
@@ -144,7 +144,10 @@ describe("Settings → Programmes", () => {
   });
 
   it("is what a link to either of the old pages opens", () => {
-    expect(sectionFrom("#/settings/programme-codes", false)).toBe("programmes");
+    expect(sectionFrom("#/settings/programme-codes", true)).toBe("programmes");
     expect(sectionFrom("#/settings/course-programs", true)).toBe("programmes");
+    // A platform administrator's since 17 Dec 2026: the link names it to anybody else, who is told so.
+    expect(sectionNamed("#/settings/programme-codes")?.adminOnly).toBe(true);
+    expect(sectionFrom("#/settings/programme-codes", false)).not.toBe("programmes");
   });
 });

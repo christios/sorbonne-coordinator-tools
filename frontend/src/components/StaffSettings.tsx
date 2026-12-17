@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { InfoTip } from "@/components/InfoTip";
 import { COORDINATOR_APPS, type AppId } from "@/routes/apps";
 import type { SettingsSection } from "@/routes/toolRoute";
-import { sectionFrom, sectionsFor } from "@/services/settingsSections";
+import { sectionFrom, sectionNamed, sectionsFor } from "@/services/settingsSections";
 import { useStaffUser } from "@/components/useStaffUser";
 import {
   type ApiToken,
@@ -50,8 +50,13 @@ export function StaffSettings() {
   const isAdmin = Boolean(user?.isAdmin);
   const offered = sectionsFor(isAdmin);
   const [page, setPage] = useState<SettingsSection>(() => sectionFrom(window.location.hash, isAdmin));
+  // A link to an administrator's page, followed by somebody else: said, rather than another page opened in its place.
+  const [refused, setRefused] = useState(() => refusedFor(window.location.hash, isAdmin));
   useEffect(() => {
-    const follow = () => setPage(sectionFrom(window.location.hash, isAdmin));
+    const follow = () => {
+      setPage(sectionFrom(window.location.hash, isAdmin));
+      setRefused(refusedFor(window.location.hash, isAdmin));
+    };
     follow();
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
@@ -59,6 +64,7 @@ export function StaffSettings() {
   const open = (next: SettingsSection) => {
     window.history.replaceState(null, "", `#/settings/${next}`);
     setPage(next);
+    setRefused("");
   };
   /*
    * Underlined tabs from `sm` up; on a phone, buttons that wrap onto a few lines with the
@@ -90,7 +96,12 @@ export function StaffSettings() {
         </nav>
       ) : null}
 
-      {page === "users" ? (
+      {refused ? (
+        <p role="status" className="mt-4 rounded-md border border-[#e4e8ef] bg-[#f8fafc] px-4 py-3 text-sm text-[#475467]">
+          <span className="font-semibold text-[#344054]">{refused}</span> is a platform administrator&apos;s to see and change. Ask one of
+          them if it needs changing.
+        </p>
+      ) : page === "users" ? (
         <StaffDirectory />
       ) : page === "roles" ? (
         <AppRoles />
@@ -111,6 +122,12 @@ export function StaffSettings() {
       )}
     </div>
   );
+}
+
+/** The name of the administrator's page an address asks for, when this person may not open it. */
+function refusedFor(hash: string, isAdmin: boolean): string {
+  const named = sectionNamed(hash);
+  return named && named.adminOnly && !isAdmin ? named.label : "";
 }
 
 /**
@@ -221,7 +238,7 @@ function AppDepartment() {
           Every syllabus follows it. Teachers can write their own course learning outcomes, or the Head of
           Department writes each course&apos;s once in the catalogue for every syllabus to show.
         </PageHeading>
-        <OutcomeModePanel canChange={Boolean(user?.isAdmin || user?.apps?.syllabus === "admin")} />
+        <OutcomeModePanel canChange={Boolean(user?.isAdmin)} />
       </div>
     </section>
   );

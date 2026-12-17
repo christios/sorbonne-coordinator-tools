@@ -63,17 +63,18 @@ describe("StaffMenu", () => {
     expect(openSettings).toHaveBeenCalledWith("tokens");
   });
 
-  it("offers everybody else the checks, to read, and nothing an administrator decides", () => {
+  it("offers everybody else only their own two pages, no setting of the apps (17 Dec 2026)", () => {
     const openSettings = vi.fn();
 
     open(USER, openSettings);
-    expect(screen.queryByRole("menuitem", { name: /Users/ })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: /API tokens/ })).toBeNull();
-    // Connecting Claude is their own business, so it is theirs to open.
-    expect(screen.getByRole("menuitem", { name: /Claude/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("menuitem", { name: /Checks/ }));
+    for (const name of [/Users/, /Roles/, /API tokens/, /Checks/, /Programmes/, /Exemption reasons/, /Department/]) {
+      expect(screen.queryByRole("menuitem", { name })).toBeNull();
+    }
+    // What their browser holds, and connecting Claude, are their own business.
+    expect(screen.getByRole("menuitem", { name: /This browser/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Claude/ }));
 
-    expect(openSettings).toHaveBeenCalledWith("checks");
+    expect(openSettings).toHaveBeenCalledWith("claude");
   });
 
   it("renders nothing when nobody is signed in", () => {
