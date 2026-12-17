@@ -1037,9 +1037,10 @@ export type NotMadeUpCut = { hours: number; label: string; icon?: string; for: s
 /**
  * The hours a period's shorter sessions take off each class to place whose course needn't make
  * them up (Ramadan for FYS, L1, L2 and L3, user 16 Dec 2026), by the class's id: its total to place
- * on the Semester plan is that much less. Only the plan's progress reads it; teacher hours, loads
- * and budgets count the class's full hours, as if there were no Ramadan. Excused as the brief
- * excuses it: the course's plan names the period in the class's week.
+ * on the Semester plan is that much less, and on Groups & CRNs that much is counted as placed
+ * against the full hours (17 Dec 2026). Teacher hours, loads and budgets count the class's full
+ * hours, as if there were no Ramadan. Excused as the brief excuses it: the course's plan names the
+ * period in the class's week.
  */
 export function notMadeUpCuts(plan: Pick<Plan, "classes" | "sections">, byCode: Map<string, CoursePlan>): Map<string, NotMadeUpCut> {
   const sections = new Map(plan.sections.map((section) => [section.id, section]));
@@ -1057,28 +1058,49 @@ export function notMadeUpCuts(plan: Pick<Plan, "classes" | "sections">, byCode: 
   return cuts;
 }
 
-/** One class of a Groups & CRNs set as the Semester plan has placed it: its hours there against what it is asked. */
-export type PlacedClass = { id: string; label: string; crn: string; placed: number; asked: number };
+/**
+ * One class of a Groups & CRNs set as the Semester plan has placed it: its hours there against the
+ * full hours it is asked, the time a period takes that its course needn't make up counted in.
+ */
+export type PlacedClass = {
+  id: string;
+  label: string;
+  crn: string;
+  /** Placed, with `excused` in it. */
+  placed: number;
+  asked: number;
+  /** What a period's shorter sessions took that the course needn't make up, counted as placed. */
+  excused?: { hours: number; label: string; icon?: string };
+};
 
 /**
  * What a set's classes have placed on the Semester plan (user, 17 Dec 2026: the "laid out" pills
  * of Groups & CRNs from the Semester plan): each class of the course taught to one of the set's
- * groups, its hours placed against the full hours it is asked. A period a course needn't make up
- * lowers what is left to place only on the Semester plan itself (user, 17 Dec 2026: "these pills
- * should not be lowered, they should only be lowered in semester plan").
+ * groups, its hours placed against the full hours it is asked — "these pills should not be
+ * lowered, they should only be lowered in semester plan" — with what a period took that the course
+ * needn't make up counted as placed: "the X from X of Y should also be compensated".
  */
-export function placedInSet(plan: Pick<Plan, "sections" | "classes">, courseCode: string, setId: string): PlacedClass[] {
+export function placedInSet(
+  plan: Pick<Plan, "sections" | "classes">,
+  courseCode: string,
+  setId: string,
+  cuts: Map<string, NotMadeUpCut> = new Map(),
+): PlacedClass[] {
   const code = courseCode.trim().toUpperCase();
   const placed = plannedHours(plan);
   return plan.sections
     .filter((section) => !section.gone && section.courseCode.toUpperCase() === code && section.places.some((place) => place.setId === setId))
-    .map((section) => ({
-      id: section.id,
-      label: section.groupLabel || section.crn || section.title,
-      crn: section.crn,
-      placed: placed.get(section.id) ?? 0,
-      asked: section.hours ?? 0,
-    }));
+    .map((section) => {
+      const cut = cuts.get(section.id);
+      return {
+        id: section.id,
+        label: section.groupLabel || section.crn || section.title,
+        crn: section.crn,
+        placed: (placed.get(section.id) ?? 0) + (cut?.hours ?? 0),
+        asked: section.hours ?? 0,
+        ...(cut ? { excused: { hours: cut.hours, label: cut.label, ...(cut.icon ? { icon: cut.icon } : {}) } } : {}),
+      };
+    });
 }
 
 // ------------------------------------------------------------------ Groups & CRNs

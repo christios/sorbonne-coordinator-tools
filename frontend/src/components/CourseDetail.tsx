@@ -39,6 +39,7 @@ import {
   rowWords,
   shortenedBy,
   type CoursePlan,
+  type NotMadeUpCut,
   type PlacedClass,
   type TeachingWeek,
 } from "@/services/coursePlans";
@@ -669,15 +670,23 @@ function SectionList({ children, faded = false }: { children: ReactNode; faded?:
  * A set's classes on the Semester plan, on the set's line (user, 17 Dec 2026: "make the laid out
  * pills based on the Semester plan"): green when every class has its hours placed, amber when
  * some are short or over, each named on hover, and "Not placed yet" while none is. Against the
- * full hours: a period a course needn't make up lowers them only on the Semester plan itself. It
- * opens the Semester plan, where classes are placed.
+ * full hours, with what a period took that the course needn't make up counted as placed and
+ * marked with the period's sign. It opens the Semester plan, where classes are placed.
  */
 function PlacedTag({ placed }: { placed: PlacedClass[] }) {
   if (!placed.length) return null;
   const tag = "inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold hover:underline";
   // A class with no hours said is counted by what it has placed alone.
   const of = (hours: number) => (hours > 0 ? ` of ${clockHours(hours)}` : "");
-  const lines = placed.map((each) => `${each.label}${each.crn && !each.label.includes(each.crn) ? ` (${each.crn})` : ""}: ${clockHours(each.placed)}${of(each.asked)}`);
+  const lines = placed.map(
+    (each) =>
+      `${each.label}${each.crn && !each.label.includes(each.crn) ? ` (${each.crn})` : ""}: ${clockHours(each.placed)}${of(each.asked)}${
+        each.excused
+          ? ` (${clockHours(each.placed - each.excused.hours)} placed + ${clockHours(each.excused.hours)} that ${each.excused.label} takes, no need to make it up)`
+          : ""
+      }`,
+  );
+  const excused = placed.find((each) => each.excused)?.excused;
   if (!placed.some((each) => each.placed > 0.01)) {
     return (
       <a href="#/database/plan" title={`Nothing of it is on the Semester plan yet. ${lines.join(". ")}. Open the Semester plan to place it.`} className={`${tag} border border-dashed border-[#cfd6df] bg-white text-[#667085]`}>
@@ -715,6 +724,7 @@ function PlacedTag({ placed }: { placed: PlacedClass[] }) {
     >
       {adds ? <Check size={11} aria-hidden="true" /> : <AlertTriangle size={11} aria-hidden="true" />}
       {words}
+      {excused ? <PeriodMark name={excused.icon} size={11} /> : null}
     </a>
   );
 }
@@ -851,9 +861,10 @@ export function CourseDetail({
   card: Card;
   /**
    * The Semester plan, when the page reads each set's hours from it rather than from the leads'
-   * weeks (17 Dec 2026), against the full hours asked.
+   * weeks (17 Dec 2026), against the full hours asked, with what a period took that the course
+   * needn't make up counted as placed.
    */
-  placedFrom?: { plan: Pick<Plan, "sections" | "classes"> } | null;
+  placedFrom?: { plan: Pick<Plan, "sections" | "classes">; cuts: Map<string, NotMadeUpCut> } | null;
   /** The course's plan in the card's semester — its hours, lead and weeks — when it has one. */
   coursePlan?: CoursePlan | null;
   /** The semester's teaching weeks, as the course plans have them: the ones Ramadan shortens among them. */
@@ -999,7 +1010,7 @@ export function CourseDetail({
                   plan={coursePlan}
                   weeks={coursePlanWeeks}
                   component={set.course.component || set.scope.code}
-                  placed={placedFrom ? placedInSet(placedFrom.plan, card.code, set.scope.id) : null}
+                  placed={placedFrom ? placedInSet(placedFrom.plan, card.code, set.scope.id, placedFrom.cuts) : null}
                   onOpen={() => setRecordOpen(true)}
                 />
                 <InfoTip label="How to read a section row" title="Reading a section row">

@@ -829,6 +829,19 @@ describe("a set's pill reads the Semester plan, or the course leads' weeks on as
     expect(screen.queryByRole("table", { name: "MATH001 sessions week by week" })).toBeNull();
   });
 
+  it("counts the full hours, and as placed the time Ramadan takes where the course needn't make it up", async () => {
+    // TD 1 has 15 classes of 2h, the last 15 minutes short in Ramadan: 29h45 placed of the full 30h.
+    const short = { ...lesson("p1", 15), endsAt: "09:45", shortened: { label: "Ramadan", minutes: 15, endsAt: "10:00" } };
+    const excused = { ...course, notMadeUp: [{ label: "Ramadan", weeks: [15], for: ["Foundation Year"] }] } as coursePlans.CoursePlan;
+    vi.spyOn(lists, "fetchTermLinks").mockResolvedValue({ "term-1": "262710" });
+    vi.spyOn(coursePlans, "fetchCoursePlans").mockResolvedValue({ termCode: "262710", weeks: teachingWeeks, courses: [excused] });
+    vi.spyOn(semesterPlans, "fetchPlan").mockResolvedValue(planWith([...weeks("p1", 14), short, ...weeks("p2", 15)]));
+    show();
+    const tag = await screen.findByRole("link", { name: /Placed/ });
+    expect(tag.textContent).toBe("Placed 2 of 2 classes");
+    expect(tag.title).toContain("TD 1 (23223): 30h of 30h (29h45 placed + 15 min that Ramadan takes, no need to make it up)");
+  });
+
   it("reads the leads' weeks when the semester has no Semester plan", async () => {
     showPlan(new Error("No plan"));
     expect((await screen.findByRole("button", { name: /Laid out/ })).textContent).toBe("Laid out 30h of 30h");

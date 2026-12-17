@@ -12,7 +12,7 @@ import { SelectMenu } from "@/components/SelectMenu";
 import { SectionTimetable } from "@/components/SectionTimetable";
 import { TimetablesButton } from "@/components/TimetablesButton";
 import { buildCards, rowsPerPart, teaches, type Card as CourseCard, type CardSet } from "@/services/courseCards";
-import { fetchCoursePlans } from "@/services/coursePlans";
+import { fetchCoursePlans, type NotMadeUpCut } from "@/services/coursePlans";
 import type { Plan } from "@/services/semesterPlans";
 import { filled } from "@/services/courseRequest";
 import {
@@ -63,7 +63,7 @@ export function CourseRecord({
    * The Semester plan, when Groups & CRNs reads its hours from it (17 Dec 2026): the week by
    * week then shows what is placed there rather than the lead's weeks from their preferences.
    */
-  placedFrom?: { plan: Pick<Plan, "sections" | "classes"> } | null;
+  placedFrom?: { plan: Pick<Plan, "sections" | "classes">; cuts: Map<string, NotMadeUpCut> } | null;
   /**
    * The semester whose plan is shown, as the portal numbers it, and its name: a Groups & CRNs
    * card's own, which need not be the header's. Left out, the header's semester.
@@ -266,7 +266,7 @@ export function CourseRecord({
                   What is placed on the Semester plan. Choose <span className="font-semibold">Preferences</span> beside the search in Groups
                   &amp; CRNs to see or change the lead&rsquo;s weeks.
                 </p>
-                <PlacedWeeks plan={placedFrom.plan} courseCode={code} weeks={plans.data?.weeks ?? []} />
+                <PlacedWeeks plan={placedFrom.plan} courseCode={code} weeks={plans.data?.weeks ?? []} cuts={placedFrom.cuts} />
               </div>
             ) : plan?.active ? (
               <CoursePlanEditor

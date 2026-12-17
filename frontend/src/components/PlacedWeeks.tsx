@@ -1,7 +1,8 @@
 import { AlertTriangle, Check } from "lucide-react";
 
 import { clockHours } from "@/services/clockHours";
-import { withWeeksOff, type TeachingWeek } from "@/services/coursePlans";
+import { PeriodMark } from "@/components/PeriodMark";
+import { withWeeksOff, type NotMadeUpCut, type TeachingWeek } from "@/services/coursePlans";
 import { hoursOf, type Plan, type PlanClass, type PlanSection } from "@/services/semesterPlans";
 import { formatDayAndMonth } from "@/services/weekSchedule";
 
@@ -22,17 +23,20 @@ function byClass(left: PlanSection, right: PlanSection): number {
  * A course's classes on the Semester plan, week by week (user, 17 Dec 2026: the course card's
  * week by week "still showing preferences even though toggle is on semester plan"): a row for
  * each class, the classes placed in each teaching week, and its hours placed against the full
- * hours it is asked: only the Semester plan itself lowers them for a period not made up. Read
- * only: classes are placed on the Semester plan.
+ * hours it is asked, what a period took that the course needn't make up counted as placed (only
+ * the Semester plan itself lowers what is asked). Read only: classes are placed on the Semester plan.
  */
 export function PlacedWeeks({
   plan,
   courseCode,
   weeks,
+  cuts = new Map(),
 }: {
   plan: Pick<Plan, "sections" | "classes">;
   courseCode: string;
   weeks: TeachingWeek[];
+  /** What a period's shorter sessions took that the course needn't make up: counted as placed. */
+  cuts?: Map<string, NotMadeUpCut>;
 }) {
   const code = courseCode.trim().toUpperCase();
   const sections = plan.sections.filter((section) => !section.gone && section.courseCode.toUpperCase() === code).sort(byClass);
@@ -95,7 +99,8 @@ export function PlacedWeeks({
         </thead>
         <tbody>
           {sections.map((section) => {
-            const placed = plan.classes.filter((entry) => entry.sectionId === section.id).reduce((sum, entry) => sum + hoursOf(entry), 0);
+            const cut = cuts.get(section.id);
+            const placed = plan.classes.filter((entry) => entry.sectionId === section.id).reduce((sum, entry) => sum + hoursOf(entry), 0) + (cut?.hours ?? 0);
             const asked = section.hours ?? 0;
             const met = asked > 0 && Math.abs(placed - asked) <= 0.01;
             const over = asked > 0 && placed > asked + 0.01;
@@ -109,11 +114,13 @@ export function PlacedWeeks({
                   </span>
                   <span
                     data-placed={section.id}
+                    title={cut ? `${clockHours(placed - cut.hours)} placed + ${clockHours(cut.hours)} that ${cut.label} takes: no need to make it up` : undefined}
                     className={`mt-1 flex items-center gap-1 text-sm font-semibold tabular-nums ${met ? "text-[#2e7d55]" : over ? "text-[#a6292f]" : "text-[#8a6116]"}`}
                   >
                     {met ? <Check size={14} aria-hidden="true" /> : over ? <AlertTriangle size={14} aria-hidden="true" /> : null}
                     {clockHours(placed)}
                     {asked > 0 ? ` of ${clockHours(asked)}` : ""}
+                    {cut ? <PeriodMark name={cut.icon} size={12} /> : null}
                   </span>
                 </th>
                 {columns.map((column) => {
