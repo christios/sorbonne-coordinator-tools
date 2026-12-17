@@ -11,7 +11,6 @@ import {
   Plus,
   Repeat,
   StickyNote,
-  Timer,
   UserRound,
   Wand2,
   createLucideIcon,
@@ -19,7 +18,7 @@ import {
 import { useState, type ReactNode } from "react";
 
 import { FillBlock, type FillReport } from "@/components/FillBlock";
-import { InfoTip, TipButton, TipDo, TipPage, TipPill, TipPoint, TipUsage } from "@/components/InfoTip";
+import { InfoTip, Tip, TipButton, TipDo, TipPage, TipPill, TipPoint, TipUsage } from "@/components/InfoTip";
 import { GroupRoster } from "@/components/GroupRoster";
 import { SectionDialog } from "@/components/CourseCard";
 import { CourseRecord } from "@/components/CourseRecord";
@@ -1077,17 +1076,22 @@ export function CourseDetail({
                 <InfoTip label="How to read a section row" title="Reading a section row">
                   <TipDo>Press a row to edit its CRN, teacher, hours and what it asks.</TipDo>
                   <TipPoint>
-                    <TipButton icon={Clock3}>50 h</TipButton> <TipButton icon={Timer}>1.5 h each</TipButton> the section&apos;s hours and
-                    session length, in their columns on the row&apos;s first line. Under them, how many sessions a week and which weeks,
-                    and the note on the line ruled in amber. Long ones end in &hellip;; hover for the whole.
+                    <TipButton icon={Clock3}>35 h</TipButton> <TipButton>2h sessions</TipButton> the section&apos;s hours and session length,
+                    in their columns on the row&apos;s first line. On the line under it, how many sessions a week and which weeks, and the
+                    note ruled in amber. Long ones end in &hellip;; hover for the whole.
                   </TipPoint>
                   <TipPoint tone="caution">
                     <TipButton look="warn" icon={AlertTriangle}>45 h</TipButton> differs from what the course asks; the course&apos;s figure
                     is in the tooltip.
                   </TipPoint>
                   <TipPoint>
-                    <TipButton icon={CalendarDays}>35h of 35h</TipButton> beside them: its class&apos;s hours on the Semester plan, or with
-                    <b> Preferences</b> beside the search, how much its lead&apos;s weeks lay out. Green when they make its hours.
+                    <TipButton icon={CalendarDays}>35h of 35h</TipButton> after them: its class&apos;s hours on the{" "}
+                    <TipPage name="Semester plan" />, with a bar. Green when it has its hours, amber short, red over, dashed when nothing
+                    is placed yet. Press it to open the plan on that class, on its first week.
+                  </TipPoint>
+                  <TipPoint>
+                    With <b>Preferences</b> beside the search, the clipboard instead: how much its lead&apos;s weeks lay out. Press it to
+                    open the course&apos;s weeks.
                   </TipPoint>
                   <TipPoint tone="serious">
                     <TipButton look="danger">no CRN</TipButton> the portal&apos;s CRN isn&apos;t entered yet.
@@ -1103,13 +1107,66 @@ export function CourseDetail({
                   <TipPoint>
                     <TipButton icon={Eye}>who</TipButton> the eye, at the end of a row, lists who is in the group.
                   </TipPoint>
+                  <TipPoint>
+                    <TipPill>2 parts</TipPill> a group taught in stretches, by more than one teacher: a numbered line for each part, and on
+                    the group&apos;s line <b>Total 65 h</b>, its parts&apos; hours together.
+                  </TipPoint>
+                  <TipPoint tone="caution">
+                    <TipButton look="warn" icon={AlertTriangle}>2 sections differ from the course</TipButton> on the set&apos;s line: what
+                    the course asks of this set needs a look. Press it to open the course.
+                  </TipPoint>
                   <TipUsage
                     when={<><TipPill>TD 1</TipPill> shows 38/30, in red.</>}
                     todo={<>Press the eye to see who is in it. Then press the row and raise its seats, or place some students in another TD.</>}
-                    then={<>It turns green or blue, and the timetabler is told the real size.</>}
-                    other={<><TipPill>CM A</TipPill> at 56/98 is blue: room left. Green is exactly full, with nothing to do.</>}
+                    then={<>It turns green or grey, and the timetabler is told the real size.</>}
+                    other={<><TipPill>CM A</TipPill> at 56/98 is grey: room left. Green is exactly full, with nothing to do.</>}
                   />
                 </InfoTip>
+                {/*
+                  * What the Semester plan keeps when a row changes, in a bubble of its own on the
+                  * set's line (user, 17 Dec 2026: "make this clear in the info buttons of the header
+                  * of the set"): at the foot of the row's bubble it was below the fold.
+                  */}
+                <Tip
+                  title="The Semester plan follows the CRN, then the row"
+                  icon={CalendarDays}
+                  content={
+                    <>
+                      <TipDo>Change a row freely: what is placed on the plan is kept.</TipDo>
+                      <TipPoint tone="good">
+                        <b>Move a CRN</b> to another group, clearing and entering it in either order: its classes placed on the{" "}
+                        <TipPage name="Semester plan" /> go with it.
+                      </TipPoint>
+                      <TipPoint tone="good">
+                        <b>Clear or change a CRN</b> in place: the row keeps its placed classes. A cleared one keeps its old CRN on the plan,
+                        marked as no longer on Groups &amp; CRNs, until that CRN turns up again.
+                      </TipPoint>
+                      <TipPoint tone="good">
+                        <b>Remove a teacher</b>: nothing placed is lost. The plan stops checking that teacher&apos;s clashes and preferences
+                        until you choose someone.
+                      </TipPoint>
+                      <TipPoint tone="caution">
+                        <b>Retire or delete a section</b>: its placed classes stay on the plan, marked, until you press{" "}
+                        <TipButton look="link">Take it off the plan</TipButton> there.
+                      </TipPoint>
+                      <TipUsage
+                        when={<>MATH-160&apos;s <TipPill>23692</TipPill> was entered on <TipPill>TD 1</TipPill>, but it is TD 2&apos;s CRN.</>}
+                        todo={<>Clear it on TD 1 and enter it on TD 2, in either order.</>}
+                        then={<>Its placed classes move to TD 2 with it. TD 1 waits for its own CRN, with nothing lost.</>}
+                        other={<>Swapping two groups&apos; CRNs swaps their placed classes too. Move them on the Semester plan if they should stay put.</>}
+                      />
+                    </>
+                  }
+                >
+                  <button
+                    type="button"
+                    aria-label="What the Semester plan keeps when a CRN changes"
+                    className={`${chip} inline-flex items-center gap-1 bg-[#f2f7fb] text-[#1f4e79] hover:bg-[#e6eef7]`}
+                  >
+                    <CalendarDays size={11} aria-hidden="true" />
+                    If a CRN changes
+                  </button>
+                </Tip>
                 {set.scope.openToAll ? (
                   <span className={`${chip} bg-[#e8edf3] text-[#1f4e79]`}>Open to every cohort</span>
                 ) : null}
@@ -1167,12 +1224,12 @@ export function CourseDetail({
                       <TipButton look="warn" icon={AlertTriangle}>
                         N in no group
                       </TipButton>{" "}
-                      instead, to place them by hand.
+                      instead, to place them by hand on <TipPage name="Cohorts" />.
                     </TipPoint>
                     <TipUsage
                       when={<>New students arrived, and <TipButton look="warn" icon={AlertTriangle}>6 in no group</TipButton> shows beside {set.scope.code}.</>}
-                      todo={<>Fill {set.scope.code}: everyone not yet in this set, balanced. Check the plan, then confirm.</>}
-                      then={<>Each goes to the least-full group; the report names anyone who couldn&apos;t be placed.</>}
+                      todo={<>Fill {set.scope.code}: everyone not yet in this set, balanced. Check who goes where, then press <b>Place</b>.</>}
+                      then={<>Each goes to the least-full group; the line above the courses says how many were placed, and how many couldn&apos;t be.</>}
                       other={<>Seven A0 language groups and fewer students than seats: choose <b>Packed</b>, so <TipPill>A0-F1</TipPill> fills before <TipPill>A0-F2</TipPill> and the last groups stay empty, ready to close.</>}
                     />
                   </InfoTip>
