@@ -1370,6 +1370,10 @@ export function SemesterPlan({
                                 >
                                   <PeriodMark name={excused.icon} size={11} className="text-[#1f6f62]" />
                                   <ClockHours hours={asked} />
+                                  {/* The class's actual hours beside them (user, 17 Dec 2026): "48h of ◷48h (50h)". */}
+                                  <span className="ml-0.5 text-[#98a2b3]">
+                                    (<ClockHours hours={section.hours ?? 0} />)
+                                  </span>
                                 </span>
                               ) : (
                                 <ClockHours hours={asked} />
