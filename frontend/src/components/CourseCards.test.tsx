@@ -780,9 +780,10 @@ describe("a set's pill reads the Semester plan, or the course leads' weeks on as
     weeks: { TD: Object.fromEntries(Array.from({ length: 15 }, (_, at) => [String(at + 1), 1])) }, note: "",
     answeredAt: "2026-11-24T08:00:00Z", answeredBy: "Samar Ghantous", answerSource: "lead",
   };
+  const teachingWeeks: coursePlans.TeachingWeek[] = Array.from({ length: 15 }, (_, at) => ({ week: at + 1, monday: "", holidays: [] }));
   const showPlan = (plan: semesterPlans.Plan | Error) => {
     vi.spyOn(lists, "fetchTermLinks").mockResolvedValue({ "term-1": "262710" });
-    vi.spyOn(coursePlans, "fetchCoursePlans").mockResolvedValue({ termCode: "262710", weeks: [], courses: [course] });
+    vi.spyOn(coursePlans, "fetchCoursePlans").mockResolvedValue({ termCode: "262710", weeks: teachingWeeks, courses: [course] });
     if (plan instanceof Error) vi.spyOn(semesterPlans, "fetchPlan").mockRejectedValue(plan);
     else vi.spyOn(semesterPlans, "fetchPlan").mockResolvedValue(plan);
     show();
@@ -817,6 +818,15 @@ describe("a set's pill reads the Semester plan, or the course leads' weeks on as
     fireEvent.click(screen.getByRole("radio", { name: /Preferences/ }));
     expect((await screen.findByRole("button", { name: /Laid out/ })).textContent).toBe("Laid out 30h of 30h");
     expect(screen.queryByRole("link", { name: /placed/i })).toBeNull();
+  });
+
+  it("opens the course's week by week from the same place: the plan, or the lead's weeks under Preferences", async () => {
+    showPlan(planWith([...weeks("p1", 15), ...weeks("p2", 10)]));
+    await screen.findByRole("link", { name: /Placed/ });
+    fireEvent.click(screen.getByRole("button", { name: /^Edit MATH001: its facts/ }));
+    expect(await screen.findByRole("table", { name: "MATH001 on the Semester plan, week by week" })).toBeTruthy();
+    expect(screen.getByText("Week by week · Semester plan")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "MATH001 sessions week by week" })).toBeNull();
   });
 
   it("reads the leads' weeks when the semester has no Semester plan", async () => {

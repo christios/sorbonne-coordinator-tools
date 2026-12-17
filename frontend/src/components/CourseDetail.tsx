@@ -1217,6 +1217,7 @@ export function CourseDetail({
           courseCode={card.code}
           planTerm={coursePlanTerm}
           planSemesterName={card.termName}
+          placedFrom={placedFrom}
           onClose={() => {
             setRecordOpen(false);
             onChanged();
