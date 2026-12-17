@@ -33,13 +33,18 @@ import {
   hoursIn,
   hoursLaidOut,
   answeredWords,
+  placedInSet,
   planStanding,
   rowsOf,
   rowWords,
   shortenedBy,
   type CoursePlan,
+  type NotMadeUpCut,
+  type PlacedClass,
   type TeachingWeek,
 } from "@/services/coursePlans";
+import { clockHours } from "@/services/clockHours";
+import type { Plan } from "@/services/semesterPlans";
 import type { Request } from "@/services/studentDatabase";
 import { MUTUALIZED_WORDS, type ActiveTeacher, type TermCrns } from "@/services/portalLists";
 import type { GroupClash } from "@/services/publication";
@@ -662,6 +667,59 @@ function SectionList({ children, faded = false }: { children: ReactNode; faded?:
 }
 
 /**
+ * A set's classes on the Semester plan, on the set's line (user, 17 Dec 2026: "make the laid out
+ * pills based on the Semester plan"): green when every class has its hours placed, amber when
+ * some are short or over, each named on hover, and "Not placed yet" while none is. It opens the
+ * Semester plan, where classes are placed.
+ */
+function PlacedTag({ placed }: { placed: PlacedClass[] }) {
+  if (!placed.length) return null;
+  const tag = "inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold hover:underline";
+  // A class with no hours said is counted by what it has placed alone.
+  const of = (hours: number) => (hours > 0 ? ` of ${clockHours(hours)}` : "");
+  const lines = placed.map((each) => `${each.label}${each.crn && !each.label.includes(each.crn) ? ` (${each.crn})` : ""}: ${clockHours(each.placed)}${of(each.asked)}`);
+  if (!placed.some((each) => each.placed > 0.01)) {
+    return (
+      <a href="#/database/plan" title={`Nothing of it is on the Semester plan yet. ${lines.join(". ")}. Open the Semester plan to place it.`} className={`${tag} border border-dashed border-[#cfd6df] bg-white text-[#667085]`}>
+        <CalendarClock size={11} aria-hidden="true" /> Not placed yet
+      </a>
+    );
+  }
+  const asked = placed.filter((each) => each.asked > 0);
+  const none = placed.filter((each) => each.placed <= 0.01).length;
+  const over = asked.filter((each) => each.placed > each.asked + 0.01).length;
+  const short = asked.filter((each) => each.placed > 0.01 && each.placed < each.asked - 0.01).length;
+  const adds = !none && !over && !short;
+  const placedHours = placed.reduce((sum, each) => sum + each.placed, 0);
+  const askedHours = placed.reduce((sum, each) => sum + each.asked, 0);
+  // One class: its hours. Several: how many have theirs, and what is off with the rest, "Placed: 1 as asked · 2 over".
+  const words =
+    placed.length === 1
+      ? `Placed ${clockHours(placedHours)}${of(askedHours)}`
+      : adds
+        ? `Placed ${placed.length} of ${placed.length} classes`
+        : `Placed: ${[
+            [placed.length - none - over - short, "as asked"],
+            [over, "over"],
+            [short, "short"],
+            [none, "not yet"],
+          ]
+            .filter(([count]) => count)
+            .map(([count, word]) => `${count} ${word}`)
+            .join(" · ")}`;
+  return (
+    <a
+      href="#/database/plan"
+      title={`On the Semester plan: ${lines.join(". ")}. ${adds ? "Every class has its hours" : "Not every class has its hours"}. Open the Semester plan to place them.`}
+      className={`${tag} ${adds ? "bg-[#e7f4ec] text-[#2e7d55]" : "bg-[#fdf6e3] text-[#8a6116]"}`}
+    >
+      {adds ? <Check size={11} aria-hidden="true" /> : <AlertTriangle size={11} aria-hidden="true" />}
+      {words}
+    </a>
+  );
+}
+
+/**
  * A set's share of its course's plan, on the set's line (user, 8 Dec 2026: "add the laid out
  * hours to the set header"): how much of what the course asks of this component the lead's
  * weeks lay out — ticked green when they make it, amber when short or over, teal with the
@@ -673,11 +731,14 @@ function PlanIssue({
   plan,
   weeks = [],
   component: said,
+  placed = null,
   onOpen,
 }: {
   plan: CoursePlan | null | undefined;
   weeks?: TeachingWeek[];
   component: string;
+  /** The set's classes as the Semester plan places them, when the page reads the plan rather than the leads' weeks (17 Dec 2026). */
+  placed?: PlacedClass[] | null;
   onOpen: () => void;
 }) {
   const component = componentOf({ component: said });
@@ -697,6 +758,7 @@ function PlanIssue({
       </button>
     );
   }
+  if (placed) return <PlacedTag placed={placed} />;
   if (!plan || !component) return null;
   // The component's rows: itself, or each part of its groups taught in parts, together here.
   const rows = rowsOf(plan).filter((row) => row.component === component);
@@ -730,14 +792,14 @@ function PlanIssue({
   const short = each.some((entry) => entry.laid < entry.asked - 0.01) && !each.some((entry) => entry.laid > entry.asked + 0.01);
   const icon = taken[0]?.icon;
   const detail = [
-    ...(rows.length > 1 ? each.map((entry) => `${rowWords(entry.row.key)}: ${figure(entry.laid)} h of ${figure(entry.asked)} h`) : []),
-    ...taken.map((entry) => `${entry.label}'s shorter sessions take ${figure(entry.hours)} h`),
+    ...(rows.length > 1 ? each.map((entry) => `${rowWords(entry.row.key)}: ${clockHours(entry.laid)} of ${clockHours(entry.asked)}`) : []),
+    ...taken.map((entry) => `${entry.label}'s shorter sessions take ${clockHours(entry.hours)}`),
   ];
-  // Said by part when the parts don't each add up: "part 1 9.25 of 10 h · part 2 5.75 of 5 h".
+  // Said by part when the parts don't each add up: "part 1 9h15 of 10h · part 2 5h45 of 5h".
   const words =
     adds || rows.length === 1
-      ? `${figure(laid)} h of ${figure(asked)} h`
-      : each.map((entry) => `part ${entry.row.part} ${figure(entry.laid)} of ${figure(entry.asked)} h`).join(" · ");
+      ? `${clockHours(laid)} of ${clockHours(asked)}`
+      : each.map((entry) => `part ${entry.row.part} ${clockHours(entry.laid)} of ${clockHours(entry.asked)}`).join(" · ");
   // The period's colour and mark only when its shorter sessions are the whole of what is missing.
   const byPeriod = short && taken.length > 0 && Math.abs(asked - laid - taken.reduce((sum, entry) => sum + entry.hours, 0)) <= 0.01;
   const tone = adds ? "bg-[#e7f4ec] text-[#2e7d55]" : byPeriod ? "bg-[#e6f4f1] text-[#1f6f62]" : "bg-[#fdf6e3] text-[#8a6116]";
@@ -746,7 +808,7 @@ function PlanIssue({
       type="button"
       onClick={onOpen}
       title={`${[
-        `The lead's weeks lay out ${figure(laid)} h of the ${figure(asked)} h${perGroup} the course asks of ${component}`,
+        `The lead's weeks lay out ${clockHours(laid)} of the ${clockHours(asked)}${perGroup} the course asks of ${component}`,
         ...detail,
         adds ? "" : byPeriod ? "The lead makes the time up in other weeks" : short ? "Short of what the course asks" : "Not what the course asks",
         "Open the course to see its weeks",
@@ -784,8 +846,14 @@ export function CourseDetail({
   coursePlan,
   coursePlanTerm = "",
   coursePlanWeeks = [],
+  placedFrom = null,
 }: {
   card: Card;
+  /**
+   * The Semester plan, when the page reads each set's hours from it rather than from the leads'
+   * weeks (17 Dec 2026), with what a period takes that a course needn't make up.
+   */
+  placedFrom?: { plan: Pick<Plan, "sections" | "classes">; cuts: Map<string, NotMadeUpCut> } | null;
   /** The course's plan in the card's semester — its hours, lead and weeks — when it has one. */
   coursePlan?: CoursePlan | null;
   /** The semester's teaching weeks, as the course plans have them: the ones Ramadan shortens among them. */
@@ -931,6 +999,7 @@ export function CourseDetail({
                   plan={coursePlan}
                   weeks={coursePlanWeeks}
                   component={set.course.component || set.scope.code}
+                  placed={placedFrom ? placedInSet(placedFrom.plan, card.code, set.scope.id, placedFrom.cuts) : null}
                   onOpen={() => setRecordOpen(true)}
                 />
                 <InfoTip label="How to read a section row" title="Reading a section row">

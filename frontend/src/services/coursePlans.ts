@@ -12,7 +12,7 @@
  */
 
 import { apiFetch } from "@/services/http";
-import { hoursOf, mayShareStudents, weeksSaid, type Plan, type PlanClass, type PlanSection } from "@/services/semesterPlans";
+import { hoursOf, mayShareStudents, plannedHours, weeksSaid, type Plan, type PlanClass, type PlanSection } from "@/services/semesterPlans";
 import { DAY_NAMES, formatDayAndMonth, parseIsoDate, toIsoDate } from "@/services/weekSchedule";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
@@ -1055,6 +1055,34 @@ export function notMadeUpCuts(plan: Pick<Plan, "classes" | "sections">, byCode: 
     cuts.set(entry.sectionId, held);
   }
   return cuts;
+}
+
+/** One class of a Groups & CRNs set as the Semester plan has placed it: its hours there against what it is asked. */
+export type PlacedClass = { id: string; label: string; crn: string; placed: number; asked: number };
+
+/**
+ * What a set's classes have placed on the Semester plan (user, 17 Dec 2026: the "laid out" pills
+ * of Groups & CRNs from the Semester plan): each class of the course taught to one of the set's
+ * groups, its hours placed against what it is asked — less what a period takes that its course
+ * needn't make up, as the plan's own list of classes to place counts it.
+ */
+export function placedInSet(
+  plan: Pick<Plan, "sections" | "classes">,
+  courseCode: string,
+  setId: string,
+  cuts: Map<string, NotMadeUpCut> = new Map(),
+): PlacedClass[] {
+  const code = courseCode.trim().toUpperCase();
+  const placed = plannedHours(plan);
+  return plan.sections
+    .filter((section) => !section.gone && section.courseCode.toUpperCase() === code && section.places.some((place) => place.setId === setId))
+    .map((section) => ({
+      id: section.id,
+      label: section.groupLabel || section.crn || section.title,
+      crn: section.crn,
+      placed: placed.get(section.id) ?? 0,
+      asked: section.hours ? Math.max(0, section.hours - (cuts.get(section.id)?.hours ?? 0)) : 0,
+    }));
 }
 
 // ------------------------------------------------------------------ Groups & CRNs

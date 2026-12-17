@@ -1,5 +1,5 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, FileSpreadsheet, Plus, Search, Wand2 } from "lucide-react";
+import { AlertTriangle, CalendarDays, ClipboardList, FileSpreadsheet, Globe, Plus, Search, Users, Wand2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -25,7 +25,8 @@ import { ALL_COHORTS, type Cohort, fetchCourseCards } from "@/services/studentDa
 import { withProgrammeColumn } from "@/services/coursePrograms";
 import { optionsFor, plainCellText } from "@/services/studentColumns";
 import { COHORT, SCHEMA_TERM } from "@/services/remembered";
-import { fetchCoursePlans } from "@/services/coursePlans";
+import { fetchCoursePlans, notMadeUpCuts, type CoursePlan } from "@/services/coursePlans";
+import { fetchPlan } from "@/services/semesterPlans";
 import { cohortsIn } from "@/services/semesterCohorts";
 import { useSemesterYears } from "@/services/semesterYears";
 import { applyFilters, type FilterModel } from "@/services/tableFilter";
@@ -148,6 +149,17 @@ export function CourseCards({
    */
   const [cohortId, setCohortId] = useRemembered(COHORT);
   /*
+   * Or every cohort at once (user, 17 Dec 2026: "a global selector like in cohorts"): the same
+   * two-way switch as the Cohorts page, beside the picker. Choosing a cohort brings the list
+   * back to that one.
+   */
+  const [everywhere, setEverywhere] = usePageState("course-cards:everywhere", false);
+  /*
+   * Where each set's pill reads its hours (user, 17 Dec 2026): the Semester plan, what is
+   * placed, unless asked for the course leads' weeks, as their course plans lay them out.
+   */
+  const [laidFrom, setLaidFrom] = usePageState<"plan" | "leads">("course-cards:laid-from", "plan");
+  /*
    * And one semester at a time, chosen apart from the cohort: S1's and S2's cohorts in one
    * menu read as one list of years. The same choice as the Group schema's, since the
    * semester being set up is one answer for both pages.
@@ -195,6 +207,22 @@ export function CourseCards({
     enabled: Boolean(portalTerm),
     retry: false,
   });
+  // The semester's Semester plan, for the set pills; a semester with none reads the leads' weeks.
+  const semesterPlan = useQuery({
+    queryKey: ["plan", portalTerm],
+    queryFn: () => fetchPlan(portalTerm),
+    enabled: Boolean(portalTerm) && laidFrom === "plan",
+    retry: false,
+  });
+  // A semester with no Semester plan reads the leads' weeks, and says so on the switch.
+  const hoursFrom = laidFrom === "plan" && !semesterPlan.isError && portalTerm ? "plan" : "leads";
+  const placedFrom = useMemo(() => {
+    if (hoursFrom !== "plan") return null;
+    // While the plan is read, no pill rather than the leads' figures under the plan's name.
+    if (!semesterPlan.data) return { plan: { sections: [], classes: [] }, cuts: new Map() };
+    const byCode = new Map<string, CoursePlan>((chosenPlans.data?.courses ?? []).map((plan) => [plan.courseCode.toUpperCase(), plan]));
+    return { plan: semesterPlan.data, cuts: notMadeUpCuts(semesterPlan.data, byCode) };
+  }, [hoursFrom, semesterPlan.data, chosenPlans.data]);
   const semesterCohorts = semester
     ? cohortsIn(cohorts, { id: semester.id, portalTerm, year: yearOf(semester) }, (id) =>
         cards.some((card) => card.cohortId === id && inSemester(card)),
@@ -215,8 +243,16 @@ export function CourseCards({
    * from any cohort and called FYS's, and are now set up in the one place.
    */
   const everyone = chosen?.id === ALL_COHORTS;
-  const acrossCohorts = everyone ? [] : visible.filter((card) => inSemester(card) && card.cohortId === ALL_COHORTS);
-  const byCohort = visible.filter((card) => inSemester(card) && Boolean(chosen) && card.cohortId === chosen?.id);
+  const acrossCohorts = everyone || everywhere ? [] : visible.filter((card) => inSemester(card) && card.cohortId === ALL_COHORTS);
+  const byCohort = everywhere
+    ? visible.filter((card) => inSemester(card))
+    : visible.filter((card) => inSemester(card) && Boolean(chosen) && card.cohortId === chosen?.id);
+  // With every cohort, the list goes cohort by cohort under its name, All cohorts last.
+  const cohortGroups = everywhere
+    ? [...new Set(byCohort.map((card) => card.cohortId))]
+        .map((id) => ({ id, name: byCohort.find((card) => card.cohortId === id)?.cohortName ?? "", cards: byCohort.filter((card) => card.cohortId === id) }))
+        .sort((left, right) => Number(left.id === ALL_COHORTS) - Number(right.id === ALL_COHORTS) || left.name.localeCompare(right.name))
+    : [];
   /*
    * One course at a time.
    *
@@ -336,7 +372,7 @@ export function CourseCards({
               {leftOver.map(({ code, ids, cohortId: whose, cohortName }) => (
                 <li key={`${code}|${whose}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2">
                   <span className="font-medium text-[#1f4e79]">{code}</span>
-                  {everyone ? <span className="font-medium text-[#344054]">{cohortName}</span> : null}
+                  {everyone || everywhere ? <span className="font-medium text-[#344054]">{cohortName}</span> : null}
                   <span className="text-[#667085]">
                     {ids.length} student{ids.length === 1 ? "" : "s"} with no group
                   </span>
@@ -387,14 +423,46 @@ export function CourseCards({
 
       {/* Which cohort, named above its picker as on the Cohorts page, over the list it narrows. */}
       <div className="mb-3 flex items-end gap-2">
-        <LabelledPicker label="Cohort">
+        <LabelledPicker
+          label="Cohort"
+          hint={everywhere ? "showing every cohort" : undefined}
+          beside={
+            // One cohort, or all of them: the Cohorts page's switch, both answers in view.
+            <div role="radiogroup" aria-label="One cohort or every cohort" className="inline-flex h-10 shrink-0 items-center rounded-md border border-[#b7bec8] bg-white p-0.5">
+              {(
+                [
+                  { on: false, label: "This cohort", hint: "Only the chosen cohort's courses", Icon: Users },
+                  { on: true, label: "Every cohort", hint: "Every cohort's courses in the semester, cohort by cohort", Icon: Globe },
+                ] as const
+              ).map(({ on, label, hint, Icon }) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="radio"
+                  aria-checked={everywhere === on}
+                  aria-label={label}
+                  title={hint}
+                  onClick={() => setEverywhere(on)}
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded transition-colors ${
+                    everywhere === on ? "bg-[#1f4e79] text-white" : "text-[#667085] hover:bg-[#f5f7fa] hover:text-[#344054]"
+                  }`}
+                >
+                  <Icon size={15} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          }
+        >
           <CohortMenu
             align="start"
             cohorts={semesterCohorts}
             semesterId={semester?.id}
-            value={chosen?.id ?? ""}
-            onChange={setCohortId}
-            placeholder="No cohort yet"
+            value={everywhere ? "" : (chosen?.id ?? "")}
+            onChange={(id) => {
+              setCohortId(id);
+              setEverywhere(false);
+            }}
+            placeholder={everywhere ? "Every cohort" : "No cohort yet"}
           />
         </LabelledPicker>
         <span className="pb-2.5">
@@ -467,10 +535,46 @@ export function CourseCards({
             · {coverage}
           </span>
         ) : null}
-        <label className="relative ml-auto block w-full sm:w-64">
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#667085]" />
-          <input aria-label="Search courses" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search courses, teachers, CRNs" className="w-full rounded-md border border-[#cbd5e1] py-2 pl-9 pr-3 text-sm" />
-        </label>
+        {/*
+          * Where each set's pill reads its hours, beside the search: the Semester plan, what is
+          * placed (the default), or the course leads' weeks (17 Dec 2026).
+          */}
+        <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+          <span className="text-xs font-semibold text-[#667085]">Hours from</span>
+          <div role="radiogroup" aria-label="Where the set pills read their hours" className="inline-flex h-9 items-center rounded-md border border-[#b7bec8] bg-white p-0.5 text-xs font-semibold">
+            {(
+              [
+                {
+                  value: "plan",
+                  label: "Semester plan",
+                  hint: semesterPlan.isError ? "This semester has no Semester plan yet" : "What is placed on the Semester plan",
+                  Icon: CalendarDays,
+                },
+                { value: "leads", label: "Course leads", hint: "The weeks the course leads laid out in their course plans", Icon: ClipboardList },
+              ] as const
+            ).map(({ value, label, hint, Icon }) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={hoursFrom === value}
+                title={hint}
+                disabled={value === "plan" && semesterPlan.isError}
+                onClick={() => setLaidFrom(value)}
+                className={`inline-flex h-7 items-center gap-1.5 rounded px-2.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  hoursFrom === value ? "bg-[#1f4e79] text-white" : "text-[#475467] hover:bg-[#f5f7fa]"
+                }`}
+              >
+                <Icon size={14} aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="relative block w-full sm:w-64">
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#667085]" />
+            <input aria-label="Search courses" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search courses, teachers, CRNs" className="w-full rounded-md border border-[#cbd5e1] py-2 pl-9 pr-3 text-sm" />
+          </label>
+        </div>
       </div>
 
       {listed.length === 0 ? (
@@ -511,9 +615,18 @@ export function CourseCards({
                 />
               </InfoTip>
             </p>
-            {byCohort.map((card) => (
-              <CourseLine key={card.key} card={card} chosen={card.key === chosenCard?.key} onChoose={() => setCardKey(card.key)} />
-            ))}
+            {everywhere
+              ? cohortGroups.map((group) => (
+                  <div key={group.id}>
+                    <p className="px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-[#8a94a4]">{group.name}</p>
+                    {group.cards.map((card) => (
+                      <CourseLine key={card.key} card={card} chosen={card.key === chosenCard?.key} onChoose={() => setCardKey(card.key)} />
+                    ))}
+                  </div>
+                ))
+              : byCohort.map((card) => (
+                  <CourseLine key={card.key} card={card} chosen={card.key === chosenCard?.key} onChoose={() => setCardKey(card.key)} />
+                ))}
             {byCohort.length === 0 && acrossCohorts.length === 0 ? (
               <p className="px-2.5 py-3 text-xs text-[#98a2b3]">No courses yet.</p>
             ) : null}
@@ -586,6 +699,7 @@ export function CourseCards({
               coursePlan={(chosenPlans.data?.courses ?? []).find((plan) => plan.courseCode.toUpperCase() === chosenCard.code.toUpperCase()) ?? null}
               coursePlanTerm={portalTerm}
               coursePlanWeeks={chosenPlans.data?.weeks ?? []}
+              placedFrom={placedFrom}
               onChanged={refresh}
               onFilled={(reportOfFill) => {
                 setFilled(reportOfFill);

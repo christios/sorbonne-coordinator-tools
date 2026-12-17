@@ -6,6 +6,7 @@ import { CourseCards } from "@/components/CourseCards";
 import * as coursePlans from "@/services/coursePlans";
 import * as lists from "@/services/portalLists";
 import * as publication from "@/services/publication";
+import * as semesterPlans from "@/services/semesterPlans";
 import { EMPTY_REQUEST } from "@/services/studentDatabase";
 import * as database from "@/services/studentDatabase";
 import { EMPTY_SECTION } from "@/services/studentDatabase";
@@ -734,30 +735,144 @@ describe("a set's line says how much of what the course asks its lead's weeks la
     answeredBy: laid ? "Samar Ghantous" : "",
     answerSource: laid ? "lead" : "",
   });
-  const showWith = (course: coursePlans.CoursePlan) => {
+  const showWith = async (course: coursePlans.CoursePlan) => {
     vi.spyOn(lists, "fetchTermLinks").mockResolvedValue({ "term-1": "262710" });
     vi.spyOn(coursePlans, "fetchCoursePlans").mockResolvedValue({ termCode: "262710", weeks: [], courses: [course] });
     show();
+    // The page reads the Semester plan unless asked for the leads' weeks (17 Dec 2026).
+    fireEvent.click(await screen.findByRole("radio", { name: /Course leads/ }));
   };
 
   it("ticks it when the weeks make the hours", async () => {
-    showWith(plan(weeks(1, 15)));
+    await showWith(plan(weeks(1, 15)));
     const tag = await screen.findByRole("button", { name: /Laid out/ });
-    expect(tag.textContent).toBe("Laid out 30 h of 30 h");
+    expect(tag.textContent).toBe("Laid out 30h of 30h");
     expect(tag.className).toMatch(/2e7d55/);
   });
 
   it("says how far off in amber when they don't", async () => {
-    showWith(plan(weeks(1, 12)));
+    await showWith(plan(weeks(1, 12)));
     const tag = await screen.findByRole("button", { name: /Laid out/ });
-    expect(tag.textContent).toBe("Laid out 24 h of 30 h");
+    expect(tag.textContent).toBe("Laid out 24h of 30h");
     expect(tag.className).toMatch(/8a6116/);
   });
 
   it("says when the lead hasn't laid them out yet", async () => {
-    showWith(plan(null));
+    await showWith(plan(null));
     const tag = await screen.findByRole("button", { name: /Not laid out yet/ });
     expect(tag.title).toBe("Waiting for Samar Ghantous to lay it out. Open the course to see its weeks.");
+  });
+});
+
+describe("a set's pill reads the Semester plan, or the course leads' weeks on asking (17 Dec 2026)", () => {
+  const place = { cohortId: "c1", cohort: "Foundation Year", setId: "s-td", set: "TD", parentSetId: "", openToAll: false } as semesterPlans.Place;
+  const section = (id: string, crn: string, group: string, hours: number) =>
+    ({ id, crn, parentCrn: "", courseCode: "MATH001", title: "Pre-calculus 1", ue: "", component: "TD", programmes: [], groupLabel: `TD ${group}`, teacherName: "", hours, hoursSaid: String(hours), duration: "2h", places: [place], gone: false, comments: "", position: 0, updatedAt: "", updatedBy: "" }) as semesterPlans.PlanSection;
+  // A 2h class in week `week` for the section.
+  const lesson = (sectionId: string, week: number) =>
+    ({ seriesId: `x-${sectionId}`, sectionId, week, meetsOn: "", moved: false, weekday: 1, startsAt: "08:00", endsAt: "10:00", room: "", teacherName: "" }) as semesterPlans.PlanClass;
+  const planWith = (classes: semesterPlans.PlanClass[]) =>
+    ({ termCode: "262710", semesterId: "term-1", name: "Semester 1", weekOne: "2026-09-07", weeks: 15, without: [], holidays: [], updatedAt: "", updatedBy: "", sections: [section("p1", "23223", "1", 30), section("p2", "23224", "2", 30)], series: [], classes, skipped: [] }) as semesterPlans.Plan;
+  const course: coursePlans.CoursePlan = {
+    courseCode: "MATH001", title: "Pre-calculus 1", coefficient: "", active: true,
+    components: { CM: { hours: null, length: null }, TD: { hours: 30, length: 2 }, TP: { hours: null, length: null } },
+    hoursUpdatedAt: "", hoursUpdatedBy: "", leadId: "lead", leadName: "Samar Ghantous", leadSetAt: "", leadSetBy: "",
+    weeks: { TD: Object.fromEntries(Array.from({ length: 15 }, (_, at) => [String(at + 1), 1])) }, note: "",
+    answeredAt: "2026-11-24T08:00:00Z", answeredBy: "Samar Ghantous", answerSource: "lead",
+  };
+  const showPlan = (plan: semesterPlans.Plan | Error) => {
+    vi.spyOn(lists, "fetchTermLinks").mockResolvedValue({ "term-1": "262710" });
+    vi.spyOn(coursePlans, "fetchCoursePlans").mockResolvedValue({ termCode: "262710", weeks: [], courses: [course] });
+    if (plan instanceof Error) vi.spyOn(semesterPlans, "fetchPlan").mockRejectedValue(plan);
+    else vi.spyOn(semesterPlans, "fetchPlan").mockResolvedValue(plan);
+    show();
+  };
+  const weeks = (sectionId: string, count: number) => Array.from({ length: count }, (_, at) => lesson(sectionId, at + 1));
+
+  it("ticks the set green when every class has its hours placed", async () => {
+    showPlan(planWith([...weeks("p1", 15), ...weeks("p2", 15)]));
+    const tag = await screen.findByRole("link", { name: /Placed/ });
+    expect(tag.textContent).toBe("Placed 2 of 2 classes");
+    expect(tag.className).toMatch(/2e7d55/);
+    expect(tag.getAttribute("href")).toBe("#/database/plan");
+    expect(screen.getByRole("radio", { name: /Semester plan/ }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("says in amber what is off, each class on hover", async () => {
+    showPlan(planWith([...weeks("p1", 15), ...weeks("p2", 10)]));
+    const tag = await screen.findByRole("link", { name: /Placed/ });
+    expect(tag.textContent).toBe("Placed: 1 as asked · 1 short");
+    expect(tag.className).toMatch(/8a6116/);
+    expect(tag.title).toContain("TD 2 (23224): 20h of 30h");
+  });
+
+  it("says when nothing is placed yet", async () => {
+    showPlan(planWith([]));
+    expect(await screen.findByRole("link", { name: /Not placed yet/ })).toBeTruthy();
+  });
+
+  it("switches to the course leads' weeks", async () => {
+    showPlan(planWith([]));
+    await screen.findByRole("link", { name: /Not placed yet/ });
+    fireEvent.click(screen.getByRole("radio", { name: /Course leads/ }));
+    expect((await screen.findByRole("button", { name: /Laid out/ })).textContent).toBe("Laid out 30h of 30h");
+    expect(screen.queryByRole("link", { name: /placed/i })).toBeNull();
+  });
+
+  it("reads the leads' weeks when the semester has no Semester plan", async () => {
+    showPlan(new Error("No plan"));
+    expect((await screen.findByRole("button", { name: /Laid out/ })).textContent).toBe("Laid out 30h of 30h");
+    const planSide = screen.getByRole("radio", { name: /Semester plan/ }) as HTMLButtonElement;
+    expect(planSide.disabled).toBe(true);
+    expect(planSide.title).toBe("This semester has no Semester plan yet");
+  });
+});
+
+describe("every cohort at once, like the Cohorts page (17 Dec 2026)", () => {
+  const L1: database.Cohort = { ...COHORT, id: "c2", name: "L1" };
+  const withL1: database.CohortCatalogue[] = [
+    ...CATALOGUES,
+    {
+      cohort: { id: "c2", name: "L1", term: "2026-27" },
+      scopes: [
+        {
+          id: "s-cm", code: "CM", name: "Lectures", note: "", termId: "term-1", kind: "shared", parentScopeId: "", openToAll: false,
+          courses: [{ id: "cm-phys", code: "PHYS101", name: "Mechanics", component: "CM", request: EMPTY_REQUEST }],
+          groups: [{ id: "cm-1", label: "1", capacity: 90, note: "", parentGroupId: "", assigned: 80, crns: { "cm-phys": { ...EMPTY_SECTION, crn: "24001" } } }],
+        },
+      ],
+    },
+  ];
+  const showBoth = () => {
+    vi.spyOn(database, "fetchCourseCards").mockResolvedValue(withL1);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CourseCards cohorts={[COHORT, L1]} />
+      </QueryClientProvider>,
+    );
+  };
+  const listed = () =>
+    within(screen.getByRole("navigation", { name: "Courses" }))
+      .getAllByRole("button")
+      .map((item) => (item.textContent ?? "").slice(0, 7))
+      .filter((name) => /^[A-Z]{4}\d{3}$/.test(name));
+
+  it("lists one cohort's courses, then every cohort's under each name", async () => {
+    showBoth();
+    await screen.findByRole("navigation", { name: "Courses" });
+    expect(listed()).toEqual(["MATH001", "MATH011"]);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Every cohort" }));
+    const nav = screen.getByRole("navigation", { name: "Courses" });
+    expect(listed()).toEqual(["MATH001", "MATH011", "PHYS101"]);
+    expect(within(nav).getByText("Foundation Year")).toBeTruthy();
+    expect(within(nav).getByText("L1")).toBeTruthy();
+    expect(screen.getByText("showing every cohort")).toBeTruthy();
+
+    // Back to one cohort.
+    fireEvent.click(screen.getByRole("radio", { name: "This cohort" }));
+    expect(listed()).toEqual(["MATH001", "MATH011"]);
   });
 });
 

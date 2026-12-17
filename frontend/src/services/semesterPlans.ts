@@ -346,7 +346,7 @@ export function hoursOf(slot: Pick<Slot, "startsAt" | "endsAt">): number {
 }
 
 /** Hours placed for each class to place, holidays taken out. */
-export function plannedHours(plan: Plan): Map<string, number> {
+export function plannedHours(plan: Pick<Plan, "classes">): Map<string, number> {
   const held = new Map<string, number>();
   for (const entry of plan.classes) held.set(entry.sectionId, (held.get(entry.sectionId) ?? 0) + hoursOf(entry));
   return held;
