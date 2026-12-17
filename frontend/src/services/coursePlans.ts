@@ -1063,15 +1063,11 @@ export type PlacedClass = { id: string; label: string; crn: string; placed: numb
 /**
  * What a set's classes have placed on the Semester plan (user, 17 Dec 2026: the "laid out" pills
  * of Groups & CRNs from the Semester plan): each class of the course taught to one of the set's
- * groups, its hours placed against what it is asked — less what a period takes that its course
- * needn't make up, as the plan's own list of classes to place counts it.
+ * groups, its hours placed against the full hours it is asked. A period a course needn't make up
+ * lowers what is left to place only on the Semester plan itself (user, 17 Dec 2026: "these pills
+ * should not be lowered, they should only be lowered in semester plan").
  */
-export function placedInSet(
-  plan: Pick<Plan, "sections" | "classes">,
-  courseCode: string,
-  setId: string,
-  cuts: Map<string, NotMadeUpCut> = new Map(),
-): PlacedClass[] {
+export function placedInSet(plan: Pick<Plan, "sections" | "classes">, courseCode: string, setId: string): PlacedClass[] {
   const code = courseCode.trim().toUpperCase();
   const placed = plannedHours(plan);
   return plan.sections
@@ -1081,7 +1077,7 @@ export function placedInSet(
       label: section.groupLabel || section.crn || section.title,
       crn: section.crn,
       placed: placed.get(section.id) ?? 0,
-      asked: section.hours ? Math.max(0, section.hours - (cuts.get(section.id)?.hours ?? 0)) : 0,
+      asked: section.hours ?? 0,
     }));
 }
 

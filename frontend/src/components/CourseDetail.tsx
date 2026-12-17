@@ -39,7 +39,6 @@ import {
   rowWords,
   shortenedBy,
   type CoursePlan,
-  type NotMadeUpCut,
   type PlacedClass,
   type TeachingWeek,
 } from "@/services/coursePlans";
@@ -669,8 +668,9 @@ function SectionList({ children, faded = false }: { children: ReactNode; faded?:
 /**
  * A set's classes on the Semester plan, on the set's line (user, 17 Dec 2026: "make the laid out
  * pills based on the Semester plan"): green when every class has its hours placed, amber when
- * some are short or over, each named on hover, and "Not placed yet" while none is. It opens the
- * Semester plan, where classes are placed.
+ * some are short or over, each named on hover, and "Not placed yet" while none is. Against the
+ * full hours: a period a course needn't make up lowers them only on the Semester plan itself. It
+ * opens the Semester plan, where classes are placed.
  */
 function PlacedTag({ placed }: { placed: PlacedClass[] }) {
   if (!placed.length) return null;
@@ -851,9 +851,9 @@ export function CourseDetail({
   card: Card;
   /**
    * The Semester plan, when the page reads each set's hours from it rather than from the leads'
-   * weeks (17 Dec 2026), with what a period takes that a course needn't make up.
+   * weeks (17 Dec 2026), against the full hours asked.
    */
-  placedFrom?: { plan: Pick<Plan, "sections" | "classes">; cuts: Map<string, NotMadeUpCut> } | null;
+  placedFrom?: { plan: Pick<Plan, "sections" | "classes"> } | null;
   /** The course's plan in the card's semester — its hours, lead and weeks — when it has one. */
   coursePlan?: CoursePlan | null;
   /** The semester's teaching weeks, as the course plans have them: the ones Ramadan shortens among them. */
@@ -999,7 +999,7 @@ export function CourseDetail({
                   plan={coursePlan}
                   weeks={coursePlanWeeks}
                   component={set.course.component || set.scope.code}
-                  placed={placedFrom ? placedInSet(placedFrom.plan, card.code, set.scope.id, placedFrom.cuts) : null}
+                  placed={placedFrom ? placedInSet(placedFrom.plan, card.code, set.scope.id) : null}
                   onOpen={() => setRecordOpen(true)}
                 />
                 <InfoTip label="How to read a section row" title="Reading a section row">

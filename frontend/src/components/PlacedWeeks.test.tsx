@@ -38,16 +38,15 @@ describe("a course's classes on the Semester plan, week by week (17 Dec 2026)", 
     expect(rows[0].querySelector("[data-placed]")?.className).toMatch(/2e7d55/);
   });
 
-  it("takes off what a period takes that the course needn't make up", () => {
+  it("counts against the full hours, a shortened class short of them (only the Semester plan lowers them)", () => {
     render(
       <PlacedWeeks
         courseCode="MATH-160"
         weeks={weeks}
         plan={{ sections: [section("cm", "CM", "CM 1", "10036", 6)], classes: [lesson("cm", 1), lesson("cm", 2), lesson("cm", 3, "09:45")] }}
-        cuts={new Map([["cm", { label: "Ramadan", hours: 0.25, for: ["L1"] }]])}
       />,
     );
-    expect(document.querySelector("[data-placed]")?.textContent).toBe("5h45 of 5h45");
+    expect(document.querySelector("[data-placed]")?.textContent).toBe("5h45 of 6h");
   });
 
   it("says when the course has no class on the plan", () => {

@@ -25,7 +25,7 @@ import { ALL_COHORTS, type Cohort, fetchCourseCards } from "@/services/studentDa
 import { withProgrammeColumn } from "@/services/coursePrograms";
 import { optionsFor, plainCellText } from "@/services/studentColumns";
 import { COHORT, SCHEMA_TERM } from "@/services/remembered";
-import { fetchCoursePlans, notMadeUpCuts, type CoursePlan } from "@/services/coursePlans";
+import { fetchCoursePlans } from "@/services/coursePlans";
 import { fetchPlan } from "@/services/semesterPlans";
 import { cohortsIn } from "@/services/semesterCohorts";
 import { useSemesterYears } from "@/services/semesterYears";
@@ -216,13 +216,12 @@ export function CourseCards({
   });
   // A semester with no Semester plan reads the leads' weeks, and says so on the switch.
   const hoursFrom = laidFrom === "plan" && !semesterPlan.isError && portalTerm ? "plan" : "leads";
+  // The full hours each class asks: only the Semester plan itself lowers them for a period not made up.
   const placedFrom = useMemo(() => {
     if (hoursFrom !== "plan") return null;
     // While the plan is read, no pill rather than the leads' figures under the plan's name.
-    if (!semesterPlan.data) return { plan: { sections: [], classes: [] }, cuts: new Map() };
-    const byCode = new Map<string, CoursePlan>((chosenPlans.data?.courses ?? []).map((plan) => [plan.courseCode.toUpperCase(), plan]));
-    return { plan: semesterPlan.data, cuts: notMadeUpCuts(semesterPlan.data, byCode) };
-  }, [hoursFrom, semesterPlan.data, chosenPlans.data]);
+    return { plan: semesterPlan.data ?? { sections: [], classes: [] } };
+  }, [hoursFrom, semesterPlan.data]);
   const semesterCohorts = semester
     ? cohortsIn(cohorts, { id: semester.id, portalTerm, year: yearOf(semester) }, (id) =>
         cards.some((card) => card.cohortId === id && inSemester(card)),
