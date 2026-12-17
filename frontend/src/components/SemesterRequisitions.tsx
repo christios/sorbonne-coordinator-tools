@@ -10,12 +10,13 @@
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Download, FileStack, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { ChevronDown, ChevronRight, Download, FileStack, Search, TriangleAlert } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import { ClockHours } from "@/components/ClockHours";
 import { Modal } from "@/components/Modal";
 import { ApprovalTag } from "@/components/RequisitionApproval";
+import { CardFigure, CardNote, KindPill, TeacherCard } from "@/components/RequisitionCard";
 import { RequisitionLinesDiff } from "@/components/RequisitionLinesDiff";
 import { RequisitionLinesTable } from "@/components/RequisitionLinesTable";
 import { SelectMenu } from "@/components/SelectMenu";
@@ -26,6 +27,8 @@ import {
   changeWords,
   differenceWords,
   lineChanges,
+  ownName,
+  semesterLabel,
   type DraftDiffers,
   type DraftRow,
   type DraftSection,
@@ -39,9 +42,6 @@ import {
 
 type Choice = "extra" | "update" | "leave";
 
-const PILL = "inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-semibold";
-const NEW_PILL = `${PILL} border-[#b9d0e5] bg-[#f2f7fb] text-[#1f4e79]`;
-const FILED_PILL = `${PILL} border-[#d0d5dd] bg-[#f8fafc] text-[#475467]`;
 const CHOICE_ON = "bg-[#1f4e79] text-white";
 const CHOICE_OFF = "bg-white text-[#344054] hover:bg-[#f2f7fb]";
 
@@ -78,33 +78,43 @@ function UpdateChanges({ update }: { update: NonNullable<DraftDiffers["update"]>
  * (Group schema) and the programme of a course of neither programme (Settings → Programmes).
  * Nothing when everything is known.
  */
-function Gaps({ sections, program }: { sections: DraftSection[]; program: string }) {
+function Gaps({ sections, program, inset = false }: { sections: DraftSection[]; program: string; inset?: boolean }) {
   const levelless = [...new Set(sections.filter((section) => !section.level).map((section) => section.group || section.title))];
   const programless = program ? [] : [...new Set(sections.filter((section) => !section.program).map((section) => section.courseCode))];
   if (!levelless.length && !programless.length) return null;
   const list = (names: string[]) => names.join(", ");
   return (
-    <ul className="ml-12 grid gap-0.5 rounded-md border border-[#f1d9a6] bg-[#fdf6e7] px-2.5 py-1.5 text-xs text-[#7a5a1d]">
-      {levelless.length ? (
-        <li>
-          No level for {list(levelless)}: set it in{" "}
-          <a href="#/database/group-schema" className="font-semibold underline">
-            Group schema
-          </a>
-          , All cohorts.
-        </li>
-      ) : null}
-      {programless.length ? (
-        <li>
-          No programme for {list(programless)}: choose one in{" "}
-          <a href="#/settings/programmes" className="font-semibold underline">
-            Settings → Programmes
-          </a>
-          , Each course.
-        </li>
-      ) : null}
-    </ul>
+    <div className={inset ? "px-5 pb-2.5" : ""}>
+      <CardNote tone="attention">
+        <ul className="grid gap-0.5">
+          {levelless.length ? (
+            <li>
+              <span className="font-semibold">No level for {list(levelless)}:</span> set it in{" "}
+              <a href="#/database/group-schema" className="font-semibold underline">
+                Group schema
+              </a>
+              , All cohorts.
+            </li>
+          ) : null}
+          {programless.length ? (
+            <li>
+              <span className="font-semibold">No programme for {list(programless)}:</span> choose one in{" "}
+              <a href="#/settings/programmes" className="font-semibold underline">
+                Settings → Programmes
+              </a>
+              , Each course.
+            </li>
+          ) : null}
+        </ul>
+      </CardNote>
+    </div>
   );
+}
+
+/** The programmes a teacher's requisitions are for, each once: said under the name. */
+function programmesOf(rows: DraftRow[]): string {
+  const said = rows.map((row) => (row.kind === "new" ? row.content.program : row.kind === "filed" ? row.requisition.content.program : "")).filter(Boolean);
+  return [...new Set(said)].join(" · ");
 }
 
 export function SemesterRequisitions({ className, onChanged }: { className: string; onChanged?: () => void }) {
@@ -132,6 +142,7 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
   const [chosen, setChosen] = useState("");
   const semesterId = chosen || fromHeader || semesters[semesters.length - 1]?.semesterId || "";
   const { plan, drafts } = useSemesterDrafts(sources, semesterId);
+  const semesterName = plan ? semesterLabel(plan.name) : "";
 
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [choices, setChoices] = useState<Record<string, Choice>>({});
@@ -362,15 +373,17 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
               {needle ? "No teacher by that name." : "Groups & CRNs chooses no linked part-time teacher in this semester, and none has a requisition in it."}
             </p>
           ) : (
-            <ul className="grid">
-              {shown.map((teacher) => (
-                <li key={teacher.teacherId} className="border-b border-[#eef1f5] py-2.5 last:border-b-0">
-                  <p className="text-sm font-semibold text-[#171717]">{teacher.name}</p>
-                  <ul className="mt-1 grid gap-1">
+            <ul className="grid gap-3">
+              {shown.map((teacher) => {
+                // Amber while a difference waits for a choice.
+                const waitingHere = teacher.rows.some((row) => row.kind === "differs" && !choices[row.key]);
+                return (
+                  <TeacherCard key={teacher.teacherId} name={teacher.name} caption={programmesOf(teacher.rows)} tone={waitingHere ? "attention" : "plain"}>
                     {teacher.rows.map((row) => (
                       <DraftLine
                         key={row.key}
                         row={row}
+                        semester={semesterName}
                         choice={choices[row.key]}
                         ticked={ticked.has(row.key) && tickable(row, choices[row.key])}
                         opened={opened.has(row.key)}
@@ -386,16 +399,16 @@ function SemesterRequisitionsDialog({ onClose, onChanged }: { onClose: () => voi
                         }
                       />
                     ))}
-                  </ul>
-                </li>
-              ))}
+                  </TeacherCard>
+                );
+              })}
             </ul>
           )}
 
           {drafts.undrafted.length ? (
-            <section className="rounded-md border border-[#e4e8ef] bg-[#f8fafc] px-3 py-2">
+            <section className="rounded-lg border border-dashed border-[#cbd5e1] bg-[#f8fafc] px-4 py-3">
               <h3 className="text-sm font-semibold text-[#344054]">Can't be drafted ({drafts.undrafted.length})</h3>
-              <ul className="mt-1 grid gap-0.5 text-sm text-[#475467]">
+              <ul className="mt-1.5 grid gap-1 text-sm leading-5 text-[#475467]">
                 {drafts.undrafted.map((entry) => (
                   <li key={entry.key}>
                     <span className="font-medium text-[#171717]">{entry.name}</span>, chosen on {entry.sections} section{entry.sections === 1 ? "" : "s"} (
@@ -429,6 +442,7 @@ function formatDay(iso: string): string {
 
 function DraftLine({
   row,
+  semester,
   choice,
   ticked,
   opened,
@@ -437,6 +451,8 @@ function DraftLine({
   onOpen,
 }: {
   row: DraftRow;
+  /** The semester's own name, "Semester 2": a requisition called so needn't say it again. */
+  semester: string;
   choice: Choice | undefined;
   ticked: boolean;
   opened: boolean;
@@ -448,7 +464,7 @@ function DraftLine({
   const Chevron = opened ? ChevronDown : ChevronRight;
   const opener = (
     <button type="button" onClick={onOpen} aria-expanded={opened} aria-label={opened ? "Hide the course lines" : "Show the course lines"} className="rounded p-0.5 text-[#667085] hover:bg-[#eef2f7]">
-      <Chevron size={15} aria-hidden="true" />
+      <Chevron size={16} aria-hidden="true" />
     </button>
   );
   const box = (label: string) => (
@@ -459,60 +475,33 @@ function DraftLine({
       disabled={!canTick}
       onClick={onTick}
       onChange={() => undefined}
-      className="shrink-0"
+      className="size-4 shrink-0 accent-[#1f4e79]"
     />
   );
+  const details = (content: ReactNode) => <div className="grid gap-2 bg-[#fafbfc] px-5 pb-3 pt-1 sm:pl-[3.25rem]">{content}</div>;
 
-  if (row.kind === "new") {
+  if (row.kind === "new" || row.kind === "filed") {
+    const label = row.kind === "new" ? row.label : row.requisition.label;
+    const lines = row.kind === "new" ? row.content.courses : row.requisition.content.courses;
+    const unit =
+      row.kind === "new" ? `${row.sections.length} section${row.sections.length === 1 ? "" : "s"}` : `${lines.length} line${lines.length === 1 ? "" : "s"}`;
+    const own = ownName(label, semester);
     return (
-      <li className="grid gap-1 pl-1">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          {box(`Tick ${row.label}`)}
+      <div>
+        <div className="flex items-center gap-2.5 py-2.5 pl-5 pr-4">
+          {box(`Tick ${label}`)}
           {opener}
-          <span className="text-sm font-medium text-[#171717]">{row.label}</span>
-          <span className={NEW_PILL}>New</span>
-          {row.content.program ? <span className="text-xs text-[#475467]">{row.content.program}</span> : null}
-          <span className="ml-auto flex items-center gap-2 text-sm">
-            <ClockHours hours={row.hours} className="font-semibold text-[#1f4e79]" />
-            <span className="text-xs text-[#667085]">
-              {row.sections.length} section{row.sections.length === 1 ? "" : "s"}
-            </span>
-          </span>
-        </div>
-        <Gaps sections={row.sections} program={row.content.program} />
-        {opened ? (
-          <div className="ml-12">
-            <RequisitionLinesTable lines={row.content.courses} />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <KindPill kind={row.kind} />
+            {own ? <span className="text-sm font-medium text-[#344054]">{own}</span> : null}
+            {/* Read only: approving is done in Approvals. */}
+            {row.kind === "filed" ? <ApprovalTag requisition={row.requisition} /> : null}
           </div>
-        ) : null}
-      </li>
-    );
-  }
-
-  if (row.kind === "filed") {
-    const lines = row.requisition.content.courses;
-    return (
-      <li className="grid gap-1 pl-1">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          {box(`Tick ${row.requisition.label}`)}
-          {opener}
-          <span className="text-sm font-medium text-[#171717]">{row.requisition.label}</span>
-          <span className={FILED_PILL}>Filed</span>
-          {/* Read only: approving is done in Approvals. */}
-          <ApprovalTag requisition={row.requisition} />
-          <span className="ml-auto flex items-center gap-2 text-sm">
-            <ClockHours hours={row.hours} className="font-semibold text-[#1f4e79]" />
-            <span className="text-xs text-[#667085]">
-              {lines.length} line{lines.length === 1 ? "" : "s"}
-            </span>
-          </span>
+          <CardFigure hours={row.hours} unit={unit} />
         </div>
-        {opened ? (
-          <div className="ml-12">
-            <RequisitionLinesTable lines={lines} />
-          </div>
-        ) : null}
-      </li>
+        {row.kind === "new" ? <Gaps sections={row.sections} program={row.content.program} inset /> : null}
+        {opened ? details(<RequisitionLinesTable lines={lines} />) : null}
+      </div>
     );
   }
 
@@ -523,12 +512,13 @@ function DraftLine({
   ];
   const chosenHours = choice === "extra" ? row.extra?.hours : choice === "update" ? row.update?.hours : undefined;
   return (
-    <li className={`grid gap-1 rounded-md pl-1 ${choice ? "" : "bg-[#fdf9ee] py-1"}`}>
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+    <div className={choice ? "" : "bg-[#fdf9ee]"}>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 py-2.5 pl-5 pr-4">
         {box("Tick this change")}
         {opener}
-        <span className="text-sm text-[#7a5a1d]">{differenceWords(row)}</span>
-        <span role="radiogroup" aria-label="What to do" className="inline-flex overflow-hidden rounded-md border border-[#b7bec8] text-xs font-semibold">
+        <TriangleAlert size={15} className="shrink-0 text-[#c27c0e]" aria-hidden="true" />
+        <span className="text-sm font-semibold text-[#7a5a1d]">{differenceWords(row)}</span>
+        <span role="radiogroup" aria-label="What to do" className="inline-flex overflow-hidden rounded-md border border-[#b7bec8] bg-white text-xs font-semibold shadow-sm">
           {options.map((option, index) => (
             <button
               key={option.value}
@@ -536,39 +526,48 @@ function DraftLine({
               role="radio"
               aria-checked={choice === option.value}
               onClick={() => onChoose(option.value)}
-              className={`px-2.5 py-1 ${index ? "border-l border-[#b7bec8]" : ""} ${choice === option.value ? CHOICE_ON : CHOICE_OFF}`}
+              className={`px-3 py-1.5 ${index ? "border-l border-[#b7bec8]" : ""} ${choice === option.value ? CHOICE_ON : CHOICE_OFF}`}
             >
               {option.label}
             </button>
           ))}
         </span>
-        {!choice ? <span className="text-xs font-semibold text-[#8a6116]">Choose what to do</span> : null}
+        {!choice ? <span className="rounded-full bg-[#fbe7b8] px-2 py-0.5 text-xs font-semibold text-[#7a5a1d]">Choose what to do</span> : null}
         {chosenHours !== undefined ? (
-          <span className="ml-auto text-sm">
-            <ClockHours hours={chosenHours} className="font-semibold text-[#1f4e79]" />
+          <span className="ml-auto">
+            <CardFigure hours={chosenHours} unit={choice === "extra" ? "extra" : "after the update"} />
           </span>
         ) : null}
       </div>
-      {opened ? (
-        <div className="ml-12 grid gap-2">
-          {choice === "update" && row.update ? (
-            <UpdateChanges update={row.update} />
-          ) : choice === "extra" && row.extra ? (
-            <div>
-              <p className="text-xs font-semibold text-[#667085]">{row.extra.label}</p>
-              <RequisitionLinesTable lines={row.extra.content.courses} />
-              <Gaps sections={row.extra.sections} program={row.extra.content.program} />
-            </div>
-          ) : (
-            <p className="text-xs text-[#667085]">
-              {row.extra ? "Extra hours makes a new requisition for what no filed one covers. " : ""}
-              {row.update ? "Update filed rewrites the filed requisition's course lines from Groups & CRNs. " : ""}
-              {!row.update ? "With more than one requisition filed, none is rewritten. " : ""}
-              Leave changes nothing.
-            </p>
-          )}
-        </div>
-      ) : null}
-    </li>
+      {opened
+        ? details(
+            choice === "update" && row.update ? (
+              <UpdateChanges update={row.update} />
+            ) : choice === "extra" && row.extra ? (
+              <div className="grid gap-1.5">
+                <p className="text-xs font-semibold text-[#344054]">A new requisition, &ldquo;{row.extra.label}&rdquo;, for what no filed one covers:</p>
+                <RequisitionLinesTable lines={row.extra.content.courses} />
+                <Gaps sections={row.extra.sections} program={row.extra.content.program} />
+              </div>
+            ) : (
+              <p className="text-xs leading-5 text-[#475467]">
+                {row.extra ? (
+                  <>
+                    <span className="font-semibold">Extra hours</span> makes a new requisition for what no filed one covers.{" "}
+                  </>
+                ) : null}
+                {row.update ? (
+                  <>
+                    <span className="font-semibold">Update filed</span> rewrites the filed requisition&apos;s course lines from Groups &amp; CRNs.{" "}
+                  </>
+                ) : (
+                  "With more than one requisition filed, none is rewritten. "
+                )}
+                <span className="font-semibold">Leave</span> changes nothing.
+              </p>
+            ),
+          )
+        : null}
+    </div>
   );
 }

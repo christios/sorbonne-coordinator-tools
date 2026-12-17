@@ -12,7 +12,7 @@
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Undo2 } from "lucide-react";
+import { BadgeCheck, Check, CircleDashed, TriangleAlert, Undo2 } from "lucide-react";
 
 import { useCanApproveRequisitions } from "@/components/useCanApproveRequisitions";
 import { approvalDay, approvalState } from "@/services/requisitionApproval";
@@ -20,7 +20,7 @@ import { setRequisitionApproval, type TeacherRequisition, type TeacherRequisitio
 
 type Approval = Pick<TeacherRequisitionSummary, "id" | "approvedAt" | "approvedBy" | "approvalLapsedAt">;
 
-const TAG = "inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-semibold";
+const TAG = "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold";
 const SMALL_BUTTON =
   "inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[#b7bec8] bg-white px-2 py-0.5 text-xs font-semibold text-[#1f4e79] hover:bg-[#f2f7fb] disabled:opacity-50";
 
@@ -29,6 +29,7 @@ export function ApprovalTag({ requisition }: { requisition: Pick<Approval, "appr
   if (state === "approved") {
     return (
       <span className={`${TAG} border-[#b7dfc4] bg-[#edf8f1] text-[#1f6b3a]`} title={requisition.approvedBy ? `Approved by ${requisition.approvedBy}` : undefined}>
+        <BadgeCheck size={12} aria-hidden="true" />
         HoD approved {approvalDay(requisition.approvedAt)}
       </span>
     );
@@ -36,11 +37,17 @@ export function ApprovalTag({ requisition }: { requisition: Pick<Approval, "appr
   if (state === "lapsed") {
     return (
       <span className={`${TAG} border-[#f1d9a6] bg-[#fdf6e7] text-[#8a6116]`} title={`Changed ${approvalDay(requisition.approvalLapsedAt)}, after it was approved`}>
+        <TriangleAlert size={12} aria-hidden="true" />
         Changed after approval
       </span>
     );
   }
-  return <span className={`${TAG} border-[#d0d5dd] bg-[#f8fafc] text-[#475467]`}>Not approved</span>;
+  return (
+    <span className={`${TAG} border-[#d0d5dd] bg-[#f8fafc] text-[#475467]`}>
+      <CircleDashed size={12} aria-hidden="true" />
+      Not approved
+    </span>
+  );
 }
 
 /**

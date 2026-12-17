@@ -9,12 +9,12 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, ChevronDown, ChevronRight, Link2, Search, TriangleAlert } from "lucide-react";
+import { BadgeCheck, ChevronDown, ChevronRight, Link2, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { ClockHours } from "@/components/ClockHours";
 import { Modal } from "@/components/Modal";
 import { RequisitionApproval } from "@/components/RequisitionApproval";
+import { CardFigure, CardNote, ChangedPill, TeacherCard } from "@/components/RequisitionCard";
 import { RequisitionLinesTable } from "@/components/RequisitionLinesTable";
 import { SelectMenu } from "@/components/SelectMenu";
 import { useCanApproveRequisitions } from "@/components/useCanApproveRequisitions";
@@ -23,7 +23,7 @@ import { useRemembered } from "@/components/useRemembered";
 import { fetchTermLinks } from "@/services/portalLists";
 import { SCHEMA_TERM } from "@/services/remembered";
 import { approvalLink, semesterApprovals } from "@/services/requisitionApproval";
-import { planningChanges } from "@/services/requisitionDrafts";
+import { ownName, planningChanges, semesterLabel } from "@/services/requisitionDrafts";
 import { fetchPlans } from "@/services/semesterPlans";
 import { listEveryRequisition, listTeachers, setRequisitionApproval } from "@/services/teachers";
 
@@ -135,6 +135,8 @@ function ApprovalsDialog({
   const drafting = useDraftSources({ fresh: true });
   const { drafts } = useSemesterDrafts(drafting, semesterId);
   const changedTeachers = useMemo(() => planningChanges(drafts), [drafts]);
+  // The window names its semester: a requisition called after it needn't say it again.
+  const semesterName = plan ? semesterLabel(plan.name) : "";
   const waitingCount = entries.filter((entry) => entry.waiting).length;
   const needle = search.trim().toLowerCase();
   const shown = entries.filter((entry) => (view === "all" || entry.waiting) && (!needle || entry.teacher.toLowerCase().includes(needle)));
@@ -279,14 +281,19 @@ function ApprovalsDialog({
                   : `No requisition is saved in ${plan?.name ?? "this semester"} yet.`}
             </p>
           ) : (
-            <ul className="grid">
+            <ul className="grid gap-3">
               {shown.map(({ requisition, teacher, hours }) => {
                 const isOpen = opened.has(requisition.id);
                 const Chevron = isOpen ? ChevronDown : ChevronRight;
                 const lines = requisition.content.courses;
+                const changed = changedTeachers.get(requisition.teacherId);
                 return (
-                  <li key={requisition.id} className="grid gap-1.5 border-b border-[#eef1f5] py-2.5 last:border-b-0">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <TeacherCard
+                    key={requisition.id}
+                    name={teacher}
+                    caption={[ownName(requisition.label, semesterName), requisition.content.program].filter(Boolean).join(" · ")}
+                    tone={changed ? "changed" : "plain"}
+                    lead={
                       <button
                         type="button"
                         aria-expanded={isOpen}
@@ -301,34 +308,28 @@ function ApprovalsDialog({
                         }
                         className="rounded p-0.5 text-[#667085] hover:bg-[#eef2f7]"
                       >
-                        <Chevron size={15} aria-hidden="true" />
+                        <Chevron size={16} aria-hidden="true" />
                       </button>
-                      <span className="text-sm font-semibold text-[#171717]">{teacher}</span>
-                      <span className="text-sm text-[#475467]">{requisition.label}</span>
-                      <RequisitionApproval requisition={requisition} />
-                      {changedTeachers.has(requisition.teacherId) ? (
-                        <span data-changed="" className="inline-flex items-center gap-1 rounded-md border border-[#efc9cb] bg-[#fdf3f3] px-2 py-0.5 text-xs font-semibold text-[#a6292f]">
-                          <TriangleAlert size={12} aria-hidden="true" /> Groups &amp; CRNs changed
-                        </span>
+                    }
+                    aside={<CardFigure hours={hours} unit={`${lines.length} line${lines.length === 1 ? "" : "s"}`} />}
+                  >
+                    <div className="grid gap-2 py-2.5 pl-5 pr-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <RequisitionApproval requisition={requisition} />
+                        {changed ? <ChangedPill /> : null}
+                      </div>
+                      {changed ? (
+                        <CardNote tone="changed">
+                          <span className="font-semibold">Since it was filed:</span> {changed.join("; ")}. Update it from Export requisitions.
+                        </CardNote>
                       ) : null}
-                      <span className="ml-auto flex items-center gap-2 text-sm">
-                        <ClockHours hours={hours} className="font-semibold text-[#1f4e79]" />
-                        <span className="text-xs text-[#667085]">
-                          {lines.length} line{lines.length === 1 ? "" : "s"}
-                        </span>
-                      </span>
                     </div>
-                    {changedTeachers.has(requisition.teacherId) ? (
-                      <p className="ml-8 text-xs text-[#a6292f]">
-                        Since it was filed: {(changedTeachers.get(requisition.teacherId) ?? []).join("; ")}. Update it from Export requisitions.
-                      </p>
-                    ) : null}
                     {isOpen ? (
-                      <div className="ml-8">
+                      <div className="bg-[#fafbfc] px-5 pb-3 pt-2">
                         <RequisitionLinesTable lines={lines} />
                       </div>
                     ) : null}
-                  </li>
+                  </TeacherCard>
                 );
               })}
             </ul>

@@ -478,3 +478,9 @@ export function planningChanges(drafts: Pick<SemesterDrafts, "teachers"> | null)
   }
   return changed;
 }
+
+/** "Extra hours" for "Semester 2 - Extra hours"; nothing for the semester's own name, which a window on that semester already says. */
+export function ownName(label: string, semester: string): string {
+  if (!semester || label === semester) return semester ? "" : label;
+  return label.startsWith(`${semester} - `) ? label.slice(semester.length + 3) : label;
+}
