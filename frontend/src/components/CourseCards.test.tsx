@@ -715,7 +715,7 @@ describe("hours set for the course, and a card's own (23 Nov 2026)", () => {
   });
 });
 
-describe("a set's line says how much of what the course asks its lead's weeks lay out (8 Dec 2026)", () => {
+describe("each row says how much of its course its lead's weeks lay out, under Preferences (8 Dec, on the rows since 17 Dec 2026)", () => {
   const weeks = (from: number, to: number) => Object.fromEntries(Array.from({ length: to - from + 1 }, (_, at) => [String(from + at), 1]));
   const plan = (laid: Record<string, number> | null): coursePlans.CoursePlan => ({
     courseCode: "MATH001",
@@ -742,37 +742,45 @@ describe("a set's line says how much of what the course asks its lead's weeks la
     // The page reads the Semester plan unless asked for the leads' weeks (17 Dec 2026).
     fireEvent.click(await screen.findByRole("radio", { name: /Preferences/ }));
   };
+  const rowOf = (group: string) => screen.getByRole("button", { name: new RegExp(`^Edit TD ${group} MATH001$`) });
 
-  it("ticks it when the weeks make the hours", async () => {
+  it("ticks each row when the weeks make the hours, and says nothing of it on the set's line", async () => {
     await showWith(plan(weeks(1, 15)));
-    const tag = await screen.findByRole("button", { name: /Laid out/ });
-    expect(tag.textContent).toBe("Laid out 30h of 30h");
-    expect(tag.className).toMatch(/2e7d55/);
+    await screen.findAllByRole("button", { name: /Laid out/ });
+    for (const group of ["1", "2"]) {
+      const tag = within(rowOf(group)).getByRole("button", { name: /Laid out/ });
+      expect(tag.textContent).toBe("Laid out 30h of 30h");
+      expect(tag.className).toMatch(/2e7d55/);
+    }
+    expect(screen.getAllByRole("button", { name: /Laid out/ })).toHaveLength(2);
   });
 
   it("says how far off in amber when they don't", async () => {
     await showWith(plan(weeks(1, 12)));
-    const tag = await screen.findByRole("button", { name: /Laid out/ });
+    await screen.findAllByRole("button", { name: /Laid out/ });
+    const tag = within(rowOf("1")).getByRole("button", { name: /Laid out/ });
     expect(tag.textContent).toBe("Laid out 24h of 30h");
     expect(tag.className).toMatch(/8a6116/);
   });
 
   it("says when the lead hasn't laid them out yet", async () => {
     await showWith(plan(null));
-    const tag = await screen.findByRole("button", { name: /Not laid out yet/ });
+    await screen.findAllByRole("button", { name: /Not laid out yet/ });
+    const tag = within(rowOf("2")).getByRole("button", { name: /Not laid out yet/ });
     expect(tag.title).toBe("Waiting for Samar Ghantous to lay it out. Open the course to see its weeks.");
   });
 });
 
-describe("a set's pill reads the Semester plan, or the course leads' weeks on asking (17 Dec 2026)", () => {
+describe("each row's pill reads the Semester plan, or the course leads' weeks on asking (17 Dec 2026)", () => {
   const place = { cohortId: "c1", cohort: "Foundation Year", setId: "s-td", set: "TD", parentSetId: "", openToAll: false } as semesterPlans.Place;
-  const section = (id: string, crn: string, group: string, hours: number) =>
-    ({ id, crn, parentCrn: "", courseCode: "MATH001", title: "Pre-calculus 1", ue: "", component: "TD", programmes: [], groupLabel: `TD ${group}`, teacherName: "", hours, hoursSaid: String(hours), duration: "2h", places: [place], gone: false, comments: "", position: 0, updatedAt: "", updatedBy: "" }) as semesterPlans.PlanSection;
+  // TD 1 found by its cell; TD 2 by its CRN alone.
+  const section = (id: string, crn: string, group: string, hours: number, cells?: string[]) =>
+    ({ id, crn, parentCrn: "", courseCode: "MATH001", title: "Pre-calculus 1", ue: "", component: "TD", programmes: [], groupLabel: `TD ${group}`, teacherName: "", hours, hoursSaid: String(hours), duration: "2h", places: [place], ...(cells ? { cells } : {}), gone: false, comments: "", position: 0, updatedAt: "", updatedBy: "" }) as semesterPlans.PlanSection;
   // A 2h class in week `week` for the section.
   const lesson = (sectionId: string, week: number) =>
     ({ seriesId: `x-${sectionId}`, sectionId, week, meetsOn: "", moved: false, weekday: 1, startsAt: "08:00", endsAt: "10:00", room: "", teacherName: "" }) as semesterPlans.PlanClass;
   const planWith = (classes: semesterPlans.PlanClass[]) =>
-    ({ termCode: "262710", semesterId: "term-1", name: "Semester 1", weekOne: "2026-09-07", weeks: 15, without: [], holidays: [], updatedAt: "", updatedBy: "", sections: [section("p1", "23223", "1", 30), section("p2", "23224", "2", 30)], series: [], classes, skipped: [] }) as semesterPlans.Plan;
+    ({ termCode: "262710", semesterId: "term-1", name: "Semester 1", weekOne: "2026-09-07", weeks: 15, without: [], holidays: [], updatedAt: "", updatedBy: "", sections: [section("p1", "23223", "1", 30, ["td-1|td-math||1"]), section("p2", "23224", "2", 30)], series: [], classes, skipped: [] }) as semesterPlans.Plan;
   const course: coursePlans.CoursePlan = {
     courseCode: "MATH001", title: "Pre-calculus 1", coefficient: "", active: true,
     components: { CM: { hours: null, length: null }, TD: { hours: 30, length: 2 }, TP: { hours: null, length: null } },
@@ -789,40 +797,39 @@ describe("a set's pill reads the Semester plan, or the course leads' weeks on as
     show();
   };
   const weeks = (sectionId: string, count: number) => Array.from({ length: count }, (_, at) => lesson(sectionId, at + 1));
+  const rowOf = (group: string) => screen.getByRole("button", { name: new RegExp(`^Edit TD ${group} MATH001$`) });
+  const pillOf = (group: string) => within(rowOf(group)).getByRole("link", { name: /placed/i });
 
-  it("ticks the set green when every class has its hours placed", async () => {
-    showPlan(planWith([...weeks("p1", 15), ...weeks("p2", 15)]));
-    const tag = await screen.findByRole("link", { name: /Placed/ });
-    expect(tag.textContent).toBe("Placed 2 of 2 classes");
-    expect(tag.className).toMatch(/2e7d55/);
-    expect(tag.getAttribute("href")).toBe("#/database/plan");
+  it("gives each row its own class's hours, by its cell or its CRN, and the set's line none", async () => {
+    showPlan(planWith([...weeks("p1", 15), ...weeks("p2", 10)]));
+    await screen.findAllByRole("link", { name: /Placed/ });
+    expect(pillOf("1").textContent).toBe("Placed 30h of 30h");
+    expect(pillOf("1").className).toMatch(/2e7d55/);
+    expect(pillOf("1").getAttribute("href")).toBe("#/database/plan");
+    expect(pillOf("2").textContent).toBe("Placed 20h of 30h");
+    expect(pillOf("2").className).toMatch(/8a6116/);
+    expect(pillOf("2").title).toContain("TD 2 (23224): 20h of 30h");
+    expect(screen.getAllByRole("link", { name: /Placed/ })).toHaveLength(2);
     expect(screen.getByRole("radio", { name: /Semester plan/ }).getAttribute("aria-checked")).toBe("true");
   });
 
-  it("says in amber what is off, each class on hover", async () => {
-    showPlan(planWith([...weeks("p1", 15), ...weeks("p2", 10)]));
-    const tag = await screen.findByRole("link", { name: /Placed/ });
-    expect(tag.textContent).toBe("Placed: 1 as asked · 1 short");
-    expect(tag.className).toMatch(/8a6116/);
-    expect(tag.title).toContain("TD 2 (23224): 20h of 30h");
-  });
-
-  it("says when nothing is placed yet", async () => {
-    showPlan(planWith([]));
-    expect(await screen.findByRole("link", { name: /Not placed yet/ })).toBeTruthy();
+  it("says when a row's class is not placed yet", async () => {
+    showPlan(planWith(weeks("p1", 15)));
+    await screen.findAllByRole("link", { name: /Placed/ });
+    expect(pillOf("2").textContent).toBe("Not placed yet");
   });
 
   it("switches to the course leads' weeks, under Preferences", async () => {
     showPlan(planWith([]));
-    await screen.findByRole("link", { name: /Not placed yet/ });
+    await screen.findAllByRole("link", { name: /Not placed yet/ });
     fireEvent.click(screen.getByRole("radio", { name: /Preferences/ }));
-    expect((await screen.findByRole("button", { name: /Laid out/ })).textContent).toBe("Laid out 30h of 30h");
+    expect((await within(rowOf("1")).findByRole("button", { name: /Laid out/ })).textContent).toBe("Laid out 30h of 30h");
     expect(screen.queryByRole("link", { name: /placed/i })).toBeNull();
   });
 
   it("opens the course's week by week from the same place: the plan, or the lead's weeks under Preferences", async () => {
     showPlan(planWith([...weeks("p1", 15), ...weeks("p2", 10)]));
-    await screen.findByRole("link", { name: /Placed/ });
+    await screen.findAllByRole("link", { name: /Placed/ });
     fireEvent.click(screen.getByRole("button", { name: /^Edit MATH001: its facts/ }));
     expect(await screen.findByRole("table", { name: "MATH001 on the Semester plan, week by week" })).toBeTruthy();
     expect(screen.getByText("Week by week · Semester plan")).toBeTruthy();
@@ -837,14 +844,16 @@ describe("a set's pill reads the Semester plan, or the course leads' weeks on as
     vi.spyOn(coursePlans, "fetchCoursePlans").mockResolvedValue({ termCode: "262710", weeks: teachingWeeks, courses: [excused] });
     vi.spyOn(semesterPlans, "fetchPlan").mockResolvedValue(planWith([...weeks("p1", 14), short, ...weeks("p2", 15)]));
     show();
-    const tag = await screen.findByRole("link", { name: /Placed/ });
-    expect(tag.textContent).toBe("Placed 2 of 2 classes");
-    expect(tag.title).toContain("TD 1 (23223): 30h of 30h (29h45 placed + 15 min that Ramadan takes, no need to make it up)");
+    await screen.findAllByRole("link", { name: /Placed/ });
+    expect(pillOf("1").textContent).toBe("Placed 30h of 30h");
+    expect(pillOf("1").title).toContain("TD 1 (23223): 30h of 30h (29h45 placed + 15 min that Ramadan takes, no need to make it up)");
   });
 
   it("reads the leads' weeks when the semester has no Semester plan", async () => {
     showPlan(new Error("No plan"));
-    expect((await screen.findByRole("button", { name: /Laid out/ })).textContent).toBe("Laid out 30h of 30h");
+    expect((await within(await screen.findByRole("button", { name: /^Edit TD 1 MATH001$/ })).findByRole("button", { name: /Laid out/ })).textContent).toBe(
+      "Laid out 30h of 30h",
+    );
     const planSide = screen.getByRole("radio", { name: /Semester plan/ }) as HTMLButtonElement;
     expect(planSide.disabled).toBe(true);
     expect(planSide.title).toBe("This semester has no Semester plan yet");

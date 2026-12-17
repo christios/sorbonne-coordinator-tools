@@ -259,6 +259,9 @@ def _section(row: Any, names: dict[str, str]) -> dict[str, Any]:
         "hoursSaid": row["hours_said"],
         "duration": row["duration"],
         "places": json.loads(row["places"] or "[]"),
+        # The Groups & CRNs cells it is, "group|course|sub-row|part": how each row there finds
+        # its class here (17 Dec 2026).
+        "cells": json.loads(row["cells"] or "[]"),
         # Placed on the calendar, and no longer on Groups & CRNs: it waits to be taken off.
         "gone": bool(row["gone_at"]),
         "comments": row["comments"],

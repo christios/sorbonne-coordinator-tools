@@ -33,7 +33,7 @@ import {
   hoursIn,
   hoursLaidOut,
   answeredWords,
-  placedInSet,
+  placedForRow,
   planStanding,
   rowsOf,
   rowWords,
@@ -41,6 +41,7 @@ import {
   type CoursePlan,
   type NotMadeUpCut,
   type PlacedClass,
+  type PlanRow,
   type TeachingWeek,
 } from "@/services/coursePlans";
 import { clockHours } from "@/services/clockHours";
@@ -290,9 +291,12 @@ function PartRow({
   teacherDrift,
   onEdit,
   onShowGroup,
+  pill = null,
 }: {
   row: SectionRow;
   part: SectionPart;
+  /** How much of it is placed on the Semester plan, or laid out by its lead (17 Dec 2026). */
+  pill?: ReactNode;
   index: number;
   /** How many parts the section has: one for the ordinary section. */
   count: number;
@@ -450,9 +454,15 @@ function PartRow({
         * says otherwise, and the note in a box of its own.
         */}
       <span className="flex min-w-0 basis-full flex-col items-start gap-1.5 @lg:col-start-2 @lg:col-end-[-1] @lg:basis-auto">
-        {pattern.length || (part.crn && portalRow === null) || (portalRow?.teacherName && drifted) || (split && part.retired && !dim) ? (
+        {pill || pattern.length || (part.crn && portalRow === null) || (portalRow?.teacherName && drifted) || (split && part.retired && !dim) ? (
           <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 tabular-nums" title={pattern.map((each) => each.words).join(" · ") || undefined}>
             {split && part.retired && !dim ? <span className={`${PILL} ${TONE.gone}`}>retired</span> : null}
+            {/* Its own press: the pill opens the plan or the course's weeks, not the section's editor. */}
+            {pill ? (
+              <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()} className="inline-flex">
+                {pill}
+              </span>
+            ) : null}
             {pattern.map((each) => {
               const Icon = each.key === "perWeek" ? Repeat : CalendarDays;
               return (
@@ -560,6 +570,7 @@ function SectionRows({
   teacherDrift,
   onEdit,
   onShowGroup,
+  pillFor,
 }: {
   row: SectionRow;
   teacherName: (id: string) => string;
@@ -568,6 +579,8 @@ function SectionRows({
   /** Which stretch of teaching to open — the section itself when it has only one. */
   onEdit: (part: SectionPart | null) => void;
   onShowGroup?: () => void;
+  /** Each part's placed or laid-out pill, by its place among the section's parts. */
+  pillFor?: (part: SectionPart, index: number, count: number) => ReactNode;
 }) {
   const label = `${row.scope.code} ${row.group.label} ${row.course.code}`;
 
@@ -651,6 +664,7 @@ function SectionRows({
           teacherDrift={teacherDrift}
           onEdit={() => onEdit(row.section ? part : null)}
           onShowGroup={onShowGroup}
+          pill={row.section && pillFor ? pillFor(part, index, held.length) : null}
         />
       ))}
     </article>
@@ -690,7 +704,8 @@ function PlacedTag({ placed }: { placed: PlacedClass[] }) {
   if (!placed.some((each) => each.placed > 0.01)) {
     return (
       <a href="#/database/plan" title={`Nothing of it is on the Semester plan yet. ${lines.join(". ")}. Open the Semester plan to place it.`} className={`${tag} border border-dashed border-[#cfd6df] bg-white text-[#667085]`}>
-        <CalendarClock size={11} aria-hidden="true" /> Not placed yet
+        <CalendarClock size={11} aria-hidden="true" />
+        Not placed yet
       </a>
     );
   }
@@ -730,27 +745,12 @@ function PlacedTag({ placed }: { placed: PlacedClass[] }) {
 }
 
 /**
- * A set's share of its course's plan, on the set's line (user, 8 Dec 2026: "add the laid out
- * hours to the set header"): how much of what the course asks of this component the lead's
- * weeks lay out — ticked green when they make it, amber when short or over, teal with the
- * period's mark when a period's shorter sessions left it short — "Not laid out yet" while the
- * lead hasn't, and a problem with the hours themselves before any of it. The tag opens the
- * course's record, where the weeks are.
+ * A problem with what the course asks of a set, on the set's line: the hours themselves, or
+ * sections that say figures of their own. How much is laid out or placed is each row's own
+ * (user, 17 Dec 2026: "instead of having pills in the header of the set card, let it be in each
+ * CRN row").
  */
-function PlanIssue({
-  plan,
-  weeks = [],
-  component: said,
-  placed = null,
-  onOpen,
-}: {
-  plan: CoursePlan | null | undefined;
-  weeks?: TeachingWeek[];
-  component: string;
-  /** The set's classes as the Semester plan places them, when the page reads the plan rather than the leads' weeks (17 Dec 2026). */
-  placed?: PlacedClass[] | null;
-  onOpen: () => void;
-}) {
+function SetHoursIssue({ plan, component: said, onOpen }: { plan: CoursePlan | null | undefined; component: string; onOpen: () => void }) {
   const component = componentOf({ component: said });
   const held = plan && component ? plan.components[component] : null;
   const differing = held?.exceptions?.length ?? 0;
@@ -768,11 +768,30 @@ function PlanIssue({
       </button>
     );
   }
-  if (placed) return <PlacedTag placed={placed} />;
-  if (!plan || !component) return null;
-  // The component's rows: itself, or each part of its groups taught in parts, together here.
-  const rows = rowsOf(plan).filter((row) => row.component === component);
+  return null;
+}
+
+/**
+ * The row of the course's plan a Groups & CRNs row is laid out by: the component's own, or the
+ * part at the row's place among its section's parts, or — a group taught whole beside groups
+ * taught in parts — the part whose groups name it (MATH-177's TD 3 with part 1).
+ */
+function leadsRowOf(plan: CoursePlan, component: string, groupName: string, index: number, count: number): PlanRow | undefined {
+  const rows = rowsOf(plan).filter((row) => row.component === componentOf({ component }));
+  if (count > 1) return rows.find((row) => row.part === index + 1);
+  return rows.find((row) => row.part === 0) ?? rows.find((row) => row.groups?.includes(groupName)) ?? (rows.length === 1 ? rows[0] : undefined);
+}
+
+/**
+ * A row's share of its course's plan (8 Dec 2026, on each row since 17 Dec): how much of what
+ * the course asks of its component, or its part, the lead's weeks lay out — ticked green when
+ * they make it, amber when short or over, teal with the period's mark when a period's shorter
+ * sessions left it short — and "Not laid out yet" while the lead hasn't. It opens the course's
+ * record, where the weeks are.
+ */
+function LaidOutTag({ plan, weeks = [], rows, onOpen }: { plan: CoursePlan; weeks?: TeachingWeek[]; rows: PlanRow[]; onOpen: () => void }) {
   if (!rows.length) return null;
+  const component = rows[0].component;
   const tag = "inline-flex max-w-full items-center gap-1 truncate rounded-full px-2 py-0.5 text-[11px] font-semibold hover:underline";
   const perGroup = component === "CM" ? "" : " a group";
   if (planStanding(plan).state !== "answered") {
@@ -907,6 +926,25 @@ export function CourseDetail({
    * so the sets below show their sections and nothing else.
    */
   const [recordOpen, setRecordOpen] = useState(false);
+  /*
+   * Each row's own pill (user, 17 Dec 2026: "instead of having pills in the header of the set
+   * card, let it be in each CRN row"): its class on the Semester plan, or its part of the lead's
+   * weeks under Preferences. A retired part has none.
+   */
+  const pillFor = (set: CardSet, row: SectionRow, part: SectionPart, index: number, count: number): ReactNode => {
+    if (part.retired) return null;
+    if (placedFrom) {
+      const placed = placedForRow(
+        placedFrom.plan,
+        { groupId: row.group.id, courseId: row.course.id, majorId: part.majorId ?? "", part: part.part, crn: part.crn, courseCode: card.code },
+        placedFrom.cuts,
+      );
+      return placed ? <PlacedTag placed={[placed]} /> : null;
+    }
+    if (!coursePlan) return null;
+    const planRow = leadsRowOf(coursePlan, set.course.component || set.scope.code, `${row.scope.code} ${row.group.label}`, index, count);
+    return planRow ? <LaidOutTag plan={coursePlan} weeks={coursePlanWeeks} rows={[planRow]} onOpen={() => setRecordOpen(true)} /> : null;
+  };
   const [showingRetired, setShowingRetired] = useState<Record<string, boolean>>({});
   const teacherName = (id: string) => teachers.find((teacher) => teacher.id === id)?.fullName ?? "";
 
@@ -1006,13 +1044,7 @@ export function CourseDetail({
                   {/* A component named after its set — "CM · CM" — says it twice. */}
                   {set.course.component && set.course.component !== set.scope.code ? ` · ${set.course.component}` : ""}
                 </span>
-                <PlanIssue
-                  plan={coursePlan}
-                  weeks={coursePlanWeeks}
-                  component={set.course.component || set.scope.code}
-                  placed={placedFrom ? placedInSet(placedFrom.plan, card.code, set.scope.id, placedFrom.cuts) : null}
-                  onOpen={() => setRecordOpen(true)}
-                />
+                <SetHoursIssue plan={coursePlan} component={set.course.component || set.scope.code} onOpen={() => setRecordOpen(true)} />
                 <InfoTip label="How to read a section row" title="Reading a section row">
                   <TipDo>Press a row to edit its CRN, teacher, hours and what it asks.</TipDo>
                   <TipPoint>
@@ -1023,6 +1055,10 @@ export function CourseDetail({
                   <TipPoint tone="caution">
                     <TipButton look="warn" icon={AlertTriangle}>45 h</TipButton> differs from what the course asks; the course&apos;s figure
                     is in the tooltip.
+                  </TipPoint>
+                  <TipPoint>
+                    <TipButton icon={Check}>Placed 35h of 35h</TipButton> under it: its class&apos;s hours on the Semester plan, or with
+                    <b> Preferences</b> beside the search, how much its lead&apos;s weeks lay out. Green when they make its hours.
                   </TipPoint>
                   <TipPoint tone="serious">
                     <TipButton look="danger">no CRN</TipButton> the portal&apos;s CRN isn&apos;t entered yet.
@@ -1117,7 +1153,7 @@ export function CourseDetail({
               {live.length ? (
                 <SectionList>
                   {live.map((row) => (
-                    <SectionRows key={rowKey(row)} row={row} teacherName={teacherName} portal={portal} teacherDrift={teacherDrift} onEdit={(part) => setEditing(partRow(row, part))} onShowGroup={() => setShowingGroup(row)} />
+                    <SectionRows key={rowKey(row)} row={row} teacherName={teacherName} portal={portal} teacherDrift={teacherDrift} onEdit={(part) => setEditing(partRow(row, part))} onShowGroup={() => setShowingGroup(row)} pillFor={(part, index, count) => pillFor(set, row, part, index, count)} />
                   ))}
                 </SectionList>
               ) : (
@@ -1129,7 +1165,7 @@ export function CourseDetail({
               {retired.length && showingRetired[set.scope.id] ? (
                 <SectionList faded>
                   {retired.map((row) => (
-                    <SectionRows key={rowKey(row)} row={row} teacherName={teacherName} portal={portal} teacherDrift={teacherDrift} onEdit={(part) => setEditing(partRow(row, part))} onShowGroup={() => setShowingGroup(row)} />
+                    <SectionRows key={rowKey(row)} row={row} teacherName={teacherName} portal={portal} teacherDrift={teacherDrift} onEdit={(part) => setEditing(partRow(row, part))} onShowGroup={() => setShowingGroup(row)} pillFor={(part, index, count) => pillFor(set, row, part, index, count)} />
                   ))}
                 </SectionList>
               ) : null}

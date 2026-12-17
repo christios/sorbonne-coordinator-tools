@@ -1073,34 +1073,35 @@ export type PlacedClass = {
   excused?: { hours: number; label: string; icon?: string };
 };
 
+/** One class's hours placed against the full hours it is asked, what a period took that its course needn't make up counted in. */
+function placedClassOf(section: PlanSection, placed: Map<string, number>, cuts: Map<string, NotMadeUpCut>): PlacedClass {
+  const cut = cuts.get(section.id);
+  return {
+    id: section.id,
+    label: section.groupLabel || section.crn || section.title,
+    crn: section.crn,
+    placed: (placed.get(section.id) ?? 0) + (cut?.hours ?? 0),
+    asked: section.hours ?? 0,
+    ...(cut ? { excused: { hours: cut.hours, label: cut.label, ...(cut.icon ? { icon: cut.icon } : {}) } } : {}),
+  };
+}
+
 /**
- * What a set's classes have placed on the Semester plan (user, 17 Dec 2026: the "laid out" pills
- * of Groups & CRNs from the Semester plan): each class of the course taught to one of the set's
- * groups, its hours placed against the full hours it is asked — "these pills should not be
- * lowered, they should only be lowered in semester plan" — with what a period took that the course
- * needn't make up counted as placed: "the X from X of Y should also be compensated".
+ * The class a Groups & CRNs row is on the Semester plan (user, 17 Dec 2026: the pills "in each
+ * CRN row"): found by the row's cell — its group, course, sub-row and part — or else by its CRN.
  */
-export function placedInSet(
+export function placedForRow(
   plan: Pick<Plan, "sections" | "classes">,
-  courseCode: string,
-  setId: string,
+  row: { groupId: string; courseId: string; majorId: string; part: number; crn: string; courseCode: string },
   cuts: Map<string, NotMadeUpCut> = new Map(),
-): PlacedClass[] {
-  const code = courseCode.trim().toUpperCase();
-  const placed = plannedHours(plan);
-  return plan.sections
-    .filter((section) => !section.gone && section.courseCode.toUpperCase() === code && section.places.some((place) => place.setId === setId))
-    .map((section) => {
-      const cut = cuts.get(section.id);
-      return {
-        id: section.id,
-        label: section.groupLabel || section.crn || section.title,
-        crn: section.crn,
-        placed: (placed.get(section.id) ?? 0) + (cut?.hours ?? 0),
-        asked: section.hours ?? 0,
-        ...(cut ? { excused: { hours: cut.hours, label: cut.label, ...(cut.icon ? { icon: cut.icon } : {}) } } : {}),
-      };
-    });
+): PlacedClass | null {
+  const cell = `${row.groupId}|${row.courseId}|${row.majorId}|${row.part || 1}`;
+  const code = row.courseCode.trim().toUpperCase();
+  const live = plan.sections.filter((section) => !section.gone);
+  const section =
+    live.find((section) => section.cells?.includes(cell)) ??
+    (row.crn ? live.find((section) => section.crn === row.crn && section.courseCode.toUpperCase() === code) : undefined);
+  return section ? placedClassOf(section, plannedHours(plan), cuts) : null;
 }
 
 // ------------------------------------------------------------------ Groups & CRNs

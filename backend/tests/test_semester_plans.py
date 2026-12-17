@@ -292,6 +292,9 @@ def test_the_classes_to_place_are_each_group_of_a_set_taught_each_of_its_courses
     # Each class says whose majors it is for: the sub-rows it teaches.
     maths_algebra = next(each for each in plan["sections"] if each["groupLabel"] == "TD Mathematics")
     assert maths_algebra["places"][0]["majors"] == ["MATH"]
+    # Each class names the Groups & CRNs cell it is, so a row there finds its class (17 Dec 2026).
+    halves = {each["crn"]: each["cells"] for each in plan["sections"] if each["crn"] in ("24001", "24002")}
+    assert halves == {"24001": [f"{physics}|{algebra}||1"], "24002": [f"{physics}|{algebra}||2"]}
     # Read again, nothing is added twice.
     assert len(client.get(f"{AT}/{TERM}").json()["sections"]) == len(plan["sections"])
     calculus = next(each for each in plan["sections"] if each["crn"] == "22229")

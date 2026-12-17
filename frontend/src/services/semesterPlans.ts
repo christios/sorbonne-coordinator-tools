@@ -146,6 +146,8 @@ export type PlanSection = {
   duration: string;
   /** Every group it is taught to — more than one for a CRN that two cohorts share. */
   places: Place[];
+  /** The Groups & CRNs cells it is, "group|course|sub-row|part": how a row there finds its class. */
+  cells?: string[];
   /** Placed on the calendar but no longer on Groups & CRNs: it waits to be taken off. */
   gone: boolean;
   /**
