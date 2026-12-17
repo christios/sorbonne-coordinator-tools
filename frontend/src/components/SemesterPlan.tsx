@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Plus, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Plus, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PlanClassDialog, ScopeDialog, type ClassDraft } from "@/components/PlanDialogs";
@@ -110,7 +110,12 @@ type PlanRow = {
   staff: string;
   rooms: string[];
   days: string[];
+  /** What is wrong with any of its classes: "Clash", "Breaks a constraint", "Breaks a preference". */
+  problems: string[];
 };
+
+/** The calendar's Problems filter, worst first (user, 17 Dec 2026: "the filter that filters out slots"). */
+const PROBLEMS = { clash: "Clash", must: "Breaks a constraint", would: "Breaks a preference" } as const;
 
 /** The subject is the code's first segment: MATH-222 and MATH-351 are one subject. */
 const subjectOf = (code: string) => (code.split("-", 1)[0] || code).toUpperCase();
@@ -141,17 +146,21 @@ const COLUMNS: GridColumn<PlanRow>[] = [
   column("staff", "Teacher", "option", (row) => row.staff),
   column("rooms", "Room", "multiOption", (row) => row.rooms),
   column("days", "Day", "multiOption", (row) => row.days),
+  // A clash or a teacher's preference broken: the slots that have one, and only those (17 Dec 2026).
+  column("problems", "Problems", "multiOption", (row) => row.problems),
 ];
-/** The two that are the classes' own, for keeping a kept class's matching weeks only. */
-const CLASS_COLUMNS: FilterColumn<{ rooms: string[]; days: string[] }>[] = [
+/** The classes' own, for keeping a kept class's matching weeks only: its room, its day, what is wrong with it. */
+const CLASS_COLUMNS: FilterColumn<{ rooms: string[]; days: string[]; problems: string[] }>[] = [
   { id: "rooms", displayName: "Room", type: "multiOption", accessor: (row) => row.rooms },
   { id: "days", displayName: "Day", type: "multiOption", accessor: (row) => row.days },
+  { id: "problems", displayName: "Problems", type: "multiOption", accessor: (row) => row.problems },
 ];
+const CLASS_OWN = new Set(CLASS_COLUMNS.map((each) => each.id));
 
 /** The languages: a set open to every cohort is taught across them all, and no cohort, major or programme filter leaves them out. */
 const acrossAll = (row: PlanRow) => row.section.places.some((place) => place.openToAll);
 
-type TrayShow = "to-place" | "placed" | "over" | "no-teacher" | "no-crn" | "wishes" | "off-plan";
+type TrayShow = "to-place" | "placed" | "over" | "no-teacher" | "no-crn" | "clashes" | "constraints" | "wishes" | "off-plan";
 type TraySort = "groups" | "course" | "left" | "teacher" | "cohort";
 
 const TRAY_SHOW: { value: TrayShow; label: string }[] = [
@@ -161,6 +170,10 @@ const TRAY_SHOW: { value: TrayShow; label: string }[] = [
   { value: "over", label: "Over hours" },
   { value: "no-teacher", label: "No teacher" },
   { value: "no-crn", label: "No CRN" },
+  // A clash with another class, any week: the same teacher, room or students (user, 17 Dec 2026).
+  { value: "clashes", label: "Clashes" },
+  // A teacher's hard constraint broken, any week; a preference alone is the next one.
+  { value: "constraints", label: "Breaks a constraint" },
   { value: "wishes", label: "Breaks a preference" },
   // Placed in other weeks, or for other hours a week, than its course's plan says.
   { value: "off-plan", label: "Off the course plan" },
@@ -463,6 +476,17 @@ export function SemesterPlan({
    * so a class is kept when any of its classes answers, and the week then shows only the
    * ones that do — asking for 5.111 shows Monday in 5.111, not the Wednesday elsewhere.
    */
+  // What is wrong with one placed class, as the Problems filter says it.
+  const problemsOf = useCallback(
+    (entry: PlanClass): string[] => {
+      const level = wishCheck?.flags.get(entry)?.level;
+      return [
+        ...((clashes.get(entry) ?? []).length ? [PROBLEMS.clash] : []),
+        ...(level === "must" ? [PROBLEMS.must] : level ? [PROBLEMS.would] : []),
+      ];
+    },
+    [clashes, wishCheck],
+  );
   const rows = useMemo<PlanRow[]>(() => {
     const placedOf = new Map<string, PlanClass[]>();
     for (const entry of data?.classes ?? []) placedOf.set(entry.sectionId, [...(placedOf.get(entry.sectionId) ?? []), entry]);
@@ -482,9 +506,10 @@ export function SemesterPlan({
         staff: section.teacherName,
         rooms: distinct(classes.map((entry) => formatRoom(entry.room))),
         days: distinct(classes.map((entry) => dayOf(entry.meetsOn))),
+        problems: Object.values(PROBLEMS).filter((problem) => classes.some((entry) => problemsOf(entry).includes(problem))),
       };
     });
-  }, [data?.classes, data?.sections]);
+  }, [data?.classes, data?.sections, problemsOf]);
   // A Course programme filter beside the students' major, as the Semester Timetable has: by the course's programme.
   const coursePrograms = useCoursePrograms();
   const columns = useMemo(
@@ -518,7 +543,7 @@ export function SemesterPlan({
       ),
     [searched, columns, filters],
   );
-  const perClass = useMemo(() => filters.filter((filter) => filter.columnId === "rooms" || filter.columnId === "days"), [filters]);
+  const perClass = useMemo(() => filters.filter((filter) => CLASS_OWN.has(filter.columnId)), [filters]);
   const narrowed = filters.some((filter) => filter.values.length) || Boolean(query.trim());
   // One room asked for is the room a class drawn now is in.
   const oneRoom = perClass.find((filter) => filter.columnId === "rooms" && filter.values.length === 1)?.values[0] ?? "";
@@ -527,7 +552,7 @@ export function SemesterPlan({
   const classShown = (entry: PlanClass): boolean =>
     shownIds.has(entry.sectionId) &&
     (!perClass.some((filter) => filter.values.length) ||
-      applyFilters([{ rooms: [formatRoom(entry.room)], days: [dayOf(entry.meetsOn)] }], CLASS_COLUMNS, perClass).length > 0);
+      applyFilters([{ rooms: [formatRoom(entry.room)], days: [dayOf(entry.meetsOn)], problems: problemsOf(entry) }], CLASS_COLUMNS, perClass).length > 0);
 
   if (plans.isLoading || (chosen && plan.isLoading)) return <ScreenLoading label="Reading the plan…" />;
 
@@ -719,7 +744,20 @@ export function SemesterPlan({
       said: problems.map((problem) => problem.said).join("\n"),
     };
   };
-  const flaggedSections = new Set([...(wishCheck?.flags.keys() ?? [])].map((entry) => entry.sectionId));
+  /*
+   * The weeks each class to place clashes in, breaks a teacher's constraint in, or only a
+   * preference (user, 17 Dec 2026: "a filter for clashes or for broken constraints"): the list
+   * filters by them, and each class says its weeks, a press away.
+   */
+  const weeksBy = (pairs: [string, number][]) => {
+    const held = new Map<string, number[]>();
+    for (const [sectionId, week] of pairs) held.set(sectionId, [...new Set([...(held.get(sectionId) ?? []), week])].sort((a, b) => a - b));
+    return held;
+  };
+  const clashWeeks = weeksBy([...clashes].filter(([, its]) => its.length).map(([entry]) => [entry.sectionId, entry.week]));
+  const flagged = [...(wishCheck?.flags ?? [])];
+  const constraintWeeks = weeksBy(flagged.filter(([, flag]) => flag.level === "must").map(([entry]) => [entry.sectionId, entry.week]));
+  const preferenceWeeks = weeksBy(flagged.filter(([, flag]) => flag.level !== "must").map(([entry]) => [entry.sectionId, entry.week]));
   const thisWeekBroken = (wishCheck?.breaches ?? []).filter((breach) => breach.week === weekNo).length;
   /**
    * A new class at a slot. Drawn on the grid, it is as long as it was drawn; dropped from the
@@ -835,7 +873,11 @@ export function SemesterPlan({
             ? !section.crn
             : show === "off-plan"
               ? drift.has(section.id)
-              : flaggedSections.has(section.id);
+              : show === "clashes"
+                ? clashWeeks.has(section.id)
+                : show === "constraints"
+                  ? constraintWeeks.has(section.id)
+                  : preferenceWeeks.has(section.id);
   const keepsAll = (shows: TrayShow[], section: PlanSection) => shows.every((show) => keeps(show, section));
   const trayKept = (section: PlanSection) => keepsAll(trayFilters, section);
   // How many each would leave with the others chosen: the page's filters and the search still apply.
@@ -1349,6 +1391,8 @@ export function SemesterPlan({
                         teachingWeeks={teachingWeeks}
                         off={drift.get(section.id)?.lines ?? null}
                       />
+                      <TrayIssueWeeks label="Clash" tone="clash" weeks={clashWeeks.get(section.id)} onWeek={(week) => goTo(weekStartOf(week, calendar))} />
+                      <TrayIssueWeeks label="Breaks a constraint" tone="must" weeks={constraintWeeks.get(section.id)} onWeek={(week) => goTo(weekStartOf(week, calendar))} />
                       {wishSemester.data?.collection && section.teacherId && !answeredIds.has(section.teacherId) ? (
                         <span className="mt-0.5 inline-block rounded-full bg-[#f2f4f7] px-1.5 text-[11px] text-[#667085]">
                           no preferences
@@ -1580,6 +1624,29 @@ function TrayCoursePlan({
           uneven
         </span>
       ) : null}
+    </p>
+  );
+}
+
+/**
+ * A class's weeks with a clash or a broken constraint, on its line in the list (17 Dec 2026):
+ * "Clash in weeks 3 · 7", each week pressed to show it.
+ */
+function TrayIssueWeeks({ label, tone, weeks, onWeek }: { label: string; tone: "clash" | "must"; weeks: number[] | undefined; onWeek: (week: number) => void }) {
+  if (!weeks?.length) return null;
+  const look = tone === "clash" ? "text-[#b42318]" : "text-[#a15c07]";
+  return (
+    <p data-issue={tone} className={`mt-0.5 flex flex-wrap items-center gap-x-1 text-[11px] font-semibold ${look}`}>
+      <AlertTriangle size={11} aria-hidden="true" />
+      {label} in week{weeks.length === 1 ? "" : "s"}
+      {weeks.map((week, at) => (
+        <span key={week} className="inline-flex items-center">
+          {at ? <span aria-hidden="true" className="mr-1 font-normal text-[#98a2b3]">·</span> : null}
+          <button type="button" onClick={() => onWeek(week)} title={`Show week ${week}`} className="underline-offset-2 hover:underline">
+            {week}
+          </button>
+        </span>
+      ))}
     </p>
   );
 }
