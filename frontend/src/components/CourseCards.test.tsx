@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CourseCards } from "@/components/CourseCards";
+import { readPageState } from "@/components/usePageState";
 import * as coursePlans from "@/services/coursePlans";
 import * as lists from "@/services/portalLists";
 import * as publication from "@/services/publication";
@@ -749,8 +750,8 @@ describe("each row says how much of its course its lead's weeks lay out, under P
     await screen.findAllByRole("button", { name: /Laid out/ });
     for (const group of ["1", "2"]) {
       const tag = within(rowOf(group)).getByRole("button", { name: /Laid out/ });
-      expect(tag.textContent).toBe("Laid out 30h of 30h");
-      expect(tag.className).toMatch(/2e7d55/);
+      expect(tag.getAttribute("aria-label")).toBe("Laid out 30h of 30h");
+      expect(tag.className).toMatch(/22663f/);
     }
     expect(screen.getAllByRole("button", { name: /Laid out/ })).toHaveLength(2);
   });
@@ -759,8 +760,8 @@ describe("each row says how much of its course its lead's weeks lay out, under P
     await showWith(plan(weeks(1, 12)));
     await screen.findAllByRole("button", { name: /Laid out/ });
     const tag = within(rowOf("1")).getByRole("button", { name: /Laid out/ });
-    expect(tag.textContent).toBe("Laid out 24h of 30h");
-    expect(tag.className).toMatch(/8a6116/);
+    expect(tag.getAttribute("aria-label")).toBe("Laid out 24h of 30h");
+    expect(tag.className).toMatch(/7a5410/);
   });
 
   it("says when the lead hasn't laid them out yet", async () => {
@@ -803,14 +804,30 @@ describe("each row's pill reads the Semester plan, or the course leads' weeks on
   it("gives each row its own class's hours, by its cell or its CRN, and the set's line none", async () => {
     showPlan(planWith([...weeks("p1", 15), ...weeks("p2", 10)]));
     await screen.findAllByRole("link", { name: /Placed/ });
-    expect(pillOf("1").textContent).toBe("Placed 30h of 30h");
-    expect(pillOf("1").className).toMatch(/2e7d55/);
+    expect(pillOf("1").getAttribute("aria-label")).toBe("Placed 30h of 30h");
+    // Its own look: the plan's calendar, a bar, the figures.
+    expect(pillOf("1").textContent).toBe("30h of 30h");
+    expect(pillOf("1").className).toMatch(/22663f/);
     expect(pillOf("1").getAttribute("href")).toBe("#/database/plan");
-    expect(pillOf("2").textContent).toBe("Placed 20h of 30h");
-    expect(pillOf("2").className).toMatch(/8a6116/);
+    expect(pillOf("2").getAttribute("aria-label")).toBe("Placed 20h of 30h");
+    expect(pillOf("2").className).toMatch(/7a5410/);
     expect(pillOf("2").title).toContain("TD 2 (23224): 20h of 30h");
     expect(screen.getAllByRole("link", { name: /Placed/ })).toHaveLength(2);
     expect(screen.getByRole("radio", { name: /Semester plan/ }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("opens the Semester plan filtered to the row's class, on the first week it is placed", async () => {
+    const dated = (sectionId: string, week: number) => ({ ...lesson(sectionId, week), meetsOn: `2026-09-${String(week * 7).padStart(2, "0")}` });
+    showPlan(planWith([dated("p2", 3), dated("p2", 2)]));
+    await screen.findAllByRole("link", { name: /Placed/ });
+    window.localStorage.removeItem("scen-page:semester-plan:week");
+    fireEvent.click(pillOf("2"));
+    expect(readPageState("semester-plan:filters")).toEqual([
+      { columnId: "code", type: "option", operator: "is", values: ["MATH001"] },
+      { columnId: "group", type: "option", operator: "is", values: ["TD 2"] },
+    ]);
+    expect(readPageState("semester-plan:search")).toBe("");
+    expect(readPageState("semester-plan:week")).toBe("2026-09-14");
   });
 
   it("says when a row's class is not placed yet", async () => {
@@ -823,7 +840,7 @@ describe("each row's pill reads the Semester plan, or the course leads' weeks on
     showPlan(planWith([]));
     await screen.findAllByRole("link", { name: /Not placed yet/ });
     fireEvent.click(screen.getByRole("radio", { name: /Preferences/ }));
-    expect((await within(rowOf("1")).findByRole("button", { name: /Laid out/ })).textContent).toBe("Laid out 30h of 30h");
+    expect((await within(rowOf("1")).findByRole("button", { name: /Laid out/ })).getAttribute("aria-label")).toBe("Laid out 30h of 30h");
     expect(screen.queryByRole("link", { name: /placed/i })).toBeNull();
   });
 
@@ -845,15 +862,13 @@ describe("each row's pill reads the Semester plan, or the course leads' weeks on
     vi.spyOn(semesterPlans, "fetchPlan").mockResolvedValue(planWith([...weeks("p1", 14), short, ...weeks("p2", 15)]));
     show();
     await screen.findAllByRole("link", { name: /Placed/ });
-    expect(pillOf("1").textContent).toBe("Placed 30h of 30h");
+    expect(pillOf("1").getAttribute("aria-label")).toBe("Placed 30h of 30h");
     expect(pillOf("1").title).toContain("TD 1 (23223): 30h of 30h (29h45 placed + 15 min that Ramadan takes, no need to make it up)");
   });
 
   it("reads the leads' weeks when the semester has no Semester plan", async () => {
     showPlan(new Error("No plan"));
-    expect((await within(await screen.findByRole("button", { name: /^Edit TD 1 MATH001$/ })).findByRole("button", { name: /Laid out/ })).textContent).toBe(
-      "Laid out 30h of 30h",
-    );
+    expect((await within(await screen.findByRole("button", { name: /^Edit TD 1 MATH001$/ })).findByRole("button", { name: /Laid out/ })).getAttribute("aria-label")).toBe("Laid out 30h of 30h");
     const planSide = screen.getByRole("radio", { name: /Semester plan/ }) as HTMLButtonElement;
     expect(planSide.disabled).toBe(true);
     expect(planSide.title).toBe("This semester has no Semester plan yet");

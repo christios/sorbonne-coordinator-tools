@@ -1071,12 +1071,25 @@ export type PlacedClass = {
   asked: number;
   /** What a period's shorter sessions took that the course needn't make up, counted as placed. */
   excused?: { hours: number; label: string; icon?: string };
+  /** Its course and group as the Semester plan's filters name them, and the day it is first placed: where its pill opens the plan. */
+  courseCode: string;
+  group: string;
+  firstOn: string;
 };
 
 /** One class's hours placed against the full hours it is asked, what a period took that its course needn't make up counted in. */
-function placedClassOf(section: PlanSection, placed: Map<string, number>, cuts: Map<string, NotMadeUpCut>): PlacedClass {
+function placedClassOf(
+  section: PlanSection,
+  plan: Pick<Plan, "classes">,
+  placed: Map<string, number>,
+  cuts: Map<string, NotMadeUpCut>,
+): PlacedClass {
   const cut = cuts.get(section.id);
+  const days = plan.classes.filter((entry) => entry.sectionId === section.id).map((entry) => entry.meetsOn).filter(Boolean).sort();
   return {
+    courseCode: section.courseCode,
+    group: section.groupLabel,
+    firstOn: days[0] ?? "",
     id: section.id,
     label: section.groupLabel || section.crn || section.title,
     crn: section.crn,
@@ -1101,7 +1114,7 @@ export function placedForRow(
   const section =
     live.find((section) => section.cells?.includes(cell)) ??
     (row.crn ? live.find((section) => section.crn === row.crn && section.courseCode.toUpperCase() === code) : undefined);
-  return section ? placedClassOf(section, plannedHours(plan), cuts) : null;
+  return section ? placedClassOf(section, plan, plannedHours(plan), cuts) : null;
 }
 
 // ------------------------------------------------------------------ Groups & CRNs

@@ -1,10 +1,10 @@
 import {
   AlertTriangle,
   Check,
-  CalendarClock,
   CalendarDays,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   Clock3,
   Eye,
   Pencil,
@@ -45,6 +45,7 @@ import {
   type TeachingWeek,
 } from "@/services/coursePlans";
 import { clockHours } from "@/services/clockHours";
+import { openPlanOn } from "@/services/semesterPlanLink";
 import type { Plan } from "@/services/semesterPlans";
 import type { Request } from "@/services/studentDatabase";
 import { MUTUALIZED_WORDS, type ActiveTeacher, type TermCrns } from "@/services/portalLists";
@@ -221,7 +222,7 @@ function said(key: keyof Asked, value: string): string {
  * column for all of them.
  */
 const COURSE_COLUMNS =
-  "flex flex-col gap-4 @lg:grid @lg:grid-cols-[max-content_max-content_minmax(6rem,1fr)_max-content_max-content_max-content_max-content] @lg:gap-x-3 @lg:gap-y-4";
+  "flex flex-col gap-4 @lg:grid @lg:grid-cols-[max-content_max-content_minmax(6rem,1fr)_max-content_max-content_max-content_max-content_max-content] @lg:gap-x-3 @lg:gap-y-4";
 /** A set's box, or a list inside it, taking the course's columns where there are columns. */
 const SHARED_COLUMNS = "@lg:col-span-full @lg:grid @lg:grid-cols-subgrid";
 
@@ -429,6 +430,14 @@ function PartRow({
           </span>
         ) : null}
       </span>
+      {/*
+        * How much of it is placed, or laid out, beside its other figures and in a column of its
+        * own down the course (user, 17 Dec 2026). Its own press: it opens the plan or the
+        * course's weeks, not the section's editor.
+        */}
+      <span className="flex" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+        {pill}
+      </span>
 
       {/* The group's seats and roster are the group's line's, when the section has parts. */}
       {split ? (
@@ -454,15 +463,9 @@ function PartRow({
         * says otherwise, and the note in a box of its own.
         */}
       <span className="flex min-w-0 basis-full flex-col items-start gap-1.5 @lg:col-start-2 @lg:col-end-[-1] @lg:basis-auto">
-        {pill || pattern.length || (part.crn && portalRow === null) || (portalRow?.teacherName && drifted) || (split && part.retired && !dim) ? (
+        {pattern.length || (part.crn && portalRow === null) || (portalRow?.teacherName && drifted) || (split && part.retired && !dim) ? (
           <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 tabular-nums" title={pattern.map((each) => each.words).join(" · ") || undefined}>
             {split && part.retired && !dim ? <span className={`${PILL} ${TONE.gone}`}>retired</span> : null}
-            {/* Its own press: the pill opens the plan or the course's weeks, not the section's editor. */}
-            {pill ? (
-              <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()} className="inline-flex">
-                {pill}
-              </span>
-            ) : null}
             {pattern.map((each) => {
               const Icon = each.key === "perWeek" ? Repeat : CalendarDays;
               return (
@@ -603,7 +606,7 @@ function SectionRows({
         <span className="font-semibold text-[#c8d0da]">
           {row.scope.code} {row.group.label}
         </span>
-        <span className="text-xs text-[#98a2b3] @lg:col-span-5">Not taught to this sub-row.</span>
+        <span className="text-xs text-[#98a2b3] @lg:col-span-6">Not taught to this sub-row.</span>
       </div>
     );
   }
@@ -640,7 +643,8 @@ function SectionRows({
           <span className="flex justify-end tabular-nums">
             {live.length ? <PartsHours together={together} asked={asked} dim={dim} /> : null}
           </span>
-          {/* The session length is each part's own. */}
+          {/* The session length and the placed hours are each part's own. */}
+          <span className="hidden @lg:block" />
           <span className="hidden @lg:block" />
           <span className="ml-auto flex justify-end @lg:ml-0">
             <Seats placed={placed} seats={seats} exempt={row.exempt ?? 0} dim={dim} />
@@ -680,67 +684,131 @@ function SectionList({ children, faded = false }: { children: ReactNode; faded?:
   );
 }
 
+const METER = {
+  ok: { look: "border-[#9fd3b2] bg-[#f3faf6] text-[#22663f]", bar: "bg-[#2e9d5b]" },
+  short: { look: "border-[#ecc979] bg-[#fffaf0] text-[#7a5410]", bar: "bg-[#d99b1c]" },
+  over: { look: "border-[#f0b4ae] bg-[#fef5f4] text-[#9b1c13]", bar: "bg-[#d92d20]" },
+  // Short by what a period's shorter sessions take, which the lead makes up in other weeks.
+  period: { look: "border-[#9fd3c7] bg-[#f1f9f7] text-[#1f6f62]", bar: "bg-[#2b8a7a]" },
+} as const;
+const METER_PILL = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold shadow-[0_1px_1px_rgba(16,24,40,0.05)] hover:brightness-[0.97]";
+
 /**
- * A set's classes on the Semester plan, on the set's line (user, 17 Dec 2026: "make the laid out
- * pills based on the Semester plan"): green when every class has its hours placed, amber when
- * some are short or over, each named on hover, and "Not placed yet" while none is. Against the
- * full hours, with what a period took that the course needn't make up counted as placed and
- * marked with the period's sign. It opens the Semester plan, where classes are placed.
+ * A row's hours as placed on the Semester plan or laid out by its lead, in a look of its own
+ * (user, 17 Dec 2026: "let it have special styling"): outlined, the source's mark — the
+ * calendar for the plan, the clipboard for the lead's preferences, as on the switch — a bar of
+ * how much of its hours there are, and the figures. Green when they make its hours, amber
+ * short, red over.
  */
-function PlacedTag({ placed }: { placed: PlacedClass[] }) {
-  if (!placed.length) return null;
-  const tag = "inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold hover:underline";
-  // A class with no hours said is counted by what it has placed alone.
-  const of = (hours: number) => (hours > 0 ? ` of ${clockHours(hours)}` : "");
-  const lines = placed.map(
-    (each) =>
-      `${each.label}${each.crn && !each.label.includes(each.crn) ? ` (${each.crn})` : ""}: ${clockHours(each.placed)}${of(each.asked)}${
-        each.excused
-          ? ` (${clockHours(each.placed - each.excused.hours)} placed + ${clockHours(each.excused.hours)} that ${each.excused.label} takes, no need to make it up)`
-          : ""
-      }`,
+function HoursMeter({
+  source,
+  done,
+  asked,
+  tone,
+  label,
+  title,
+  mark,
+  href,
+  onOpen,
+}: {
+  source: "plan" | "leads";
+  done: number;
+  asked: number;
+  tone: keyof typeof METER;
+  label: string;
+  title: string;
+  mark?: ReactNode;
+  href?: string;
+  /** With `href`, done before the link is followed; without, what the press does. */
+  onOpen?: () => void;
+}) {
+  const Icon = source === "plan" ? CalendarDays : ClipboardList;
+  const share = asked > 0 ? Math.min(1, done / asked) : done > 0 ? 1 : 0;
+  const body = (
+    <>
+      <Icon size={12} aria-hidden="true" className="shrink-0" />
+      <span aria-hidden="true" className="relative h-1.5 w-9 shrink-0 overflow-hidden rounded-full bg-[#10182814]">
+        <span className={`absolute inset-y-0 left-0 rounded-full ${METER[tone].bar}`} style={{ width: `${share * 100}%` }} />
+      </span>
+      <span className="tabular-nums">
+        {clockHours(done)}
+        {asked > 0 ? <span className="font-medium opacity-75"> of {clockHours(asked)}</span> : null}
+      </span>
+      {mark}
+    </>
   );
-  const excused = placed.find((each) => each.excused)?.excused;
-  if (!placed.some((each) => each.placed > 0.01)) {
+  const className = `${METER_PILL} ${METER[tone].look}`;
+  return href ? (
+    <a href={href} onClick={onOpen} aria-label={label} title={title} className={className}>
+      {body}
+    </a>
+  ) : (
+    <button type="button" onClick={onOpen} aria-label={label} title={title} className={className}>
+      {body}
+    </button>
+  );
+}
+
+/** Not placed, or not laid out, yet: dashed, the source's mark and the words. */
+function HoursMeterEmpty({ source, words, title, href, onOpen }: { source: "plan" | "leads"; words: string; title: string; href?: string; onOpen?: () => void }) {
+  const Icon = source === "plan" ? CalendarDays : ClipboardList;
+  const className = `${METER_PILL} border-dashed border-[#cfd6df] bg-white text-[#667085]`;
+  const body = (
+    <>
+      <Icon size={12} aria-hidden="true" className="shrink-0" />
+      {words}
+    </>
+  );
+  return href ? (
+    <a href={href} onClick={onOpen} title={title} className={className}>
+      {body}
+    </a>
+  ) : (
+    <button type="button" onClick={onOpen} title={title} className={className}>
+      {body}
+    </button>
+  );
+}
+
+/**
+ * A row's class on the Semester plan (17 Dec 2026): its hours placed against the full hours it
+ * is asked, what a period took that the course needn't make up counted as placed and marked
+ * with the period's sign. It opens the Semester plan, where classes are placed.
+ */
+function PlacedPill({ placed }: { placed: PlacedClass }) {
+  // Landing on the plan filtered to this class, on its first week (17 Dec 2026).
+  const onOpen = () => openPlanOn(placed);
+  const named = `${placed.label}${placed.crn && !placed.label.includes(placed.crn) ? ` (${placed.crn})` : ""}`;
+  const excused = placed.excused
+    ? ` (${clockHours(placed.placed - placed.excused.hours)} placed + ${clockHours(placed.excused.hours)} that ${placed.excused.label} takes, no need to make it up)`
+    : "";
+  if (placed.placed <= 0.01) {
     return (
-      <a href="#/database/plan" title={`Nothing of it is on the Semester plan yet. ${lines.join(". ")}. Open the Semester plan to place it.`} className={`${tag} border border-dashed border-[#cfd6df] bg-white text-[#667085]`}>
-        <CalendarClock size={11} aria-hidden="true" />
-        Not placed yet
-      </a>
+      <HoursMeterEmpty
+        source="plan"
+        words="Not placed yet"
+        href="#/database/plan"
+        onOpen={onOpen}
+        title={`${named}: nothing on the Semester plan yet${placed.asked > 0 ? ` of its ${clockHours(placed.asked)}` : ""}. Opens the Semester plan filtered to it, to place it.`}
+      />
     );
   }
-  const asked = placed.filter((each) => each.asked > 0);
-  const none = placed.filter((each) => each.placed <= 0.01).length;
-  const over = asked.filter((each) => each.placed > each.asked + 0.01).length;
-  const short = asked.filter((each) => each.placed > 0.01 && each.placed < each.asked - 0.01).length;
-  const adds = !none && !over && !short;
-  const placedHours = placed.reduce((sum, each) => sum + each.placed, 0);
-  const askedHours = placed.reduce((sum, each) => sum + each.asked, 0);
-  // One class: its hours. Several: how many have theirs, and what is off with the rest, "Placed: 1 as asked · 2 over".
-  const words =
-    placed.length === 1
-      ? `Placed ${clockHours(placedHours)}${of(askedHours)}`
-      : adds
-        ? `Placed ${placed.length} of ${placed.length} classes`
-        : `Placed: ${[
-            [placed.length - none - over - short, "as asked"],
-            [over, "over"],
-            [short, "short"],
-            [none, "not yet"],
-          ]
-            .filter(([count]) => count)
-            .map(([count, word]) => `${count} ${word}`)
-            .join(" · ")}`;
+  const of = placed.asked > 0 ? ` of ${clockHours(placed.asked)}` : "";
+  const tone = placed.asked <= 0 || Math.abs(placed.placed - placed.asked) <= 0.01 ? "ok" : placed.placed > placed.asked ? "over" : "short";
   return (
-    <a
+    <HoursMeter
+      source="plan"
+      done={placed.placed}
+      asked={placed.asked}
+      tone={tone}
       href="#/database/plan"
-      title={`On the Semester plan: ${lines.join(". ")}. ${adds ? "Every class has its hours" : "Not every class has its hours"}. Open the Semester plan to place them.`}
-      className={`${tag} ${adds ? "bg-[#e7f4ec] text-[#2e7d55]" : "bg-[#fdf6e3] text-[#8a6116]"}`}
-    >
-      {adds ? <Check size={11} aria-hidden="true" /> : <AlertTriangle size={11} aria-hidden="true" />}
-      {words}
-      {excused ? <PeriodMark name={excused.icon} size={11} /> : null}
-    </a>
+      onOpen={onOpen}
+      label={`Placed ${clockHours(placed.placed)}${of}`}
+      title={`On the Semester plan: ${named}: ${clockHours(placed.placed)}${of}${excused}. ${
+        tone === "ok" ? "It has its hours" : tone === "over" ? "More than it asks" : "Short of what it asks"
+      }. Opens the Semester plan filtered to it, on its first week.`}
+      mark={placed.excused ? <PeriodMark name={placed.excused.icon} size={11} /> : null}
+    />
   );
 }
 
@@ -784,82 +852,43 @@ function leadsRowOf(plan: CoursePlan, component: string, groupName: string, inde
 
 /**
  * A row's share of its course's plan (8 Dec 2026, on each row since 17 Dec): how much of what
- * the course asks of its component, or its part, the lead's weeks lay out — ticked green when
- * they make it, amber when short or over, teal with the period's mark when a period's shorter
- * sessions left it short — and "Not laid out yet" while the lead hasn't. It opens the course's
+ * the course asks of its component, or its part, the lead's weeks lay out — green when they make
+ * it, amber short, red over, teal with the period's mark when a period's shorter sessions are
+ * all that is missing — and "Not laid out yet" while the lead hasn't. It opens the course's
  * record, where the weeks are.
  */
-function LaidOutTag({ plan, weeks = [], rows, onOpen }: { plan: CoursePlan; weeks?: TeachingWeek[]; rows: PlanRow[]; onOpen: () => void }) {
-  if (!rows.length) return null;
-  const component = rows[0].component;
-  const tag = "inline-flex max-w-full items-center gap-1 truncate rounded-full px-2 py-0.5 text-[11px] font-semibold hover:underline";
-  const perGroup = component === "CM" ? "" : " a group";
+function LaidOutPill({ plan, weeks = [], row, onOpen }: { plan: CoursePlan; weeks?: TeachingWeek[]; row: PlanRow; onOpen: () => void }) {
+  const perGroup = row.component === "CM" ? "" : " a group";
   if (planStanding(plan).state !== "answered") {
-    return (
-      <button
-        type="button"
-        onClick={onOpen}
-        title={`${answeredWords(plan)}. Open the course to see its weeks.`}
-        className={`${tag} border border-dashed border-[#cfd6df] bg-white text-[#667085]`}
-      >
-        <CalendarClock size={11} aria-hidden="true" /> Not laid out yet
-      </button>
-    );
+    return <HoursMeterEmpty source="leads" words="Not laid out yet" onOpen={onOpen} title={`${answeredWords(plan)}. Open the course to see its weeks.`} />;
   }
-  const each = rows.map((row) => {
-    const laid = hoursLaidOut(plan, plan.weeks, row.key, plan.lengths ?? {});
-    const asked = row.held.hours ?? 0;
-    return { row, laid, asked, taken: laid < asked - 0.01 ? shortenedBy(plan, plan.weeks, row.key, plan.lengths ?? {}, weeks) : [] };
-  });
-  const laid = each.reduce((sum, entry) => sum + entry.laid, 0);
-  const asked = each.reduce((sum, entry) => sum + entry.asked, 0);
-  const taken = each.flatMap((entry) => entry.taken);
-  // Each part on its own: its teacher teaches its hours, so one part short and the next over
-  // by as much is not a course that adds up (PHYS-015, 8 Dec 2026).
-  const off = (entry: (typeof each)[number]) => Math.abs(entry.laid - entry.asked) > 0.01;
-  const adds = !each.some(off);
-  const short = each.some((entry) => entry.laid < entry.asked - 0.01) && !each.some((entry) => entry.laid > entry.asked + 0.01);
-  const icon = taken[0]?.icon;
-  const detail = [
-    ...(rows.length > 1 ? each.map((entry) => `${rowWords(entry.row.key)}: ${clockHours(entry.laid)} of ${clockHours(entry.asked)}`) : []),
-    ...taken.map((entry) => `${entry.label}'s shorter sessions take ${clockHours(entry.hours)}`),
-  ];
-  // Said by part when the parts don't each add up: "part 1 9h15 of 10h · part 2 5h45 of 5h".
-  const words =
-    adds || rows.length === 1
-      ? `${clockHours(laid)} of ${clockHours(asked)}`
-      : each.map((entry) => `part ${entry.row.part} ${clockHours(entry.laid)} of ${clockHours(entry.asked)}`).join(" · ");
+  const laid = hoursLaidOut(plan, plan.weeks, row.key, plan.lengths ?? {});
+  const asked = row.held.hours ?? 0;
+  const taken = laid < asked - 0.01 ? shortenedBy(plan, plan.weeks, row.key, plan.lengths ?? {}, weeks) : [];
   // The period's colour and mark only when its shorter sessions are the whole of what is missing.
-  const byPeriod = short && taken.length > 0 && Math.abs(asked - laid - taken.reduce((sum, entry) => sum + entry.hours, 0)) <= 0.01;
-  const tone = adds ? "bg-[#e7f4ec] text-[#2e7d55]" : byPeriod ? "bg-[#e6f4f1] text-[#1f6f62]" : "bg-[#fdf6e3] text-[#8a6116]";
+  const byPeriod = taken.length > 0 && Math.abs(asked - laid - taken.reduce((sum, entry) => sum + entry.hours, 0)) <= 0.01;
+  const tone = Math.abs(laid - asked) <= 0.01 ? "ok" : laid > asked ? "over" : byPeriod ? "period" : "short";
   return (
-    <button
-      type="button"
-      onClick={onOpen}
+    <HoursMeter
+      source="leads"
+      done={laid}
+      asked={asked}
+      tone={tone}
+      onOpen={onOpen}
+      label={`Laid out ${clockHours(laid)} of ${clockHours(asked)}`}
       title={`${[
-        `The lead's weeks lay out ${clockHours(laid)} of the ${clockHours(asked)}${perGroup} the course asks of ${component}`,
-        ...detail,
-        adds ? "" : byPeriod ? "The lead makes the time up in other weeks" : short ? "Short of what the course asks" : "Not what the course asks",
+        `The lead's weeks lay out ${clockHours(laid)} of the ${clockHours(asked)}${perGroup} the course asks of ${rowWords(row.key)}`,
+        ...taken.map((entry) => `${entry.label}'s shorter sessions take ${clockHours(entry.hours)}`),
+        tone === "ok" ? "" : tone === "period" ? "The lead makes the time up in other weeks" : tone === "short" ? "Short of what the course asks" : "More than the course asks",
         "Open the course to see its weeks",
       ]
         .filter(Boolean)
         .join(". ")}.`}
-      className={`${tag} ${tone}`}
-    >
-      {adds ? <Check size={11} aria-hidden="true" /> : byPeriod ? <PeriodMark name={icon} size={11} /> : <AlertTriangle size={11} aria-hidden="true" />}
-      Laid out {words}
-    </button>
+      mark={tone === "period" ? <PeriodMark name={taken[0]?.icon} size={11} /> : null}
+    />
   );
 }
 
-/**
- * One course, in full: its sets, and under each the sections anybody teaches of it.
- *
- * Everything this course has to say is said here, where there is room to say it — which
- * is the whole point of choosing one course at a time rather than opening fifteen boxes.
- * The course's own facts (title, UE, whether it is mutualized) are the active course's
- * and are changed on the Courses page, not here; what is changed here is a section.
- */
 export function CourseDetail({
   card,
   cohort,
@@ -939,11 +968,11 @@ export function CourseDetail({
         { groupId: row.group.id, courseId: row.course.id, majorId: part.majorId ?? "", part: part.part, crn: part.crn, courseCode: card.code },
         placedFrom.cuts,
       );
-      return placed ? <PlacedTag placed={[placed]} /> : null;
+      return placed ? <PlacedPill placed={placed} /> : null;
     }
     if (!coursePlan) return null;
     const planRow = leadsRowOf(coursePlan, set.course.component || set.scope.code, `${row.scope.code} ${row.group.label}`, index, count);
-    return planRow ? <LaidOutTag plan={coursePlan} weeks={coursePlanWeeks} rows={[planRow]} onOpen={() => setRecordOpen(true)} /> : null;
+    return planRow ? <LaidOutPill plan={coursePlan} weeks={coursePlanWeeks} row={planRow} onOpen={() => setRecordOpen(true)} /> : null;
   };
   const [showingRetired, setShowingRetired] = useState<Record<string, boolean>>({});
   const teacherName = (id: string) => teachers.find((teacher) => teacher.id === id)?.fullName ?? "";
@@ -1057,7 +1086,7 @@ export function CourseDetail({
                     is in the tooltip.
                   </TipPoint>
                   <TipPoint>
-                    <TipButton icon={Check}>Placed 35h of 35h</TipButton> under it: its class&apos;s hours on the Semester plan, or with
+                    <TipButton icon={CalendarDays}>35h of 35h</TipButton> beside them: its class&apos;s hours on the Semester plan, or with
                     <b> Preferences</b> beside the search, how much its lead&apos;s weeks lay out. Green when they make its hours.
                   </TipPoint>
                   <TipPoint tone="serious">

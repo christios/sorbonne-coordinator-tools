@@ -16,6 +16,7 @@ import { SortMenu } from "@/components/SortMenu";
 import { TableFilterBar } from "@/components/TableFilterBar";
 import { Zoom } from "@/components/TimelineZoom";
 import { usePageState } from "@/components/usePageState";
+import { PLAN_FILTERS, PLAN_SEARCH, PLAN_WEEK } from "@/services/semesterPlanLink";
 import { useCoursePrograms } from "@/components/useCoursePrograms";
 import { WeekTimeline, type GhostJudgement, type GridSlot, type Shade } from "@/components/WeekTimeline";
 import { useKeptNumber } from "@/services/keptNumber";
@@ -256,9 +257,10 @@ export function SemesterPlan({
   const { rooms, roomOf } = useRooms();
 
   // The Semester Timetable's filters and search, kept the same way, and the week on screen.
-  const [filters, setFilters] = usePageState<FilterModel[]>("semester-plan:filters", []);
-  const [query, setQuery] = usePageState("semester-plan:search", "");
-  const [week, setWeek] = usePageState<string>("semester-plan:week", "");
+  // Kept by these names so a pill on Groups & CRNs can open the page on one class (17 Dec 2026).
+  const [filters, setFilters] = usePageState<FilterModel[]>(PLAN_FILTERS, []);
+  const [query, setQuery] = usePageState(PLAN_SEARCH, "");
+  const [week, setWeek] = usePageState<string>(PLAN_WEEK, "");
   // The list of classes to place: its own search, which of them, and in what order.
   const [traySearch, setTraySearch] = usePageState("semester-plan:tray-search", "");
   // Which of them: any number of filters, narrowing together.
