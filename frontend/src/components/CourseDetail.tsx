@@ -6,7 +6,11 @@ import {
   ChevronRight,
   ClipboardList,
   Clock3,
+  Columns2,
   Eye,
+  Flag,
+  GraduationCap,
+  Link2,
   Pencil,
   Plus,
   Repeat,
@@ -50,7 +54,7 @@ import type { Request } from "@/services/studentDatabase";
 import { MUTUALIZED_WORDS, type ActiveTeacher, type TermCrns } from "@/services/portalLists";
 import type { GroupClash } from "@/services/publication";
 import type { MissingFrom } from "@/services/publicationView";
-import { ALL_COHORTS, EMPTY_PART, partsOf, type Cohort, type SectionPart } from "@/services/studentDatabase";
+import { ALL_COHORTS, EMPTY_PART, parentsOf, partsOf, shortProgram, type Cohort, type SectionPart } from "@/services/studentDatabase";
 
 const chip = "rounded-full px-2 py-0.5 text-xs font-semibold";
 
@@ -292,9 +296,12 @@ function PartRow({
   onEdit,
   onShowGroup,
   pill = null,
+  links = null,
 }: {
   row: SectionRow;
   part: SectionPart;
+  /** What the Group schema says of its group (18 Dec 2026): on its group's first line only. */
+  links?: ReactNode;
   /** How much of it is placed on the Semester plan, or laid out by its lead (17 Dec 2026). */
   pill?: ReactNode;
   index: number;
@@ -462,8 +469,9 @@ function PartRow({
         * says otherwise, and the note in a box of its own.
         */}
       <span className="flex min-w-0 basis-full flex-col items-start gap-1.5 @lg:col-start-2 @lg:col-end-[-1] @lg:basis-auto">
-        {pattern.length || (part.crn && portalRow === null) || (portalRow?.teacherName && drifted) || (split && part.retired && !dim) ? (
+        {links || pattern.length || (part.crn && portalRow === null) || (portalRow?.teacherName && drifted) || (split && part.retired && !dim) ? (
           <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 tabular-nums" title={pattern.map((each) => each.words).join(" · ") || undefined}>
+            {links}
             {split && part.retired && !dim ? <span className={`${PILL} ${TONE.gone}`}>retired</span> : null}
             {pattern.map((each) => {
               const Icon = each.key === "perWeek" ? Repeat : CalendarDays;
@@ -497,6 +505,62 @@ function PartRow({
         ) : null}
       </span>
     </div>
+  );
+}
+
+/** How the Group schema names a group or a set, by id, across every cohort's sets: "CM A", "TD". */
+export type SchemaNames = { group: (id: string) => string; set: (id: string) => string };
+
+/**
+ * What the Group schema says of a row's group that the row did not show (user, 18 Dec 2026: "I
+ * want the rows in groups and CRNs to show info from group schema it does not currently show"):
+ * the groups it goes with, those it runs in parallel with, the major it is filled with first, a
+ * shared group's level. Grey, as facts set elsewhere; changed on the Group schema.
+ */
+function GroupLinks({ row, names }: { row: SectionRow; names: SchemaNames }) {
+  const group = row.group;
+  const list = (ids: string[]) => ids.map(names.group).filter(Boolean).join(", ");
+  const nested = row.scope.kind === "nested";
+  const goes = nested ? list(parentsOf(group)) : "";
+  const parent = nested ? names.set(row.scope.parentScopeId) || "the set it is linked to" : "";
+  const parallel = list(group.parallelWith ?? []);
+  const first = group.firstFor ? shortProgram(group.firstFor) : "";
+  const level = row.scope.openToAll ? (group.level ?? "") : "";
+  if (!nested && !parallel && !first && !level) return null;
+  return (
+    <>
+      {nested ? (
+        goes ? (
+          <span className={`${PILL} ${TONE.plain}`} title={`On the Group schema: its students come from ${goes}, in ${parent}, the set ${row.scope.code} is linked to.`}>
+            <Link2 size={11} aria-hidden="true" className="shrink-0" />
+            <span className="min-w-0 truncate">Goes with {goes}</span>
+          </span>
+        ) : (
+          <span className={`${PILL} ${TONE.warn}`} title={`On the Group schema it goes with no group of ${parent}, so nobody can be placed in it.`}>
+            <Link2 size={11} aria-hidden="true" className="shrink-0" />
+            Goes with no group
+          </span>
+        )
+      ) : null}
+      {parallel ? (
+        <span className={`${PILL} ${TONE.plain}`} title="On the Group schema: timetabled at the same hour as these groups, so they share no students.">
+          <Columns2 size={11} aria-hidden="true" className="shrink-0" />
+          <span className="min-w-0 truncate">In parallel with {parallel}</span>
+        </span>
+      ) : null}
+      {first ? (
+        <span className={`${PILL} ${TONE.plain}`} title={`On the Group schema: placing fills it with ${group.firstFor} students first.`}>
+          <Flag size={11} aria-hidden="true" className="shrink-0" />
+          First for {first}
+        </span>
+      ) : null}
+      {level ? (
+        <span className={`${PILL} ${TONE.plain}`} title="On the Group schema: the level part-time teachers' requisitions give it.">
+          <GraduationCap size={11} aria-hidden="true" className="shrink-0" />
+          {level}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -573,8 +637,11 @@ function SectionRows({
   onEdit,
   onShowGroup,
   pillFor,
+  names,
 }: {
   row: SectionRow;
+  /** How the Group schema names groups and sets, for what it says of this row's group. */
+  names?: SchemaNames;
   teacherName: (id: string) => string;
   portal: TermCrns | null;
   teacherDrift: Set<string>;
@@ -623,6 +690,8 @@ function SectionRows({
     : null;
   const asked = hoursIn(row.course.request.hours);
   const { seats, placed } = cardSeats(row);
+  // What the Group schema says of the group, once: on the group's own line, or its only one.
+  const links = names && !dim ? <GroupLinks row={row} names={names} /> : null;
 
   return (
     <article
@@ -638,6 +707,7 @@ function SectionRows({
               {parts.length} parts
             </span>
             {dim ? <span className={`${chip} bg-[#f8fafc] text-[#c8d0da]`}>retired</span> : null}
+            {links}
           </span>
           <span className="flex justify-end tabular-nums">
             {live.length ? <PartsHours together={together} asked={asked} dim={dim} /> : null}
@@ -668,6 +738,7 @@ function SectionRows({
           onEdit={() => onEdit(row.section ? part : null)}
           onShowGroup={onShowGroup}
           pill={row.section && pillFor ? pillFor(part, index, held.length) : null}
+          links={!split && index === 0 ? links : null}
         />
       ))}
     </article>
@@ -917,8 +988,11 @@ export function CourseDetail({
   coursePlanWeeks = [],
   placedFrom = null,
   semesterPlan = null,
+  schemaNames = null,
 }: {
   card: Card;
+  /** How the Group schema names groups and sets, across every cohort: what a row's group goes with. */
+  schemaNames?: SchemaNames | null;
   /** The card's semester's Semester plan, whichever the pills read: a row's dialog says what a change does to it. */
   semesterPlan?: Pick<Plan, "sections" | "classes"> | null;
   /**
@@ -1123,6 +1197,10 @@ export function CourseDetail({
                     <TipButton icon={Eye}>who</TipButton> the eye, at the end of a row, lists who is in the group.
                   </TipPoint>
                   <TipPoint>
+                    Grey pills under a group&apos;s name come from the <TipPage name="Group schema" />: <b>Goes with</b>, <b>In parallel
+                    with</b>, <b>First for</b>, a shared group&apos;s level, and the set&apos;s <b>Linked to</b> on its line. Change them there.
+                  </TipPoint>
+                  <TipPoint>
                     <TipPill>2 parts</TipPill> a group taught in stretches, by more than one teacher: a numbered line for each part, and on
                     the group&apos;s line <b>Total 65 h</b>, its parts&apos; hours together.
                   </TipPoint>
@@ -1184,6 +1262,16 @@ export function CourseDetail({
                 </Tip>
                 {set.scope.openToAll ? (
                   <span className={`${chip} bg-[#e8edf3] text-[#1f4e79]`}>Open to every cohort</span>
+                ) : null}
+                {/* The set it is linked to on the Group schema (18 Dec 2026); each group says which of its groups it goes with. */}
+                {set.scope.kind === "nested" && schemaNames ? (
+                  <span
+                    className={`${chip} inline-flex items-center gap-1 bg-[#f2f4f7] text-[#475467]`}
+                    title={`On the Group schema: each group of ${set.scope.code} goes with groups of ${schemaNames.set(set.scope.parentScopeId) || "the set it is linked to"}.`}
+                  >
+                    <Link2 size={11} aria-hidden="true" />
+                    Linked to {schemaNames.set(set.scope.parentScopeId) || "a set"}
+                  </span>
                 ) : null}
                 {left
                   ? /*
@@ -1254,7 +1342,7 @@ export function CourseDetail({
               {live.length ? (
                 <SectionList>
                   {live.map((row) => (
-                    <SectionRows key={rowKey(row)} row={row} teacherName={teacherName} portal={portal} teacherDrift={teacherDrift} onEdit={(part) => setEditing(partRow(row, part))} onShowGroup={() => setShowingGroup(row)} pillFor={(part, index, count) => pillFor(set, row, part, index, count)} />
+                    <SectionRows key={rowKey(row)} row={row} teacherName={teacherName} portal={portal} teacherDrift={teacherDrift} onEdit={(part) => setEditing(partRow(row, part))} onShowGroup={() => setShowingGroup(row)} pillFor={(part, index, count) => pillFor(set, row, part, index, count)} names={schemaNames ?? undefined} />
                   ))}
                 </SectionList>
               ) : (
@@ -1266,7 +1354,7 @@ export function CourseDetail({
               {retired.length && showingRetired[set.scope.id] ? (
                 <SectionList faded>
                   {retired.map((row) => (
-                    <SectionRows key={rowKey(row)} row={row} teacherName={teacherName} portal={portal} teacherDrift={teacherDrift} onEdit={(part) => setEditing(partRow(row, part))} onShowGroup={() => setShowingGroup(row)} pillFor={(part, index, count) => pillFor(set, row, part, index, count)} />
+                    <SectionRows key={rowKey(row)} row={row} teacherName={teacherName} portal={portal} teacherDrift={teacherDrift} onEdit={(part) => setEditing(partRow(row, part))} onShowGroup={() => setShowingGroup(row)} pillFor={(part, index, count) => pillFor(set, row, part, index, count)} names={schemaNames ?? undefined} />
                   ))}
                 </SectionList>
               ) : null}

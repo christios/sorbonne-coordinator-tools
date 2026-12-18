@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { CohortMenu } from "@/components/CohortMenu";
 import { AddFromPortal } from "@/components/AddFromPortal";
 import { InfoTip, TipButton, TipDo, TipHeading, TipPill, TipPoint, TipUsage } from "@/components/InfoTip";
-import { CourseDetail } from "@/components/CourseDetail";
+import { CourseDetail, type SchemaNames } from "@/components/CourseDetail";
 import { LabelledPicker } from "@/components/LabelledPicker";
 import { WarningBanner, WarningRows, type WarningKind } from "@/components/WarningBanner";
 import type { FillReport } from "@/components/FillBlock";
@@ -110,6 +110,16 @@ export function CourseCards({
   // A section's parent in its own semester: the registrar reuses CRN numbers term to term.
   const parentOf = useMemo(() => parentsOf(registered.data ?? [], links.data ?? {}), [registered.data, links.data]);
   const termName = (termId: string) => (terms.data ?? []).find((term) => term.id === termId)?.name ?? (termId ? "unknown semester" : "");
+  // How the Group schema names every group and set, any cohort: what a row's group goes with (18 Dec 2026).
+  const schemaNames = useMemo<SchemaNames>(() => {
+    const groups = new Map<string, string>();
+    const sets = new Map<string, string>();
+    for (const scope of (catalogues.data ?? []).flatMap((held) => held.scopes)) {
+      sets.set(scope.id, scope.code);
+      for (const group of scope.groups) groups.set(group.id, `${scope.code} ${group.label}`.trim());
+    }
+    return { group: (id) => groups.get(id) ?? "", set: (id) => sets.get(id) ?? "" };
+  }, [catalogues.data]);
   const cards = useMemo(() => buildCards(catalogues.data ?? [], termName, activeCourses.data ?? [], parentOf), [catalogues.data, terms.data, activeCourses.data, parentOf]); // eslint-disable-line react-hooks/exhaustive-deps
   const termIds = useMemo(() => [...new Set(cards.map((card) => card.termId).filter(Boolean))], [cards]);
 
@@ -712,6 +722,7 @@ export function CourseCards({
               coursePlanWeeks={chosenPlans.data?.weeks ?? []}
               placedFrom={placedFrom}
               semesterPlan={semesterPlan.data?.semesterId === chosenCard.termId ? semesterPlan.data : null}
+              schemaNames={schemaNames}
               onChanged={refresh}
               onFilled={(reportOfFill) => {
                 setFilled(reportOfFill);

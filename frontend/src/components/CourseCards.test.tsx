@@ -975,6 +975,44 @@ describe("every cohort at once, like the Cohorts page (17 Dec 2026)", () => {
   });
 });
 
+describe("what the Group schema says of a row's group (18 Dec 2026)", () => {
+  it("shows the groups it goes with, runs in parallel with, the major it takes first, and its set's link", async () => {
+    const linked: database.CohortCatalogue[] = [
+      {
+        ...CATALOGUES[0],
+        scopes: [
+          {
+            ...CATALOGUES[0].scopes[0],
+            groups: CATALOGUES[0].scopes[0].groups.map((group) =>
+              group.id === "td-1" ? { ...group, parallelWith: ["opt-1"], firstFor: "PHYS - Physics" } : group,
+            ),
+          },
+          {
+            id: "s-opt", code: "OPT-TD", name: "", note: "", termId: "term-1", kind: "nested", parentScopeId: "s-td", openToAll: false,
+            courses: [{ id: "opt-math", code: "MATH001", name: "Pre-calculus 1", component: "TD", request: EMPTY_REQUEST }],
+            groups: [
+              { id: "opt-1", label: "A", capacity: 20, note: "", parentGroupId: "", parentGroupIds: ["td-1", "td-2"], assigned: 0, crns: { "opt-math": { ...EMPTY_SECTION, crn: "23930" } } },
+              { id: "opt-2", label: "B", capacity: 20, note: "", parentGroupId: "", parentGroupIds: [], assigned: 0, crns: { "opt-math": { ...EMPTY_SECTION, crn: "23931" } } },
+            ],
+          },
+        ],
+      },
+    ];
+    vi.spyOn(database, "fetchCourseCards").mockResolvedValue(linked);
+    show();
+
+    const one = await screen.findByRole("button", { name: "Edit TD 1 MATH001" });
+    expect(within(one).getByText("In parallel with OPT-TD A")).toBeTruthy();
+    expect(within(one).getByText("First for Physics")).toBeTruthy();
+    expect(within(screen.getByRole("button", { name: "Edit OPT-TD A MATH001" })).getByText("Goes with TD 1, TD 2")).toBeTruthy();
+    // A group of a linked set that goes with nothing: nobody can be placed in it.
+    expect(within(screen.getByRole("button", { name: "Edit OPT-TD B MATH001" })).getByText("Goes with no group")).toBeTruthy();
+    expect(screen.getByText("Linked to TD")).toBeTruthy();
+    // A group the schema says nothing more of has no pill.
+    expect(within(screen.getByRole("button", { name: "Edit TD 2 MATH001" })).queryByText(/Goes with|In parallel|First for/)).toBeNull();
+  });
+});
+
 describe("the CRN menu of a section", () => {
   it("names each CRN as the portal does beside its number (8 Dec 2026)", async () => {
     vi.spyOn(lists, "fetchTermCrns").mockResolvedValue({
