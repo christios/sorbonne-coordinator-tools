@@ -35,6 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from sorbonne.services.coordinator_directory import name_for
+from sorbonne.services.plan_version_keep import keep_before
 from sorbonne.services.section_teacher import written_name
 
 LONGEST = 160
@@ -490,6 +491,80 @@ def _class_of(  # noqa: PLR0913 - the set, group, course, sub-row and cell a cla
     }
 
 
+def follow_plan(  # noqa: PLR0913 - the semester, what Groups & CRNs has, what the plan has, what is placed, when
+    term_code: str,
+    wanted: list[dict[str, Any]],
+    rows: list[Any],
+    placed: set[str],
+    at: str,
+    new_id: Any = None,
+) -> list[tuple[str, dict[str, Any]]]:
+    """What bringing the plan's classes in line with Groups & CRNs comes to, as steps:
+
+        ("insert", values)   a class Groups & CRNs has that the plan does not yet
+        ("update", values)   a class found again, with what it now says
+        ("gone", {id, at})   placed, and no longer on Groups & CRNs: kept, marked
+        ("delete", {id})     never placed, and no longer there
+
+    Worked out apart from doing it, so a version of the plan (18 Dec 2026) is brought in line with
+    the Groups & CRNs kept beside it by the very same rule, in memory, as the live plan is in the
+    database. See `PlanStore._follow_groups` for the rule.
+    """
+    make_id = new_id or (lambda _item: str(uuid.uuid4()))
+    found = _found_again(wanted, rows)
+    kept = {row["id"] for row in found.values()}
+    steps: list[tuple[str, dict[str, Any]]] = []
+    for index, item in enumerate(wanted):
+        row = found.get(index)
+        values = {
+            **{key: item[key] for key in _FOLLOWED},
+            "programmes": json.dumps(item["programmes"]),
+            "cells": json.dumps(item["cells"]),
+            "places": json.dumps(item["places"]),
+            "term": term_code,
+            "at": at,
+        }
+        if row is None:
+            steps.append(("insert", {**values, "id": make_id(item)}))
+            continue
+        if not item["crn"] and row["crn"] and row["id"] in placed:
+            # Placed as this CRN, and its cell has none now: kept until the CRN turns up again.
+            values["crn"] = row["crn"]
+        if row["gone_at"] or any(
+            (json.loads(row[key] or "[]") if key in _JSON else row[key])
+            != (json.loads(values[key]) if key in _JSON else values[key])
+            for key in (*_FOLLOWED, *_JSON)
+        ):
+            steps.append(("update", {**values, "id": row["id"]}))
+    for row in rows:
+        if row["id"] in kept:
+            continue
+        if row["id"] in placed:
+            if not row["gone_at"]:
+                steps.append(("gone", {"id": row["id"], "at": at}))
+        else:
+            steps.append(("delete", {"id": row["id"]}))
+    return steps
+
+
+def followed_rows(rows: list[Any], steps: list[tuple[str, dict[str, Any]]]) -> list[dict[str, Any]]:
+    """The plan's classes once `follow_plan`'s steps are taken, in memory: what a version draws."""
+    held = {row["id"]: dict(row) for row in rows}
+    for step, values in steps:
+        if step == "delete":
+            held.pop(values["id"], None)
+        elif step == "gone":
+            held[values["id"]]["gone_at"] = values["at"]
+        else:
+            fields = {key: values[key] for key in (*_FOLLOWED, *_JSON)}
+            fields |= {"term_code": values["term"], "updated_at": values["at"], "gone_at": ""}
+            if step == "insert":
+                held[values["id"]] = {"id": values["id"], "parent_crn": "", "ue": "", "updated_by": "", **fields}
+            else:
+                held[values["id"]].update(fields)
+    return sorted(held.values(), key=lambda row: (row["position"], row["course_code"], row["title"], row["id"]))
+
+
 def _found_again(wanted: list[dict[str, Any]], rows: list[Any]) -> dict[int, Any]:
     """Which of the plan's classes each class of Groups & CRNs is, by its place in `wanted`.
 
@@ -822,6 +897,57 @@ def _no_make_up(given: object, label: str) -> list[dict[str, str]]:
     return cohorts
 
 
+def term_of(row: Any) -> dict[str, Any]:
+    """A plan's settings row as the page reads it."""
+    return {
+        "termCode": row["term_code"],
+        "semesterId": semester_of(row["term_code"]),
+        "name": row["name"],
+        "weekOne": row["week_one"],
+        "weeks": row["weeks"],
+        "without": json.loads(row["without"] or "[]"),
+        "holidays": json.loads(row["holidays"] or "[]"),
+        # Stretches binding everybody, beside the holidays: Ramadan, when classes end early.
+        "periods": json.loads(row["periods"] or "[]"),
+        # The days part-time teachers' requisitions for the semester run (16 Dec 2026).
+        "requisitionFrom": row["requisition_from"],
+        "requisitionTo": row["requisition_to"],
+        "updatedAt": row["updated_at"],
+        "updatedBy": row["updated_by"],
+    }
+
+
+def drawn(  # noqa: PLR0913 - the semester, its four tables' rows, and the CRNs Groups & CRNs has
+    term: dict[str, Any],
+    section_rows: list[Any],
+    series_rows: list[Any],
+    move_rows: list[Any],
+    on_groups: set[str],
+) -> dict[str, Any]:
+    """The whole plan as the page draws it, from its rows: the live plan's, or a version's."""
+    emails = {term["updatedBy"]} | {row["updated_by"] for row in section_rows}
+    emails |= {row["updated_by"] for row in series_rows} | {row["created_by"] for row in series_rows}
+    names = {email: name_for(email) for email in emails if email}
+    term = {**term, "updatedBy": names.get(term["updatedBy"], term["updatedBy"])}
+    moves: dict[str, list[Any]] = {}
+    for move in move_rows:
+        moves.setdefault(move["series_id"], []).append(move)
+    sections = [_section(row, names) for row in section_rows]
+    for section in sections:
+        # Placed as a CRN Groups & CRNs no longer has anywhere (cleared on its way to another
+        # group, 16 Dec 2026): kept, and said, until it lands somewhere or is entered again.
+        if section["crn"] and section["crn"] not in on_groups and not section["gone"]:
+            section["crnKept"] = True
+    series = [_series(row, moves.get(row["id"], []), names) for row in series_rows]
+    classes, skipped = classes_of(term, series, {section["id"]: section for section in sections})
+    return {**term, "sections": sections, "series": series, "classes": classes, "skipped": skipped}
+
+
+def _label(course_code: object, group_label: object) -> str:
+    """ "MATH-002 TD 3": how a class is named in a version's reason."""
+    return " ".join(part for part in (_words(course_code), _words(group_label)) if part) or "a class"
+
+
 class PlanStore:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -938,22 +1064,7 @@ class PlanStore:
         ).mappings().first()
         if not row:
             raise PlanNotFound(term_code)
-        return {
-            "termCode": row["term_code"],
-            "semesterId": semester_of(row["term_code"]),
-            "name": row["name"],
-            "weekOne": row["week_one"],
-            "weeks": row["weeks"],
-            "without": json.loads(row["without"] or "[]"),
-            "holidays": json.loads(row["holidays"] or "[]"),
-            # Stretches binding everybody, beside the holidays: Ramadan, when classes end early.
-            "periods": json.loads(row["periods"] or "[]"),
-            # The days part-time teachers' requisitions for the semester run (16 Dec 2026).
-            "requisitionFrom": row["requisition_from"],
-            "requisitionTo": row["requisition_to"],
-            "updatedAt": row["updated_at"],
-            "updatedBy": row["updated_by"],
-        }
+        return term_of(row)
 
     def delete(self, term_code: str) -> None:
         """Delete a semester made here, with every class placed in it, once no cohort has anything in it.
@@ -1003,6 +1114,8 @@ class PlanStore:
         requisition = _requisition_period(fields.get("requisitionFrom"), fields.get("requisitionTo"))
         with self.engine.begin() as connection:
             term = self._term(connection, term_code)
+            # Week 1, the breaks and the holidays move every class: the plan as it was, kept first.
+            keep_before(connection, term_code, "Before the semester settings were saved", actor)
             if periods is None:
                 # Settings saved by a page that says nothing of periods keep the ones there are.
                 periods = term["periods"]
@@ -1065,22 +1178,7 @@ class PlanStore:
                         WHERE s.term_code = :term"""),
                 {"term": term_code},
             ).mappings().all()
-        emails = {term["updatedBy"]} | {row["updated_by"] for row in section_rows}
-        emails |= {row["updated_by"] for row in series_rows} | {row["created_by"] for row in series_rows}
-        names = {email: name_for(email) for email in emails if email}
-        term["updatedBy"] = names.get(term["updatedBy"], term["updatedBy"])
-        moves: dict[str, list[Any]] = {}
-        for move in move_rows:
-            moves.setdefault(move["series_id"], []).append(move)
-        sections = [_section(row, names) for row in section_rows]
-        for section in sections:
-            # Placed as a CRN Groups & CRNs no longer has anywhere (cleared on its way to another
-            # group, 16 Dec 2026): kept, and said, until it lands somewhere or is entered again.
-            if section["crn"] and section["crn"] not in on_groups and not section["gone"]:
-                section["crnKept"] = True
-        series = [_series(row, moves.get(row["id"], []), names) for row in series_rows]
-        classes, skipped = classes_of(term, series, {section["id"]: section for section in sections})
-        return {**term, "sections": sections, "series": series, "classes": classes, "skipped": skipped}
+        return drawn(term, section_rows, series_rows, move_rows, on_groups)
 
     # ------------------------------------------------------------------ the classes to place
 
@@ -1111,20 +1209,8 @@ class PlanStore:
                 text("SELECT DISTINCT section_id FROM plan_series WHERE term_code = :term"), {"term": term_code}
             ).scalars()
         )
-        found = _found_again(wanted, rows)
-        kept = {row["id"] for row in found.values()}
-        at = _now()
-        for index, item in enumerate(wanted):
-            row = found.get(index)
-            values = {
-                **{key: item[key] for key in _FOLLOWED},
-                "programmes": json.dumps(item["programmes"]),
-                "cells": json.dumps(item["cells"]),
-                "places": json.dumps(item["places"]),
-                "term": term_code,
-                "at": at,
-            }
-            if row is None:
+        for step, values in follow_plan(term_code, wanted, rows, placed, _now()):
+            if step == "insert":
                 connection.execute(
                     text("""INSERT INTO plan_sections (id, term_code, crn, course_code, title, component, programmes,
                                 group_label, teacher_name, teacher_id, hours, hours_said, duration, comments, position,
@@ -1132,17 +1218,9 @@ class PlanStore:
                             VALUES (:id, :term, :crn, :course_code, :title, :component, :programmes, :group_label,
                                 :teacher_name, :teacher_id, :hours, :hours_said, :duration, :comments, :position,
                                 :untimed, :cells, :places, :at)"""),
-                    {**values, "id": str(uuid.uuid4())},
+                    values,
                 )
-                continue
-            if not item["crn"] and row["crn"] and row["id"] in placed:
-                # Placed as this CRN, and its cell has none now: kept until the CRN turns up again.
-                values["crn"] = row["crn"]
-            if row["gone_at"] or any(
-                (json.loads(row[key] or "[]") if key in _JSON else row[key])
-                != (json.loads(values[key]) if key in _JSON else values[key])
-                for key in (*_FOLLOWED, *_JSON)
-            ):
+            elif step == "update":
                 connection.execute(
                     text("""UPDATE plan_sections SET crn = :crn, course_code = :course_code, title = :title,
                                 component = :component, programmes = :programmes, group_label = :group_label,
@@ -1151,18 +1229,12 @@ class PlanStore:
                                 duration = :duration, comments = :comments, position = :position, untimed = :untimed,
                                 cells = :cells, places = :places, gone_at = '', updated_at = :at
                             WHERE id = :id"""),
-                    {**values, "id": row["id"]},
+                    values,
                 )
-        for row in rows:
-            if row["id"] in kept:
-                continue
-            if row["id"] in placed:
-                if not row["gone_at"]:
-                    connection.execute(
-                        text("UPDATE plan_sections SET gone_at = :at WHERE id = :id"), {"at": at, "id": row["id"]}
-                    )
+            elif step == "gone":
+                connection.execute(text("UPDATE plan_sections SET gone_at = :at WHERE id = :id"), values)
             else:
-                connection.execute(text("DELETE FROM plan_sections WHERE id = :id"), {"id": row["id"]})
+                connection.execute(text("DELETE FROM plan_sections WHERE id = :id"), values)
         return {item["crn"] for item in wanted if item["crn"]}
 
     def _classes_in_groups(self, connection: Connection, term_code: str) -> list[dict[str, Any]]:
@@ -1194,7 +1266,7 @@ class PlanStore:
         )
         return classes_from_groups(scopes, courses, groups, majors, cells, teachers)
 
-    def remove_section(self, term_code: str, section_id: str) -> None:
+    def remove_section(self, term_code: str, section_id: str, *, actor: str = "") -> None:
         """Take a class that is no longer on Groups & CRNs off the plan, with everywhere it was placed.
 
         Only such a class: one Groups & CRNs still has would be back the next time the plan
@@ -1202,13 +1274,15 @@ class PlanStore:
         """
         with self.engine.begin() as connection:
             row = connection.execute(
-                text("SELECT gone_at FROM plan_sections WHERE id = :id AND term_code = :term"),
+                text("""SELECT gone_at, course_code, group_label FROM plan_sections
+                        WHERE id = :id AND term_code = :term"""),
                 {"id": section_id, "term": term_code},
             ).first()
             if row is None:
                 raise PlanNotFound(section_id)
             if not row[0]:
                 raise InvalidPlan("This class is on Groups & CRNs: take it off there, or delete its classes here.")
+            keep_before(connection, term_code, f"Before {_label(row[1], row[2])} was taken off the plan", actor)
             connection.execute(text("DELETE FROM plan_sections WHERE id = :id"), {"id": section_id})
 
     # ------------------------------------------------------------------ placing classes
@@ -1446,6 +1520,16 @@ class PlanStore:
                 left = [each for each in weeks if each != week]
             else:
                 left = [each for each in weeks if each < week]
+            going = len(weeks) - len(left)
+            if going > 1:
+                # More than one class off the calendar at once (17 Dec 2026: FYS's placements went):
+                # the plan as it was, kept first. A single week is the day's version's to hold.
+                held = connection.execute(
+                    text("SELECT course_code, group_label FROM plan_sections WHERE id = :id"),
+                    {"id": series["sectionId"]},
+                ).first()
+                name = _label(*(held or ("", "")))
+                keep_before(connection, term_code, f"Before {going} classes of {name} were deleted", actor)
             if not left:
                 connection.execute(text("DELETE FROM plan_series WHERE id = :id"), {"id": series_id})
                 return

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from sorbonne.config import config
 from sorbonne.services.engine import engine_for
+from sorbonne.services.plan_versions import NotYours, PlanVersions, VersionNotFound
 from sorbonne.services.semester_plans import InvalidPlan, PlanConflict, PlanNotFound, PlanStore
 
 router = APIRouter(prefix="/plans", tags=["plans"])
@@ -23,9 +24,17 @@ def get_plans() -> PlanStore:
     return PlanStore(engine_for(config.database_url))
 
 
+def get_versions() -> PlanVersions:
+    return PlanVersions(engine_for(config.database_url))
+
+
 def _actor(request: Request) -> str:
     staff = getattr(request.state, "staff_user", None)
     return str(getattr(staff, "email", "") or "")
+
+
+def _admin(request: Request) -> bool:
+    return bool(getattr(getattr(request.state, "staff_user", None), "is_admin", False))
 
 
 def _refused(exc: Exception) -> HTTPException:
@@ -37,6 +46,13 @@ def _refused(exc: Exception) -> HTTPException:
             status.HTTP_409_CONFLICT,
             detail=f"{who} changed this class since you opened it. Look at it again before changing it.",
         )
+    if isinstance(exc, NotYours):
+        return HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail="Only whoever saved this version, or a platform administrator, can delete it.",
+        )
+    if isinstance(exc, VersionNotFound):
+        return HTTPException(status.HTTP_404_NOT_FOUND, detail="This version is no longer kept.")
     return HTTPException(status.HTTP_404_NOT_FOUND, detail="Not in this plan.")
 
 
@@ -203,9 +219,11 @@ def settle_plan(
 # The classes themselves are Groups & CRNs': added, changed and removed there. All the plan
 # takes off is one that is no longer there, once nobody needs its placements.
 @router.delete("/{term_code}/sections/{section_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_section(term_code: str, section_id: str, plans: PlanStore = Depends(get_plans)) -> None:
+def remove_section(
+    term_code: str, section_id: str, request: Request, plans: PlanStore = Depends(get_plans)
+) -> None:
     try:
-        plans.remove_section(term_code, section_id)
+        plans.remove_section(term_code, section_id, actor=_actor(request))
     except (InvalidPlan, PlanNotFound) as exc:
         raise _refused(exc) from exc
 
@@ -251,4 +269,53 @@ def remove_class(  # noqa: PLR0913 - which class, which part of the series, its 
     try:
         plans.remove(term_code, series_id, scope=scope, week=week, revision=revision, actor=_actor(request))
     except (InvalidPlan, PlanConflict, PlanNotFound) as exc:
+        raise _refused(exc) from exc
+
+
+# ---------------------------------------------------------------------------- versions (18 Dec 2026)
+# The plan and its Groups & CRNs kept together at one moment: saved under a name by anybody who
+# plans, or kept automatically. Viewed read-only, in the plan's own shape; never put back.
+
+
+class VersionInput(BaseModel):
+    name: str = Field(max_length=200)
+
+
+@router.get("/{term_code}/versions")
+def list_versions(term_code: str, request: Request, versions: PlanVersions = Depends(get_versions)) -> dict[str, Any]:
+    try:
+        return {"versions": versions.versions(term_code, viewer=_actor(request), admin=_admin(request))}
+    except PlanNotFound as exc:
+        raise _refused(exc) from exc
+
+
+@router.post("/{term_code}/versions", status_code=status.HTTP_201_CREATED)
+def save_version(
+    term_code: str, body: VersionInput, request: Request, versions: PlanVersions = Depends(get_versions)
+) -> dict[str, Any]:
+    try:
+        return versions.save(term_code, body.name, actor=_actor(request), admin=_admin(request))
+    except (InvalidPlan, PlanNotFound) as exc:
+        raise _refused(exc) from exc
+
+
+@router.get("/{term_code}/versions/{version_id}")
+def read_version(
+    term_code: str, version_id: str, request: Request, versions: PlanVersions = Depends(get_versions)
+) -> dict[str, Any]:
+    """The version as the calendar reads a plan, with `version` (what it is) and `catalogues` (its
+    Groups & CRNs as the cards read them, for the brief and the workbook)."""
+    try:
+        return versions.version(term_code, version_id, viewer=_actor(request), admin=_admin(request))
+    except VersionNotFound as exc:
+        raise _refused(exc) from exc
+
+
+@router.delete("/{term_code}/versions/{version_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_version(
+    term_code: str, version_id: str, request: Request, versions: PlanVersions = Depends(get_versions)
+) -> None:
+    try:
+        versions.delete(term_code, version_id, actor=_actor(request), admin=_admin(request))
+    except (InvalidPlan, NotYours, VersionNotFound) as exc:
         raise _refused(exc) from exc

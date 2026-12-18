@@ -53,6 +53,11 @@ from sorbonne.services.team_rosters import TeamRosterStore, missing_from_channel
 
 router = APIRouter(prefix="/student-database", tags=["student-database"])
 
+
+def _email(request: Request) -> str:
+    """Who is making the change, as the semester plan's versions name them."""
+    return str(getattr(getattr(request.state, "staff_user", None), "email", "") or "")
+
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 
@@ -794,9 +799,9 @@ def carry_scope(
 
 
 @router.delete("/scopes/{scope_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_scope(scope_id: str, database: StudentDatabase = Depends(get_database)) -> None:
+def delete_scope(scope_id: str, request: Request, database: StudentDatabase = Depends(get_database)) -> None:
     try:
-        database.delete_scope(scope_id)
+        database.delete_scope(scope_id, actor=_email(request))
     except ScopeNotFound as exc:
         raise _missing(exc, "block") from exc
 
@@ -867,8 +872,8 @@ def update_course_request(
 
 
 @router.delete("/courses/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_course(course_id: str, database: StudentDatabase = Depends(get_database)) -> None:
-    database.delete_course(course_id)
+def delete_course(course_id: str, request: Request, database: StudentDatabase = Depends(get_database)) -> None:
+    database.delete_course(course_id, actor=_email(request))
 
 
 class AssignmentInput(BaseModel):
@@ -1050,8 +1055,8 @@ def update_group(
 
 
 @router.delete("/groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_group(group_id: str, database: StudentDatabase = Depends(get_database)) -> None:
-    database.delete_group(group_id)
+def delete_group(group_id: str, request: Request, database: StudentDatabase = Depends(get_database)) -> None:
+    database.delete_group(group_id, actor=_email(request))
 
 
 @router.patch("/groups/{group_id}/courses/{course_id}")

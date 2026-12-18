@@ -127,6 +127,19 @@ Important frontend boundaries:
   All per semester, Approve and Approve all waiting for the HoD only, Copy link for the HoD for
   coordinators); Export requisitions shows the approval tag read-only. The HoD's link
   `#/database/part-time-teachers/approve:<semester id>` opens Approvals on that semester.
+- **2026-12-18 — Semester plan versions** (migration `0110`, `plan_versions`): a version is the
+  plan and its Groups & CRNs kept together at one moment, as one JSON value (`plan_version_state`):
+  the plan's four tables, the semester's sets/courses/groups/sub-rows/cells, teacher names and
+  student counts (numbers only). Named ones are saved by anyone who plans and deleted only by
+  whoever saved them or a platform admin; automatic ones go after 30 days. A database trigger on
+  those tables keeps the day's version before the first change of the Abu Dhabi day, whatever
+  writes it; the app keeps one before a big change (set, group or course deleted, a cohort taken
+  out of the semester, a class taken off the plan, more than one placed class deleted, settings
+  saved; one per person per 10 minutes, none when nothing changed). A version is viewed read-only
+  and exported (weeks PDF, brief, timetabling workbook) from its own Groups & CRNs, brought in line
+  by the live plan's own rule (`follow_plan`) and drawn by its own drawing (`drawn`). Teachers'
+  preferences and course plans are not in a version: its brief reads today's. No compare, no
+  restore (user decision). Copy prod loads with triggers off.
 - History controls belong inside the shared field/control layout. Do not manually position an icon beside individual text fields.
 - Legacy syllabus history can require a parent-path fallback for migrated structured data; preserve that compatibility in the store.
 - The teacher database was created by migration `0007`, which intentionally removed legacy requisition and requisition-folder data. Treat later destructive data migrations with the same explicit care.

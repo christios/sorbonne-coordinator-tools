@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Plus, Search } from "lucide-react";
+import { AlertTriangle, CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, History, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -7,6 +7,7 @@ import { DropWeeksDialog, PlanClassDialog, ScopeDialog, type ClassDraft } from "
 import { FilterMenu, FilterPills } from "@/components/PanelFilter";
 import { PeriodMark } from "@/components/PeriodMark";
 import { PlanPreferencesCard } from "@/components/PlanPreferencesCard";
+import { PlanVersionsDialog, VersionBanner } from "@/components/PlanVersions";
 import { ProgrammeFilterWarning } from "@/components/ProgrammeFilterWarning";
 import { PlanWishesPanel, WISH_VIEWS, type WishView } from "@/components/PlanWishesPanel";
 import { ScreenLoading } from "@/components/ScreenLoading";
@@ -51,7 +52,8 @@ import {
   type Scope,
   type SeriesChanges,
 } from "@/services/semesterPlans";
-import { planBrief } from "@/services/planBrief";
+import { downloadVersionWorkbook, planBrief } from "@/services/planBrief";
+import { fetchPlanVersion, versionWhen } from "@/services/planVersions";
 import type { SemesterExportInput } from "@/services/semesterPdf";
 import type { WeeksFrom } from "@/services/timetableBrief";
 import {
@@ -259,6 +261,22 @@ export function SemesterPlan({
     refetchInterval: 30_000,
   });
   const { rooms, roomOf } = useRooms();
+  /*
+   * A version of the plan on the calendar instead of the live plan (18 Dec 2026): the plan and its
+   * Groups & CRNs as they were, read-only, exported as they were. Never kept across a reload or
+   * another semester: the live plan is what the page opens on.
+   */
+  const [viewing, setViewing] = useState("");
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [workbookBusy, setWorkbookBusy] = useState(false);
+  useEffect(() => setViewing(""), [chosen]);
+  const version = useQuery({
+    queryKey: ["plan-version", chosen, viewing],
+    queryFn: () => fetchPlanVersion(chosen, viewing),
+    enabled: Boolean(chosen && viewing),
+    // A version never changes.
+    staleTime: Infinity,
+  });
 
   // The Semester Timetable's filters and search, kept the same way, and the week on screen.
   // Kept by these names so a pill on Groups & CRNs can open the page on one class (17 Dec 2026).
@@ -290,7 +308,9 @@ export function SemesterPlan({
   const [takingOff, setTakingOff] = useState<PlanSection | null>(null);
   const [error, setError] = useState("");
 
-  const data = plan.data;
+  const data = viewing ? version.data : plan.data;
+  // Nothing on a version is changed: no drawing, moving, placing or taking off.
+  const readOnly = Boolean(viewing);
   const sectionsById = useMemo(() => new Map((data?.sections ?? []).map((section) => [section.id, section])), [data?.sections]);
   const seriesById = useMemo(() => new Map((data?.series ?? []).map((series) => [series.id, series])), [data?.series]);
   const clashes = useMemo(() => (data ? clashesOf(data) : new Map<PlanClass, Clash[]>()), [data]);
@@ -415,6 +435,8 @@ export function SemesterPlan({
     await Promise.all([
       client.invalidateQueries({ queryKey: ["plan", chosen] }),
       client.invalidateQueries({ queryKey: ["plans"] }),
+      // A big change keeps a version first.
+      client.invalidateQueries({ queryKey: ["plan-versions", chosen] }),
     ]);
     setDialog(null);
     setPending(null);
@@ -573,6 +595,19 @@ export function SemesterPlan({
       applyFilters([{ rooms: [formatRoom(entry.room)], days: [dayOf(entry.meetsOn)], problems: problemsOf(entry) }], CLASS_COLUMNS, perClass).length > 0);
 
   if (plans.isLoading || (chosen && plan.isLoading)) return <ScreenLoading label="Reading the plan…" />;
+  if (viewing && version.isLoading) return <ScreenLoading label="Reading the version…" />;
+  if (viewing && !version.data) {
+    return (
+      <section className="flex h-full min-h-0 flex-col gap-3">
+        <p role="alert" className="rounded-md border border-[#e5b7b9] bg-[#fdf3f3] px-4 py-2 text-sm text-[#a6292f]">
+          {version.isError ? (version.error as Error).message : "This version could not be read."}{" "}
+          <button type="button" onClick={() => setViewing("")} className="font-semibold underline">
+            Back to the live plan
+          </button>
+        </p>
+      </section>
+    );
+  }
 
   // The semester is made, named and given its weeks on the Semesters page.
   const semestersLink = (words: string) =>
@@ -968,6 +1003,36 @@ export function SemesterPlan({
     if (seats !== null && seats !== undefined) roomSeats[entry.room] = seats;
   }
   /*
+   * The version on the calendar, if one is: its files say so in their heading and name, "Semester
+   * 2 2026-27 · version: Sent to the TT team, 18 Dec".
+   */
+  const viewedVersion = viewing ? version.data : undefined;
+  const exportName = viewedVersion
+    ? `${data.name || data.termCode} · ${
+        viewedVersion.version.kind === "named"
+          ? `version: ${viewedVersion.version.name}`
+          : `version of ${versionWhen(viewedVersion.version.createdAt)}`
+      }`
+    : data.name || data.termCode;
+  const versionWorkbook = async () => {
+    if (!viewedVersion) return;
+    setWorkbookBusy(true);
+    setError("");
+    try {
+      const missing = await downloadVersionWorkbook(client, {
+        plan: viewedVersion,
+        semester: data.name || data.termCode,
+        catalogues: viewedVersion.catalogues,
+        versionName: viewedVersion.version.kind === "named" ? viewedVersion.version.name : versionWhen(viewedVersion.version.createdAt),
+      });
+      if (missing.length) setError(`The workbook was made without the ${missing.join(" or the ")}: none could be read for this semester.`);
+    } catch (exc) {
+      setError((exc as Error).message);
+    } finally {
+      setWorkbookBusy(false);
+    }
+  };
+  /*
    * The timetabling brief of the classes the filters show, for the Export window to add after
    * the weeks in one file (user, 15 Dec 2026). A class of Groups & CRNs is found by its CRN, or
    * by its course while it has none; with no filter on, every class of the semester.
@@ -978,7 +1043,9 @@ export function SemesterPlan({
     const codes = new Set(shown.filter((section) => !section.crn).map((section) => section.courseCode.toUpperCase()));
     return planBrief(client, {
       plan: data,
-      semester: data.name || data.termCode,
+      semester: exportName,
+      // A version's brief is its own Groups & CRNs', as they were.
+      catalogues: viewedVersion?.catalogues,
       // No count: the window counts the classes placed, the brief also those still to place.
       scope: narrowed ? "As filtered on the Semester plan" : "All cohorts",
       weeksFrom,
@@ -986,7 +1053,7 @@ export function SemesterPlan({
     });
   };
   const exportInput: SemesterExportInput = {
-    semester: data.name || data.termCode,
+    semester: exportName,
     layout: "days",
     sections: [...exportSections.values()],
     roomSeats,
@@ -1035,6 +1102,9 @@ export function SemesterPlan({
           <button type="button" onClick={() => setExportOpen(true)} className={CONTROL}>
             <Download size={14} aria-hidden="true" /> Export
           </button>
+          <button type="button" onClick={() => setVersionsOpen(true)} className={CONTROL}>
+            <History size={14} aria-hidden="true" /> Versions
+          </button>
           <span className="text-xs text-[#98a2b3]">{`${shownIds.size} of ${data.sections.length}`}</span>
           {narrowed ? (
             <button
@@ -1050,6 +1120,17 @@ export function SemesterPlan({
           ) : null}
         </div>
       </div>
+      {viewedVersion ? (
+        <VersionBanner
+          version={viewedVersion.version}
+          onBack={() => {
+            setViewing("");
+            setError("");
+          }}
+          onWorkbook={() => void versionWorkbook()}
+          workbookBusy={workbookBusy}
+        />
+      ) : null}
       {error && !dialog ? (
         <p role="alert" className="mb-2 shrink-0 rounded-md border border-[#e5b7b9] bg-[#fdf3f3] px-4 py-2 text-sm text-[#a6292f]">
           {error}
@@ -1135,7 +1216,7 @@ export function SemesterPlan({
                   }
                 : undefined
             }
-            editing={{
+            editing={readOnly ? undefined : {
               onHold: (session) => {
                 const entry = session ? entryOf(session) : undefined;
                 setHeld(entry ? (sectionsById.get(entry.sectionId)?.teacherId ?? "") : "");
@@ -1201,8 +1282,9 @@ export function SemesterPlan({
             </p>
           ) : (
             <p className="mt-1.5 shrink-0 text-xs text-[#667085]">
-              Drag along a day to place a class, or drop one from the list. Drag a class to move it, its right-hand end to
-              change its length; click it to open it.
+              {readOnly
+                ? "A version is read-only. Go back to the live plan to change anything."
+                : "Drag along a day to place a class, or drop one from the list. Drag a class to move it, its right-hand end to change its length; click it to open it."}
             </p>
           )}
         </div>
@@ -1379,24 +1461,27 @@ export function SemesterPlan({
                     <p className="text-xs text-[#a6292f]">
                       No longer on Groups & CRNs, but still on the calendar (<ClockHours hours={doneHours} /> placed).
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setError("");
-                        setTakingOff(section);
-                      }}
-                      className="mt-1 text-xs font-semibold text-[#a6292f] underline"
-                    >
-                      Take it off the plan
-                    </button>
+                    {readOnly ? null : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError("");
+                          setTakingOff(section);
+                        }}
+                        className="mt-1 text-xs font-semibold text-[#a6292f] underline"
+                      >
+                        Take it off the plan
+                      </button>
+                    )}
                   </li>
                 );
               }
               return (
                 <li
                   key={section.id}
-                  draggable
+                  draggable={!readOnly}
                   onDragStart={(event) => {
+                    if (readOnly) return;
                     event.dataTransfer.setData(SECTION_DRAG, section.id);
                     event.dataTransfer.effectAllowed = "copyMove";
                     listDrag.current = true;
@@ -1409,7 +1494,7 @@ export function SemesterPlan({
                     setDragging("");
                   }}
                   // Never a word of it selected: a drag that starts on selected text carries the text, not the class.
-                  className="cursor-grab select-none px-3 py-2 hover:bg-[#f8fafc] active:cursor-grabbing"
+                  className={`select-none px-3 py-2 hover:bg-[#f8fafc] ${readOnly ? "" : "cursor-grab active:cursor-grabbing"}`}
                 >
                   <div className="flex items-start gap-2">
                     <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: course?.color ?? "#1f4e79" }} />
@@ -1469,6 +1554,7 @@ export function SemesterPlan({
                       </div>
                       )}
                     </div>
+                    {readOnly ? null : (
                     <button
                       type="button"
                       aria-label={`Place ${section.places.length ? sectionLabel(section) : section.title || section.courseCode}`}
@@ -1480,6 +1566,7 @@ export function SemesterPlan({
                     >
                       <Plus size={15} />
                     </button>
+                    )}
                   </div>
                 </li>
               );
@@ -1626,6 +1713,21 @@ export function SemesterPlan({
         busy={remove.isPending}
         onConfirm={() => confirmDelete && remove.mutate({ series: confirmDelete.series, scope: "all" })}
         onClose={() => setConfirmDelete(null)}
+      />
+      <PlanVersionsDialog
+        open={versionsOpen}
+        termCode={data.termCode}
+        semester={data.name || data.termCode}
+        viewing={viewing}
+        onView={(versionId) => {
+          setViewing(versionId);
+          setVersionsOpen(false);
+          setError("");
+          // Nothing half-done on the live plan carries over onto a version.
+          setDialog(null);
+          setPending(null);
+        }}
+        onClose={() => setVersionsOpen(false)}
       />
       <SemesterExport
         open={exportOpen}

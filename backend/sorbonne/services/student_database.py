@@ -26,6 +26,7 @@ from sqlalchemy.exc import IntegrityError
 
 from sorbonne.services.engine import engine_for
 from sorbonne.services.enrolment_resolution import program_code
+from sorbonne.services.plan_version_keep import keep_before_semester, plan_code
 from sorbonne.services.programme_codes import same_as_map
 from sorbonne.services.section_teacher import written_name
 
@@ -304,6 +305,19 @@ nobody has pulled a timetable for.
 """
 
 
+def _where_set(connection: Connection, where: str, key: str) -> dict[str, str] | None:
+    """The semester a set is in and the set as a version's reason names it, "TD of FYS"; None for
+    a set of a semester that is not planned here, whose changes keep no plan version."""
+    row = connection.execute(
+        text(f"""SELECT s.term_id, s.code, c.name FROM cohort_scopes s
+                 JOIN student_cohorts c ON c.id = s.cohort_id WHERE {where}"""),  # noqa: S608 - fixed conditions
+        {"id": key},
+    ).first()
+    if row is None or not plan_code(row[0]):
+        return None
+    return {"term_id": row[0], "words": f"{row[1]} of {row[2]}" if row[2] else str(row[1])}
+
+
 class StudentDatabase:
     def __init__(self, database_url: str) -> None:
         # The process's pool, not an engine of this store's own: a store is built afresh
@@ -557,6 +571,11 @@ class StudentDatabase:
         if members:
             self.set_cohort(members, None, term_id=term, actor=actor)
         with self.engine.begin() as connection:
+            # Its sets go with every class of them on the semester's plan: the plan kept first (18 Dec 2026).
+            name = connection.execute(
+                text("SELECT name FROM student_cohorts WHERE id = :id"), {"id": cohort_id}
+            ).scalar()
+            keep_before_semester(connection, term, f"Before {name or 'a cohort'} was taken out of the semester", actor)
             connection.execute(
                 text("DELETE FROM cohort_scopes WHERE cohort_id = :id AND term_id = :term"),
                 {"id": cohort_id, "term": term},
@@ -1123,8 +1142,8 @@ class StudentDatabase:
 
         return self._catalogue_of(scopes, courses, groups, majors, cells, by_major, exempt, counts)
 
+    @staticmethod
     def _catalogue_of(  # noqa: PLR0913 - one argument per table the cards are built from
-        self,
         scopes: list[Any],
         courses: list[Any],
         groups: list[Any],
@@ -2633,9 +2652,13 @@ class StudentDatabase:
             )
             self._touch(connection, held["cohort_id"])
 
-    def delete_scope(self, scope_id: str) -> None:
+    def delete_scope(self, scope_id: str, *, actor: str = "") -> None:
         with self.engine.begin() as connection:
             cohort_id = self._cohort_of_scope(connection, scope_id)
+            # A set of a planned semester takes its classes off the plan with it: the plan kept first.
+            held = _where_set(connection, "s.id = :id", scope_id)
+            if held:
+                keep_before_semester(connection, held["term_id"], f"Before set {held['words']} was deleted", actor)
             connection.execute(text("DELETE FROM cohort_scopes WHERE id = :id"), {"id": scope_id})
             self._touch(connection, cohort_id)
 
@@ -2889,8 +2912,15 @@ class StudentDatabase:
             )
             self._touch_by_scope(connection, scope_id)
 
-    def delete_course(self, course_id: str) -> None:
+    def delete_course(self, course_id: str, *, actor: str = "") -> None:
         with self.engine.begin() as connection:
+            held = _where_set(connection, "s.id = (SELECT scope_id FROM scope_courses WHERE id = :id)", course_id)
+            if held:
+                code = connection.execute(
+                    text("SELECT code FROM scope_courses WHERE id = :id"), {"id": course_id}
+                ).scalar()
+                why = f"Before {code or 'a course'} was taken out of set {held['words']}"
+                keep_before_semester(connection, held["term_id"], why, actor)
             connection.execute(text("DELETE FROM scope_courses WHERE id = :id"), {"id": course_id})
 
     def add_group(  # noqa: PLR0913 - one argument per column of the group
@@ -3011,9 +3041,17 @@ class StudentDatabase:
                 {"id": other, "apart": json.dumps(theirs)},
             )
 
-    def delete_group(self, group_id: str) -> None:
+    def delete_group(self, group_id: str, *, actor: str = "") -> None:
         """Removing a group also unassigns whoever was in it — they need placing again."""
         with self.engine.begin() as connection:
+            held = _where_set(connection, "s.id = (SELECT scope_id FROM scope_groups WHERE id = :id)", group_id)
+            if held:
+                label = connection.execute(
+                    text("SELECT label FROM scope_groups WHERE id = :id"), {"id": group_id}
+                ).scalar()
+                keep_before_semester(
+                    connection, held["term_id"], f"Before group {label or ''} of set {held['words']} was deleted", actor
+                )
             connection.execute(text("DELETE FROM scope_groups WHERE id = :id"), {"id": group_id})
 
     def set_cell(  # noqa: PLR0913 - one keyword per thing a cell says
