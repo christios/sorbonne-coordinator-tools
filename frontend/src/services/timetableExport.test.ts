@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildCards, parentsOf } from "@/services/courseCards";
 import type { ActiveCrn } from "@/services/portalLists";
 import { ALL_COHORTS, EMPTY_REQUEST, EMPTY_SECTION, type CohortCatalogue } from "@/services/studentDatabase";
-import { REQUEST_COLUMNS, asNumber, buildTimetableWorkbook, groupLabelsOf, hoursColumn, parallelNote, requestSheets, sectionName, semesterLabel, sheetPrefix, sheetTitle, shortSemester, splitCourseCode, teacherHours } from "@/services/timetableExport";
+import { REQUEST_COLUMNS, apartNote, asNumber, buildTimetableWorkbook, groupLabelsOf, hoursColumn, parallelNote, requestSheets, sectionName, semesterLabel, sheetPrefix, sheetTitle, shortSemester, splitCourseCode, teacherHours } from "@/services/timetableExport";
 
 const FYS: CohortCatalogue = {
   cohort: { id: "c1", name: "Foundation Year", term: "2026-27" },
@@ -221,6 +221,12 @@ describe("groups that must run in parallel", () => {
     expect(parallelNote({ parallelWith: ["g-td2", "g-phil1", "gone"] }, labelOf)).toBe("In parallel with TD 2, PHIL-TD 1");
     expect(parallelNote({ parallelWith: [] }, labelOf)).toBe("");
     expect(parallelNote({}, labelOf)).toBe("");
+  });
+
+  it("and groups kept apart travel the same way (18 Dec 2026)", () => {
+    const labelOf = (id: string) => ({ "g-td3": "TD 3" })[id] ?? "";
+    expect(apartNote({ notWith: ["g-td3"] }, labelOf)).toBe("Not at the same time as TD 3");
+    expect(apartNote({}, labelOf)).toBe("");
   });
 
   it("names a group by its set and label, over every card", () => {

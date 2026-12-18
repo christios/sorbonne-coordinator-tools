@@ -1061,6 +1061,27 @@ function SetEditor({
                       </InfoTip>
                     </span>
                   </th>
+                  <th className="py-2 pr-2 font-semibold">
+                    <span className="inline-flex items-center gap-1 normal-case">
+                      <span className="uppercase">Not at the same time as</span>
+                      <InfoTip label="What not at the same time as does" title="Not at the same time as">
+                        <TipDo>Pick the groups this one must never meet at the same time as.</TipDo>
+                        <TipPoint>Any group of this semester, from any set. Both groups&apos; rows show it.</TipPoint>
+                        <TipPoint>Groups nested under the one picked count too: they hold its students.</TipPoint>
+                        <TipPoint>It places nobody: <b>Goes with</b> is what ties students to a group.</TipPoint>
+                        <TipPoint>
+                          The <TipPage name="Semester plan" /> shows a clash where they meet at once, and the timetabler gets it as a
+                          constraint on the row.
+                        </TipPoint>
+                        <TipUsage
+                          when={<>Mathematics Readiness 4 takes students from TD 3, but not only from it.</>}
+                          todo={<>In <TipPill>TD-RDNS 4</TipPill>&apos;s row, pick <TipPill>TD 3</TipPill> under Not at the same time as.</>}
+                          then={<>A TD-RDNS 4 class at the same hour as TD 3, or as TD-M 3 inside it, shows as a clash.</>}
+                          other={<>Students who must be in one group of each: link the set and use <b>Goes with</b> instead.</>}
+                        />
+                      </InfoTip>
+                    </span>
+                  </th>
                   <th className="w-px whitespace-nowrap py-2 pr-2 font-semibold">
                     <span className="inline-flex items-center gap-1 normal-case">
                       <span className="uppercase">Sub-rows</span>
@@ -1319,7 +1340,7 @@ function GroupRow({
   const [label, setLabel] = useState(group.label);
   const save = useMutation({
     mutationFn: (
-      next: Partial<{ label: string; parentGroupIds: string[]; firstFor: string; parallelWith: string[]; level: string }>,
+      next: Partial<{ label: string; parentGroupIds: string[]; firstFor: string; parallelWith: string[]; level: string; notWith: string[] }>,
     ) =>
       updateGroup(group.id, {
         label: next.label ?? label,
@@ -1330,6 +1351,8 @@ function GroupRow({
         parallelWith: next.parallelWith ?? group.parallelWith,
         // Only when it is what changed: every other save leaves the level as it is.
         ...(next.level !== undefined ? { level: next.level } : {}),
+        // Likewise the groups it is kept apart from, which the server keeps on both sides.
+        ...(next.notWith !== undefined ? { notWith: next.notWith } : {}),
       }),
     onSuccess: onChanged,
   });
@@ -1401,6 +1424,50 @@ function GroupRow({
                 whenRegrouped(semesterPlan, (cell) => inGroup(cell.groupId) || added.includes(cell.groupId) || dropped.includes(cell.groupId), why),
                 { title: `Change what ${named} runs in parallel with?`, confirmLabel: "Change it" },
                 () => save.mutate({ parallelWith: ids }),
+              );
+            }}
+            options={siblings.filter((sibling) => sibling.id !== group.id).map((sibling) => ({ value: sibling.id, label: sibling.label }))}
+          />
+        </div>
+      </td>
+      {/*
+        * The groups it must never meet at the same time as (user, 18 Dec 2026): Mathematics
+        * Readiness 4 and TD 3, whose students it takes but is not tied to. Any set of the semester;
+        * kept on both groups. It places nobody; the plan shows a clash where they meet at once.
+        */}
+      <td className="py-1.5 pr-2">
+        <div className={PILL_MENU}>
+          <SelectMenu
+            label={`Groups ${group.label} is never at the same time as`}
+            multiple
+            itemNoun="group"
+            searchable={siblings.length > 12}
+            placeholder="—"
+            value={(group.notWith ?? []).filter((id) => siblings.some((sibling) => sibling.id === id)).join("\n")}
+            onChange={(next) => {
+              const ids = next.split("\n").filter(Boolean);
+              const was = group.notWith ?? [];
+              const added = ids.filter((id) => !was.includes(id));
+              const dropped = was.filter((id) => !ids.includes(id));
+              const touched = [group.id, ...added, ...dropped];
+              const why = [
+                added.length ? `${named} is never at the same time as ${labelsOf(added, siblings)}.` : "",
+                dropped.length ? `${named} may be at the same time as ${labelsOf(dropped, siblings)} again.` : "",
+              ].filter(Boolean).join(" ");
+              askPlan(
+                // Their classes, and those of groups nested under them, which hold their students.
+                whenRegrouped(
+                  semesterPlan,
+                  (cell, section) =>
+                    touched.includes(cell.groupId) ||
+                    section.places.some((place) => Object.values(place.ancestors ?? {}).flat().some((id) => touched.includes(id))),
+                  why,
+                  added.length
+                    ? "The plan shows a clash wherever their classes meet at the same time."
+                    : "The plan no longer shows a clash only for their meeting at the same time.",
+                ),
+                { title: `Change what ${named} is never at the same time as?`, confirmLabel: "Change it" },
+                () => save.mutate({ notWith: ids }),
               );
             }}
             options={siblings.filter((sibling) => sibling.id !== group.id).map((sibling) => ({ value: sibling.id, label: sibling.label }))}

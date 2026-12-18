@@ -1205,6 +1205,8 @@ class StudentDatabase:
                             "level": group.get("level") or "",
                             # The groups this one must be scheduled at the same hour as.
                             "parallelWith": _ids(group["parallel_with"]),
+                            # The groups it must never meet at the same time as (0109), kept on both.
+                            "notWith": _ids(group.get("not_with") or "[]"),
                             # The majors this group holds, each with its seats and who sits
                             # on it. Empty for a group that is one thing for everybody.
                             "majors": majors_of.get(group["id"], []),
@@ -2768,12 +2770,14 @@ class StudentDatabase:
                 went_with = _ids(row["parent_group_ids"]) or [each for each in [row["parent_group_id"]] if each]
                 parents = [parent_groups[each] for each in went_with if each in parent_groups]
                 beside = [groups[each] for each in _ids(row["parallel_with"]) if each in groups]
+                # Kept apart from groups of the same set only: the others are another semester's.
+                apart = [groups[each] for each in _ids(row.get("not_with") or "[]") if each in groups]
                 connection.execute(
                     text("""INSERT INTO scope_groups
                                 (id, scope_id, label, capacity, note, position, parent_group_id,
-                                 parallel_with, parent_group_ids, first_for, level)
+                                 parallel_with, parent_group_ids, first_for, level, not_with)
                             VALUES (:id, :scope, :label, :capacity, :note, :position, :parent,
-                                    :beside, :parents, :first_for, :level)"""),
+                                    :beside, :parents, :first_for, :level, :apart)"""),
                     {
                         "id": groups[row["id"]],
                         "scope": made,
@@ -2786,6 +2790,7 @@ class StudentDatabase:
                         "parents": json.dumps(parents),
                         "first_for": row["first_for"] or "",
                         "level": row.get("level") or "",
+                        "apart": json.dumps(apart),
                     },
                 )
                 for program, seats, position in connection.execute(
@@ -2945,8 +2950,11 @@ class StudentDatabase:
         parent_group_ids: list[str] | None = None,
         first_for: str = "",
         level: str | None = None,
+        not_with: list[str] | None = None,
     ) -> None:
-        """`level` left out (None) keeps the group's; "" clears it."""
+        """`level` left out (None) keeps the group's; "" clears it. So does `not_with`, which is kept
+        on both groups: one added here has this group added to its own list, one taken off has it
+        taken off (18 Dec 2026)."""
         parents = _parents(parent_group_ids, parent_group_id)
         with self.engine.begin() as connection:
             # As above: renaming a group onto a sibling is a refusal, not a crash.
@@ -2979,6 +2987,29 @@ class StudentDatabase:
             )
             if updated.rowcount == 0:
                 raise GroupNotFound(group_id)
+            if not_with is not None:
+                self._keep_apart(connection, group_id, _group_ids(not_with))
+
+    def _keep_apart(self, connection: Connection, group_id: str, apart: list[str]) -> None:
+        """This group kept from meeting at the same time as `apart`, and each of those from it."""
+        apart = [each for each in dict.fromkeys(apart) if each != group_id]
+        held = connection.execute(text("SELECT not_with FROM scope_groups WHERE id = :id"), {"id": group_id}).scalar()
+        before = set(_ids(held or "[]"))
+        connection.execute(
+            text("UPDATE scope_groups SET not_with = :apart WHERE id = :id"),
+            {"id": group_id, "apart": json.dumps(apart)},
+        )
+        for other in before | set(apart):
+            mine = connection.execute(text("SELECT not_with FROM scope_groups WHERE id = :id"), {"id": other}).scalar()
+            if mine is None:
+                continue
+            theirs = [each for each in _ids(mine) if each != group_id]
+            if other in apart:
+                theirs.append(group_id)
+            connection.execute(
+                text("UPDATE scope_groups SET not_with = :apart WHERE id = :id"),
+                {"id": other, "apart": json.dumps(theirs)},
+            )
 
     def delete_group(self, group_id: str) -> None:
         """Removing a group also unassigns whoever was in it — they need placing again."""

@@ -133,10 +133,11 @@ export function whenRegrouped(
   plan: Placed | null | undefined,
   reached: (cell: Cell, section: PlanSection) => boolean,
   why: string,
+  then: string = RECHECKED,
 ): PlanTouch[] {
   return placedSections(plan).flatMap((held) =>
     (held.section.cells ?? []).map(cellOf).some((cell) => reached(cell, held.section))
-      ? [touch(held, "changes", [why, RECHECKED])]
+      ? [touch(held, "changes", [why, then])]
       : [],
   );
 }

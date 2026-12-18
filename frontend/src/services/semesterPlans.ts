@@ -116,6 +116,8 @@ export type Place = {
    * TD-RDNS 4 goes with TD 4, which goes with CM A. Absent from a server older than this.
    */
   ancestors?: Record<string, string[]>;
+  /** Groups it must never meet at the same time as, set on the Group schema (18 Dec 2026). */
+  notWith?: string[];
 };
 
 /**
@@ -497,7 +499,19 @@ export function mayShareStudents(a: PlanSection, b: PlanSection): boolean {
  * places, the same room twice, and students who may be expected in both (see
  * `mayShareStudents`, which is why that one is said as "may").
  */
-export type Clash = { kind: "teacher" | "room" | "students"; with: PlanClass };
+export type Clash = { kind: "teacher" | "room" | "students" | "apart"; with: PlanClass };
+
+/**
+ * Whether the Group schema keeps two places from meeting at once (user, 18 Dec 2026: Mathematics
+ * Readiness 4 "Not at the same time as" TD 3): one's group, or a group it is nested under at any
+ * depth — TD-M 3 holds TD 3's students — is among the other's, either way round.
+ */
+export function keptApart(a: Place, b: Place): boolean {
+  const groupsOf = (place: Place) => [place.groupId, ...Object.values(place.ancestors ?? {}).flat()];
+  const ofA = groupsOf(a);
+  const ofB = groupsOf(b);
+  return (a.notWith ?? []).some((group) => ofB.includes(group)) || (b.notWith ?? []).some((group) => ofA.includes(group));
+}
 
 export function clashesOf(plan: Plan): Map<PlanClass, Clash[]> {
   const sections = new Map(plan.sections.map((section) => [section.id, section]));
@@ -525,7 +539,9 @@ export function clashesOf(plan: Plan): Map<PlanClass, Clash[]> {
         if (a.room && a.room.toLowerCase() === b.room.toLowerCase()) kinds.push("room");
         const sa = sections.get(a.sectionId);
         const sb = sections.get(b.sectionId);
-        if (sa && sb && mayShareStudents(sa, sb)) kinds.push("students");
+        // Kept apart on the Group schema: a clash of its own, said instead of "may share students".
+        if (sa && sb && sa.places.some((one) => sb.places.some((other) => keptApart(one, other)))) kinds.push("apart");
+        else if (sa && sb && mayShareStudents(sa, sb)) kinds.push("students");
         for (const kind of kinds) {
           note(a, { kind, with: b });
           note(b, { kind, with: a });

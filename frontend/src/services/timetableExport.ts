@@ -182,7 +182,9 @@ export function requestSheets(
           teacherId: section.teacherId,
           timePref: joined(section.timePref, answer?.time ?? ""),
           dayPref: joined(section.dayPref, answer?.day ?? ""),
-          constraints: [section.constraints, parallelNote(row.group, labelOfGroup), plan?.order ?? ""].filter(Boolean).join("; "),
+          constraints: [section.constraints, parallelNote(row.group, labelOfGroup), apartNote(row.group, labelOfGroup), plan?.order ?? ""]
+            .filter(Boolean)
+            .join("; "),
           weeks: plan?.weeks || section.sessionsPerWeek || section.weeks,
           duration: section.duration,
           // The class's seats, not a number typed beside them — see anticipatedOf.
@@ -595,6 +597,12 @@ export function groupLabelsOf(cards: Card[]): (groupId: string) => string {
     }
   }
   return (groupId: string) => held.get(groupId) ?? "";
+}
+
+/** "Not at the same time as TD 3", or nothing: a constraint the timetabler reads (18 Dec 2026). */
+export function apartNote(group: { notWith?: string[] }, labelOf: (groupId: string) => string): string {
+  const names = (group.notWith ?? []).map(labelOf).filter(Boolean);
+  return names.length ? `Not at the same time as ${names.join(", ")}` : "";
 }
 
 /** "In parallel with TD 2, PHIL-TD 1", or nothing. The timetabler reads it as a constraint. */

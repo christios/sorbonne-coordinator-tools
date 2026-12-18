@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   clashesOf,
+  keptApart,
   endOf,
   groupWords,
   mayShareStudents,
@@ -235,6 +236,28 @@ describe("clashes", () => {
     const found = clashesOf(plan([a, b], [first, second]));
     expect(found.get(first)?.map((clash) => clash.kind).sort()).toEqual(["room", "teacher"]);
     expect(clashesOf(plan([a, b], [first, after])).size).toBe(0);
+  });
+});
+
+describe("groups the Group schema keeps apart (18 Dec 2026)", () => {
+  // FYS: Mathematics Readiness 4 never at the same time as TD 3; TD-M 3 sits inside TD 3.
+  const td3 = at("FYS", "TD", "3");
+  const rdns4 = at("FYS", "TD-RDNS", "4", { notWith: [td3.groupId] });
+  const tdm3 = at("FYS", "TD-M", "3", { parentSetId: td3.setId, parentGroupIds: [td3.groupId], ancestors: { [td3.setId]: [td3.groupId] } });
+
+  it("keeps a group from the one it names, and from groups nested under it, either way round", () => {
+    expect(keptApart(rdns4, td3)).toBe(true);
+    expect(keptApart(td3, rdns4)).toBe(true);
+    expect(keptApart(tdm3, rdns4)).toBe(true);
+    expect(keptApart(rdns4, at("FYS", "TD", "2"))).toBe(false);
+  });
+
+  it("is a clash of its own on the plan, said instead of may share students", () => {
+    const readiness = section("r", { courseCode: "SCEN-102", programmes: ["FYS"], places: [rdns4] });
+    const tutorial = section("t", { courseCode: "MATH-008", programmes: ["FYS"], places: [tdm3] });
+    const one = lesson("r", { startsAt: "10:30", endsAt: "12:30" });
+    const other = lesson("t", { startsAt: "11:00", endsAt: "12:00" });
+    expect(clashesOf(plan([readiness, tutorial], [one, other])).get(one)?.map((clash) => clash.kind)).toEqual(["apart"]);
   });
 });
 

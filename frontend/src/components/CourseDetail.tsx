@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Ban,
   Check,
   CalendarDays,
   ChevronDown,
@@ -524,9 +525,10 @@ function GroupLinks({ row, names }: { row: SectionRow; names: SchemaNames }) {
   const goes = nested ? list(parentsOf(group)) : "";
   const parent = nested ? names.set(row.scope.parentScopeId) || "the set it is linked to" : "";
   const parallel = list(group.parallelWith ?? []);
+  const apart = list(group.notWith ?? []);
   const first = group.firstFor ? shortProgram(group.firstFor) : "";
   const level = row.scope.openToAll ? (group.level ?? "") : "";
-  if (!nested && !parallel && !first && !level) return null;
+  if (!nested && !parallel && !apart && !first && !level) return null;
   return (
     <>
       {nested ? (
@@ -546,6 +548,15 @@ function GroupLinks({ row, names }: { row: SectionRow; names: SchemaNames }) {
         <span className={`${PILL} ${TONE.plain}`} title="On the Group schema: timetabled at the same hour as these groups, so they share no students.">
           <Columns2 size={11} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 truncate">In parallel with {parallel}</span>
+        </span>
+      ) : null}
+      {apart ? (
+        <span
+          className={`${PILL} ${TONE.plain}`}
+          title="On the Group schema: never at the same time as these groups, nor as groups nested under them. The Semester plan shows a clash where they meet at once."
+        >
+          <Ban size={11} aria-hidden="true" className="shrink-0" />
+          <span className="min-w-0 truncate">Not at the same time as {apart}</span>
         </span>
       ) : null}
       {first ? (
@@ -1198,7 +1209,8 @@ export function CourseDetail({
                   </TipPoint>
                   <TipPoint>
                     Grey pills under a group&apos;s name come from the <TipPage name="Group schema" />: <b>Goes with</b>, <b>In parallel
-                    with</b>, <b>First for</b>, a shared group&apos;s level, and the set&apos;s <b>Linked to</b> on its line. Change them there.
+                    with</b>, <b>Not at the same time as</b>, <b>First for</b>, a shared group&apos;s level, and the set&apos;s <b>Linked to</b> on
+                    its line. Change them there.
                   </TipPoint>
                   <TipPoint>
                     <TipPill>2 parts</TipPill> a group taught in stretches, by more than one teacher: a numbered line for each part, and on

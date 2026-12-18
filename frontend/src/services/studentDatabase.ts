@@ -220,6 +220,8 @@ export type CatalogueGroup = {
   byMajor?: Record<string, Record<string, Section>>;
   /** The groups this one must be scheduled at the same hour as. Ids, any set of the cohort. */
   parallelWith?: string[];
+  /** Groups it must never meet at the same time as, any set of the semester; kept on both (18 Dec 2026). */
+  notWith?: string[];
   /** How many of the cohort's students sit in this group. */
   assigned: number;
   /** course id -> the section that group holds for it. */
@@ -691,6 +693,8 @@ export function updateGroup(
     parallelWith?: string[];
     /** Left out, the group keeps its level; "" clears it. */
     level?: string;
+    /** Left out, the group keeps them; the server keeps the other side in step. */
+    notWith?: string[];
   },
 ): Promise<void> {
   return send<void>(`${BASE}/groups/${groupId}`, "PATCH", input);

@@ -482,6 +482,8 @@ def _class_of(  # noqa: PLR0913 - the set, group, course, sub-row and cell a cla
                     group_id for group_id in [group["parent_group_id"]] if group_id
                 ],
                 "parallelWith": _group_ids(group["parallel_with"]),
+                # Never at the same time as these groups, nor any nested under them (18 Dec 2026).
+                "notWith": _group_ids(group.get("not_with") or "[]"),
                 "majorId": major_id,
             }
         ],

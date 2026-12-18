@@ -39,7 +39,12 @@ export type Judgement = {
   worst: "must" | "would" | null;
 };
 
-const CLASH_WORDS = { teacher: "Same teacher as", room: "Same room as", students: "May share students with" } as const;
+const CLASH_WORDS = {
+  teacher: "Same teacher as",
+  room: "Same room as",
+  students: "May share students with",
+  apart: "Group schema: not at the same time as",
+} as const;
 
 /** The date a weekday of a teaching week falls on. */
 function dateOf(plan: Pick<Plan, "weekOne" | "without">, week: number, weekday: number): string {

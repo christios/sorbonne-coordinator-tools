@@ -984,7 +984,7 @@ describe("what the Group schema says of a row's group (18 Dec 2026)", () => {
           {
             ...CATALOGUES[0].scopes[0],
             groups: CATALOGUES[0].scopes[0].groups.map((group) =>
-              group.id === "td-1" ? { ...group, parallelWith: ["opt-1"], firstFor: "PHYS - Physics" } : group,
+              group.id === "td-1" ? { ...group, parallelWith: ["opt-1"], firstFor: "PHYS - Physics", notWith: ["opt-2"] } : group,
             ),
           },
           {
@@ -1004,6 +1004,7 @@ describe("what the Group schema says of a row's group (18 Dec 2026)", () => {
     const one = await screen.findByRole("button", { name: "Edit TD 1 MATH001" });
     expect(within(one).getByText("In parallel with OPT-TD A")).toBeTruthy();
     expect(within(one).getByText("First for Physics")).toBeTruthy();
+    expect(within(one).getByText("Not at the same time as OPT-TD B")).toBeTruthy();
     expect(within(screen.getByRole("button", { name: "Edit OPT-TD A MATH001" })).getByText("Goes with TD 1, TD 2")).toBeTruthy();
     // A group of a linked set that goes with nothing: nobody can be placed in it.
     expect(within(screen.getByRole("button", { name: "Edit OPT-TD B MATH001" })).getByText("Goes with no group")).toBeTruthy();

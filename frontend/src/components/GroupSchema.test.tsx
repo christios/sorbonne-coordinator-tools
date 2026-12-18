@@ -186,6 +186,18 @@ describe("linking a set to another", () => {
     expect(within(await screen.findByRole("listbox")).getAllByRole("option").map((option) => option.textContent)).toEqual(["Not linked", "CM"]);
   });
 
+  it("keeps a group from meeting at the same time as another, any set (18 Dec 2026)", async () => {
+    vi.spyOn(database, "fetchCatalogue").mockResolvedValue(withSets(true));
+    const update = vi.spyOn(database, "updateGroup").mockResolvedValue(undefined);
+    shown();
+
+    expect(await screen.findByRole("button", { name: "What not at the same time as does" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("combobox", { name: "Groups 2 is never at the same time as" }));
+    fireEvent.click(await screen.findByRole("option", { name: "TD 3" }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith("phil-2", expect.objectContaining({ notWith: ["td-3"] })));
+  });
+
   it("says which major a group takes first", async () => {
     vi.spyOn(database, "fetchCatalogue").mockResolvedValue(withSets(true));
     const update = vi.spyOn(database, "updateGroup").mockResolvedValue(undefined);

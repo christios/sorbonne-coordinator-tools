@@ -212,6 +212,8 @@ const CLASH_LINES: Record<Clash["kind"], string> = {
   teacher: "Same teacher as",
   room: "Same room as",
   students: "May share students with",
+  // Kept apart on the Group schema (18 Dec 2026).
+  apart: "Group schema: not at the same time as",
 };
 
 /** The Semester Timetable's buttons, so the two pages' controls look alike. */

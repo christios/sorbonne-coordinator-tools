@@ -327,6 +327,17 @@ def test_a_class_says_the_groups_it_goes_with_two_links_up(client, groups, secti
     assert place["ancestors"] == {td: [td_4], cm: [cm_a]}
 
 
+def test_a_class_says_the_groups_its_group_is_never_at_the_same_time_as(client, groups, section):
+    fys = groups.cohort("FYS-apart")
+    tutorials = groups.set(fys, "TD")
+    three = groups.group(tutorials, "3")
+    readiness = groups.set(fys, "TD-RDNS")
+    four = groups.group(readiness, "4", not_with=json.dumps([three]))
+    groups.cell(four, groups.course(readiness, "scen-102", "Readiness", "TD"), "24131")
+    place = next(each for each in client.get(f"{AT}/{TERM}").json()["sections"] if each["crn"] == "24131")["places"][0]
+    assert place["notWith"] == [three]
+
+
 def internship_classes(client: TestClient) -> list[dict]:
     return [each for each in client.get(f"{AT}/{TERM}").json()["sections"] if each["courseCode"] == "SCEN-301"]
 

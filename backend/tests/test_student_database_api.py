@@ -918,6 +918,26 @@ def test_a_course_and_a_section_say_whether_they_need_a_slot_on_the_semester_pla
     assert refused.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+def test_a_group_kept_apart_from_another_is_kept_apart_on_both(client: TestClient, cohort_id: str):
+    # FYS (18 Dec 2026): Mathematics Readiness 4 never at the same time as TD 3; said once, kept on both.
+    scope_id, three = block_with_a_group(client, cohort_id)
+    four = client.post(f"/api/v1/student-database/scopes/{scope_id}/groups", json={"label": "4"}).json()["id"]
+    said = client.patch(f"/api/v1/student-database/groups/{four}", json={"label": "4", "notWith": [three]})
+    assert said.status_code == status.HTTP_200_OK, said.text
+    groups = {group["id"]: group for group in scope_of(catalogue(client, cohort_id), "TD")["groups"]}
+    assert groups[four]["notWith"] == [three]
+    assert groups[three]["notWith"] == [four]
+
+    # A save that says nothing of it (seats, a label) leaves it; taking it off one takes it off both.
+    client.patch(f"/api/v1/student-database/groups/{three}", json={"label": groups[three]["label"], "capacity": 30})
+    kept = {group["id"]: group["notWith"] for group in scope_of(catalogue(client, cohort_id), "TD")["groups"]}
+    assert kept == {three: [four], four: [three]}
+    client.patch(f"/api/v1/student-database/groups/{three}", json={"label": groups[three]["label"], "notWith": []})
+    groups = {group["id"]: group for group in scope_of(catalogue(client, cohort_id), "TD")["groups"]}
+    assert groups[four]["notWith"] == []
+    assert groups[three]["notWith"] == []
+
+
 def test_a_course_that_is_not_there_cannot_be_asked_for_anything(client: TestClient, cohort_id: str):
     response = client.patch(
         "/api/v1/student-database/courses/does-not-exist/request", json={"hours": "50"}
