@@ -159,6 +159,8 @@ export type RowChange = {
   handedOver?: boolean;
   /** The cell moved between the group's shared one and a sub-row's own. */
   regrouped?: boolean;
+  /** Whether it needs no slot on the plan, before and after (18 Dec 2026). */
+  untimed?: { from: boolean; to: boolean };
 };
 
 /** What saving a row does to the placed classes: its own, and one whose CRN it takes or shares. */
@@ -226,6 +228,13 @@ export function whenRowSaved(plan: Placed | null | undefined, change: RowChange)
       }
     }
     if (change.regrouped) says.push(`Its sub-rows change. ${RECHECKED}`);
+    if (change.untimed && change.untimed.from !== change.untimed.to) {
+      says.push(
+        change.untimed.to
+          ? "Marked as needing no slot: it leaves the classes still to place. What is placed stays on the calendar; delete it there if it does not meet."
+          : "Timetabled again: it is back among the classes still to place.",
+      );
+    }
     if (change.handedOver) says.push("A next part is added: the plan gets one more class to place for this row. What is placed stays this part's.");
     if (says.length) found.unshift(touch(at, mine, says));
   }

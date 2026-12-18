@@ -872,6 +872,22 @@ describe("each row's pill reads the Semester plan, or the course leads' weeks on
     expect(screen.queryByRole("dialog", { name: /^Save TD 2/ })).toBeNull();
   });
 
+  it("says a row whose class needs no slot is not timetabled, and its dialog says so for the row alone (18 Dec 2026)", async () => {
+    const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
+    const plan = planWith([]);
+    plan.sections = plan.sections.map((each) => (each.id === "p2" ? { ...each, untimed: true } : each));
+    showPlan(plan);
+    await screen.findAllByRole("link", { name: /Not placed yet|Not timetabled/ });
+    expect(within(rowOf("2")).getByRole("link").textContent).toBe("Not timetabled");
+    expect(pillOf("1").textContent).toBe("Not placed yet");
+
+    fireEvent.click(rowOf("1"));
+    fireEvent.click(await screen.findByRole("combobox", { name: "Whether TD 1 MATH001 is timetabled" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Not timetabled" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saveDetails).toHaveBeenCalledWith("td-1", "td-math", expect.objectContaining({ timetabled: "no" })));
+  });
+
   it("switches to the course leads' weeks, under Preferences", async () => {
     showPlan(planWith([]));
     await screen.findAllByRole("link", { name: /Not placed yet/ });

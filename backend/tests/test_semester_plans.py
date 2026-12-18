@@ -312,6 +312,27 @@ def test_one_crn_carried_by_two_cohorts_is_one_class_taught_to_both(client, grou
     assert [place["cohort"] for place in shared[0]["places"]] == ["FYS-S2", "L1-S2"]
 
 
+def internship_classes(client: TestClient) -> list[dict]:
+    return [each for each in client.get(f"{AT}/{TERM}").json()["sections"] if each["courseCode"] == "SCEN-301"]
+
+
+def test_a_class_whose_course_needs_no_slot_is_marked_and_a_section_may_differ(client, groups, section):
+    # An internship: no slot on the plan for any group of it, but group B's is timetabled after all.
+    fys = groups.cohort("FYS-untimed")
+    projects = groups.set(fys, "PRJ")
+    internship = groups.course(projects, "scen-301", "Internship", "PRJ", timetabled="no")
+    groups.cell(groups.group(projects, "A"), internship, "24500")
+    groups.cell(groups.group(projects, "B"), internship, "24501", timetabled="yes")
+    groups.group(projects, "C")
+    found = {each["groupLabel"]: each["untimed"] for each in internship_classes(client)}
+    assert found == {"PRJ A": True, "PRJ B": False, "PRJ C": True}
+    # The course timetabled again: every class of it follows but B's, which says its own.
+    groups.change("UPDATE scope_courses SET timetabled = '' WHERE id = :id", id=internship)
+    groups.change("UPDATE group_crns SET timetabled = 'no' WHERE crn = '24501'")
+    found = {each["groupLabel"]: each["untimed"] for each in internship_classes(client)}
+    assert found == {"PRJ A": False, "PRJ B": True, "PRJ C": False}
+
+
 def test_a_crn_entered_later_keeps_the_class_where_it_was_placed(client, groups, section):
     l3 = groups.cohort("L3-S2")
     lab = groups.set(l3, "TP")

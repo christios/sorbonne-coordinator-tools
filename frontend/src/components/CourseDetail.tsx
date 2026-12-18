@@ -781,6 +781,18 @@ function PlacedPill({ placed }: { placed: PlacedClass }) {
   const excused = placed.excused
     ? ` (${clockHours(placed.placed - placed.excused.hours)} placed + ${clockHours(placed.excused.hours)} that ${placed.excused.label} takes, no need to make it up)`
     : "";
+  if (placed.untimed && placed.placed <= 0.01) {
+    // Marked as needing no slot (18 Dec 2026): nothing to place, rather than "Not placed yet".
+    return (
+      <HoursMeterEmpty
+        source="plan"
+        words="Not timetabled"
+        href="#/database/plan"
+        onOpen={onOpen}
+        title={`${named}: marked as needing no slot on the Semester plan (an internship, a project, a course taught online). Its hours still count for its teacher.`}
+      />
+    );
+  }
   if (placed.placed <= 0.01) {
     return (
       <HoursMeterEmpty

@@ -13,7 +13,7 @@ the registrar's portal, a file being read — is a coroutine.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -202,6 +202,9 @@ class SectionInput(BaseModel):
     constraints: str = Field(default="", max_length=400)
     comments: str = Field(default="", max_length=400)
     retired: bool = False
+    # Whether it is given a slot on the Semester plan (18 Dec 2026): "no", "yes" (a section's own),
+    # or "" (a course timetabled, a section as its course). Left out, it stays as it is.
+    timetabled: Literal["", "yes", "no"] | None = None
 
 
 class GroupInput(BaseModel):
@@ -854,6 +857,7 @@ def update_course_request(
             time_pref=body.timePref,
             constraints=body.constraints,
             comments=body.comments,
+            timetabled=body.timetabled,
         )
     except CourseNotFound as exc:
         raise _missing(exc, "course") from exc
@@ -1070,6 +1074,7 @@ def update_section(
             constraints=body.constraints,
             comments=body.comments,
             retired=body.retired,
+            timetabled=body.timetabled,
         )
     except GroupNotFound as exc:
         raise _missing(exc, "group") from exc

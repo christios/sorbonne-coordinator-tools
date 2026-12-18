@@ -1075,6 +1075,8 @@ export type PlacedClass = {
   courseCode: string;
   group: string;
   firstOn: string;
+  /** Marked on Groups & CRNs as needing no slot (18 Dec 2026). */
+  untimed?: boolean;
 };
 
 /** One class's hours placed against the full hours it is asked, what a period took that its course needn't make up counted in. */
@@ -1096,6 +1098,7 @@ function placedClassOf(
     placed: (placed.get(section.id) ?? 0) + (cut?.hours ?? 0),
     asked: section.hours ?? 0,
     ...(cut ? { excused: { hours: cut.hours, label: cut.label, ...(cut.icon ? { icon: cut.icon } : {}) } } : {}),
+    ...(section.untimed ? { untimed: true } : {}),
   };
 }
 

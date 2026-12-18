@@ -581,6 +581,9 @@ export function SectionDialog({
    */
   const planCheck = usePlanCheck();
   const rowName = `${row.scope.code} ${row.group.label}`;
+  // Whether the row needs no slot on the plan: its own word, else its course's (18 Dec 2026).
+  const courseUntimed = (row.course.request?.timetabled ?? "") === "no";
+  const untimedBy = (own: string | undefined) => (own === "yes" ? false : own === "no" ? true : courseUntimed);
   const cellNow: Cell = { groupId: row.group.id, courseId: row.course.id, majorId: held.majorId || "", part };
   const changeOnPlan = (handedOver: boolean): PlanTouch[] => {
     if (!semesterPlan) return [];
@@ -605,6 +608,7 @@ export function SectionDialog({
       hours: { from: held.hours || course.hours, to: draft.hours.trim() || course.hours },
       duration: { from: held.duration || course.duration, to: draft.duration.trim() || course.duration },
       regrouped: majorId !== (held.majorId || ""),
+      untimed: { from: untimedBy(held.timetabled), to: untimedBy(draft.timetabled) },
       handedOver,
     });
   };
@@ -793,6 +797,33 @@ export function SectionDialog({
           Weeks
           <input aria-label={`Weeks for ${label}`} value={draft.weeks} onChange={(event) => set({ weeks: event.target.value })} placeholder="2–14" className={field} />
         </label>
+      </div>
+
+      {/*
+        * Whether it is given a slot on the Semester plan (user, 18 Dec 2026): an internship, a
+        * project, a course taught online needs none. Said on the course for its set, and here for
+        * this row alone, which may differ from its course.
+        */}
+      <div className="mt-4 grid items-end gap-4 sm:grid-cols-3">
+        <div>
+          <span className={fieldLabel}>On the Semester plan</span>
+          <div className="mt-1">
+            <SelectMenu
+              label={`Whether ${label} is timetabled`}
+              value={draft.timetabled ?? ""}
+              onChange={(timetabled) => set({ timetabled })}
+              options={[
+                { value: "", label: `As its course: ${courseUntimed ? "not timetabled" : "timetabled"}` },
+                { value: "yes", label: "Timetabled" },
+                { value: "no", label: "Not timetabled" },
+              ]}
+            />
+          </div>
+        </div>
+        <p className="text-xs text-[#667085] sm:col-span-2">
+          Not timetabled: an internship, a project, a course taught online. It needs no slot on the Semester plan; its CRN, teacher,
+          hours and students stay as they are.
+        </p>
       </div>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-4">

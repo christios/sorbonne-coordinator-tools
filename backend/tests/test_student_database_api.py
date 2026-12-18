@@ -893,6 +893,31 @@ def test_a_course_asks_for_things_of_its_own_and_the_sections_are_left_as_they_w
     assert section["constraints"] == ""
 
 
+def test_a_course_and_a_section_say_whether_they_need_a_slot_on_the_semester_plan(client: TestClient, cohort_id: str):
+    # An internship needs no slot (18 Dec 2026): said on the course for its set, and a section may differ.
+    scope_id, group_id = block_with_a_group(client, cohort_id)
+    course = client.post(f"/api/v1/student-database/scopes/{scope_id}/courses", json={"code": "SCEN-301"}).json()
+    marked = client.patch(f"/api/v1/student-database/courses/{course['id']}/request", json={"timetabled": "no"})
+    assert marked.status_code == status.HTTP_200_OK, marked.text
+    own = client.patch(
+        f"/api/v1/student-database/groups/{group_id}/courses/{course['id']}", json={"hours": "36", "timetabled": "yes"}
+    )
+    assert own.status_code == status.HTTP_200_OK, own.text
+    block = scope_of(catalogue(client, cohort_id), "TD")
+    assert block["courses"][0]["request"]["timetabled"] == "no"
+    assert block["groups"][0]["crns"][course["id"]]["timetabled"] == "yes"
+
+    # A save that says nothing of it — another dialog, an older page — leaves it as it was.
+    client.patch(f"/api/v1/student-database/courses/{course['id']}/request", json={"hours": "40"})
+    client.patch(f"/api/v1/student-database/groups/{group_id}/courses/{course['id']}", json={"hours": "30"})
+    block = scope_of(catalogue(client, cohort_id), "TD")
+    assert block["courses"][0]["request"]["timetabled"] == "no"
+    assert block["groups"][0]["crns"][course["id"]]["timetabled"] == "yes"
+
+    refused = client.patch(f"/api/v1/student-database/courses/{course['id']}/request", json={"timetabled": "maybe"})
+    assert refused.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 def test_a_course_that_is_not_there_cannot_be_asked_for_anything(client: TestClient, cohort_id: str):
     response = client.patch(
         "/api/v1/student-database/courses/does-not-exist/request", json={"hours": "50"}

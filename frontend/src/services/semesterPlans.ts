@@ -155,6 +155,11 @@ export type PlanSection = {
    * (16 Dec 2026): kept with its placements until the CRN lands somewhere or is entered again.
    */
   crnKept?: boolean;
+  /**
+   * Needs no slot (18 Dec 2026): an internship, a project, a course taught online, marked so on
+   * Groups & CRNs. Not among the classes still to place; placed anyway, it is shown like any other.
+   */
+  untimed?: boolean;
   comments: string;
   position: number;
   updatedAt: string;

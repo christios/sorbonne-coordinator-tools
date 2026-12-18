@@ -152,6 +152,16 @@ describe("what a change does to the Semester plan", () => {
       ]);
     });
 
+    it("says a placed class marked as needing no slot keeps what is placed, and one timetabled again is back to place", () => {
+      const [off] = whenRowSaved(plan, { cell: cellA, rowName: "TD-OPT A", untimed: { from: false, to: true } });
+      expect(off.says).toEqual([
+        "Marked as needing no slot: it leaves the classes still to place. What is placed stays on the calendar; delete it there if it does not meet.",
+      ]);
+      const [on] = whenRowSaved(plan, { cell: cellA, rowName: "TD-OPT A", untimed: { from: true, to: false } });
+      expect(on.says).toEqual(["Timetabled again: it is back among the classes still to place."]);
+      expect(whenRowSaved(plan, { cell: cellA, rowName: "TD-OPT A", untimed: { from: true, to: true } })).toEqual([]);
+    });
+
     it("strands the class of a part taken off or retired", () => {
       expect(whenRowSaved(plan, { cell: cellA, rowName: "TD-OPT A", removed: true })[0].effect).toBe("stranded");
     });

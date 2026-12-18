@@ -72,6 +72,21 @@ SECTION_FIELDS = (
 ALL_COHORTS = "all-cohorts"
 ALL_COHORTS_NAME = "All cohorts"
 
+#: Whether a course, or one section of it, is given a slot on the Semester plan (0108, 18 Dec
+#: 2026): "no" for an internship, a project, a course taught online; "yes", on a section only, to
+#: be timetabled where its course is not; "" for a course timetabled, a section as its course.
+TIMETABLED = ("", "yes", "no")
+
+
+def _timetabled(value: object) -> str | None:
+    """A course's or section's word on its slot, as kept; None when the caller said nothing."""
+    if value is None:
+        return None
+    said = str(value).strip().lower()
+    if said not in TIMETABLED:
+        raise ValueError(f"Say timetabled as yes, no or nothing, not {value!r}.")
+    return said
+
 
 class CohortNotFound(Exception):
     pass
@@ -2721,10 +2736,10 @@ class StudentDatabase:
                     text("""INSERT INTO scope_courses
                                 (id, scope_id, code, name, component, position, teacher_id, hours,
                                  sessions_per_week, duration, weeks, room_pref, day_pref, time_pref,
-                                 constraints, comments, anticipated)
+                                 constraints, comments, anticipated, timetabled)
                             SELECT :made, :scope, code, name, component, position, '', hours,
                                    sessions_per_week, duration, weeks, room_pref, day_pref, time_pref,
-                                   constraints, comments, anticipated
+                                   constraints, comments, anticipated, timetabled
                             FROM scope_courses WHERE id = :id"""),
                     {"made": courses[course_id], "scope": made, "id": course_id},
                 )
@@ -2852,6 +2867,10 @@ class StudentDatabase:
         """
         values = {name: _text(fields.get(name, "")) for name in SECTION_FIELDS}
         values["anticipated"] = max(0, int(fields.get("anticipated", 0) or 0))
+        # Left as it is when not said: a caller that knows nothing of it does not reset it.
+        timetabled = _timetabled(fields.get("timetabled"))
+        if timetabled is not None:
+            values["timetabled"] = "no" if timetabled == "no" else ""
         assignments = ", ".join(f"{name} = :{name}" for name in values)
         with self.engine.begin() as connection:
             scope_id = connection.execute(
@@ -3087,6 +3106,10 @@ class StudentDatabase:
         values = {name: _text(fields.get(name, "")) for name in SECTION_FIELDS}
         values["anticipated"] = max(0, int(fields.get("anticipated", 0) or 0))
         values["retired"] = bool(fields.get("retired", False))
+        # Left as it is when not said, as on the course.
+        timetabled = _timetabled(fields.get("timetabled"))
+        if timetabled is not None:
+            values["timetabled"] = timetabled
         with self.engine.begin() as connection:
             owner = connection.execute(
                 text("SELECT scope_id FROM scope_groups WHERE id = :id"), {"id": group_id}
@@ -3105,7 +3128,7 @@ class StudentDatabase:
                     # the written name away, and unchoosing leaves nobody (30 Nov 2026).
                     "teacher = CASE WHEN :teacher_id <> '' OR group_crns.teacher_id <> '' THEN '' "
                     "ELSE group_crns.teacher END",
-                    *(f"{name} = :{name}" for name in (*SECTION_FIELDS, "anticipated", "retired")),
+                    *(f"{name} = :{name}" for name in values),
                 ]
             )
             connection.execute(
@@ -3966,6 +3989,8 @@ def _request(row) -> dict[str, Any]:
         "timePref": row["time_pref"],
         "constraints": row["constraints"],
         "comments": row["comments"],
+        # "no": needs no slot on the Semester plan; "yes" (a section only): has one where its course has not.
+        "timetabled": row["timetabled"],
     }
 
 

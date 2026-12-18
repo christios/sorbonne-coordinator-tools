@@ -85,6 +85,12 @@ export type Request = {
   timePref: string;
   constraints: string;
   comments: string;
+  /**
+   * A slot on the Semester plan (18 Dec 2026): "no" for an internship, a project, a course taught
+   * online; "yes", on a section only, timetabled where its course is not; "" for a course
+   * timetabled, a section as its course.
+   */
+  timetabled: string;
 };
 
 export const EMPTY_REQUEST: Request = {
@@ -99,6 +105,7 @@ export const EMPTY_REQUEST: Request = {
   timePref: "",
   constraints: "",
   comments: "",
+  timetabled: "",
 };
 
 /**

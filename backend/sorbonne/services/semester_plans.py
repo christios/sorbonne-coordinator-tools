@@ -48,7 +48,7 @@ OWN = ("weekday", "startsAt", "endsAt", "room", "teacherName")
 # the ones kept as JSON.
 _FOLLOWED = (
     "crn", "course_code", "title", "component", "group_label", "teacher_name", "teacher_id", "hours", "hours_said",
-    "duration", "comments", "position",
+    "duration", "comments", "position", "untimed",
 )
 _JSON = ("programmes", "cells", "places")
 _TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -264,11 +264,22 @@ def _section(row: Any, names: dict[str, str]) -> dict[str, Any]:
         "cells": json.loads(row["cells"] or "[]"),
         # Placed on the calendar, and no longer on Groups & CRNs: it waits to be taken off.
         "gone": bool(row["gone_at"]),
+        # An internship, a project, a course taught online: no slot to find for it (18 Dec 2026).
+        "untimed": bool(row["untimed"]),
         "comments": row["comments"],
         "position": row["position"],
         "updatedAt": row["updated_at"],
         "updatedBy": names.get(row["updated_by"], row["updated_by"]),
     }
+
+
+def _untimed(cell: Any | None, course: Any) -> bool:
+    """Whether a class needs no slot on the plan: its section's own "yes" or "no", else its course's
+    "no" (user, 18 Dec 2026: on the course for its set, and on a row, which may differ)."""
+    own = str((cell or {}).get("timetabled") or "").strip().lower()
+    if own in ("yes", "no"):
+        return own == "no"
+    return str(course.get("timetabled") or "").strip().lower() == "no"
 
 
 def _number(value: object) -> float | None:
@@ -426,6 +437,8 @@ def _class_of(  # noqa: PLR0913 - the set, group, course, sub-row and cell a cla
         "hours_said": hours_said,
         "duration": duration,
         "comments": str(asked["comments"] or "").strip()[:2000],
+        # Needs no slot (0108, 18 Dec 2026): the section's own word, else its course's.
+        "untimed": _untimed(cell, course),
         "cells": [f"{group['id']}|{course['id']}|{major_id}|{(cell or {}).get('part') or 1}"],
         "places": [
             {
@@ -1087,10 +1100,10 @@ class PlanStore:
                 connection.execute(
                     text("""INSERT INTO plan_sections (id, term_code, crn, course_code, title, component, programmes,
                                 group_label, teacher_name, teacher_id, hours, hours_said, duration, comments, position,
-                                cells, places, updated_at)
+                                untimed, cells, places, updated_at)
                             VALUES (:id, :term, :crn, :course_code, :title, :component, :programmes, :group_label,
                                 :teacher_name, :teacher_id, :hours, :hours_said, :duration, :comments, :position,
-                                :cells, :places, :at)"""),
+                                :untimed, :cells, :places, :at)"""),
                     {**values, "id": str(uuid.uuid4())},
                 )
                 continue
@@ -1107,8 +1120,8 @@ class PlanStore:
                                 component = :component, programmes = :programmes, group_label = :group_label,
                                 teacher_name = :teacher_name, teacher_id = :teacher_id, hours = :hours,
                                 hours_said = :hours_said,
-                                duration = :duration, comments = :comments, position = :position, cells = :cells,
-                                places = :places, gone_at = '', updated_at = :at
+                                duration = :duration, comments = :comments, position = :position, untimed = :untimed,
+                                cells = :cells, places = :places, gone_at = '', updated_at = :at
                             WHERE id = :id"""),
                     {**values, "id": row["id"]},
                 )

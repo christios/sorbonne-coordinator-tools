@@ -71,7 +71,7 @@ export function CourseRequestDialog({
           <button
             type="button"
             // Everything but the hours and the session length, which are set on the plan.
-            onClick={() => setDraft({ ...EMPTY_REQUEST, hours: draft.hours, duration: draft.duration })}
+            onClick={() => setDraft({ ...EMPTY_REQUEST, hours: draft.hours, duration: draft.duration, timetabled: draft.timetabled })}
             className="mr-auto text-sm font-semibold text-[#667085] hover:text-[#344054]"
           >
             Clear it
@@ -102,6 +102,23 @@ export function CourseRequestDialog({
       <p className="mb-3 text-xs text-[#667085]">
         Hours and session length: set them at the top of the course&rsquo;s plan, above.
       </p>
+      {/* No slot on the Semester plan for any group of it (user, 18 Dec 2026); a row may still say otherwise. */}
+      <label className="mb-4 flex items-start gap-2 rounded-md border border-[#e4e8ef] bg-[#fbfcfe] px-3 py-2.5 text-sm text-[#344054]">
+        <input
+          type="checkbox"
+          aria-label={`${title} is not timetabled`}
+          checked={draft.timetabled === "no"}
+          onChange={(event) => set({ timetabled: event.target.checked ? "no" : "" })}
+          className="mt-0.5"
+        />
+        <span>
+          <span className="font-semibold">Not timetabled</span>
+          <span className="block text-xs text-[#667085]">
+            An internship, a project, a course taught online: no slot on the Semester plan for any group of it. Its CRNs, teachers, hours and
+            students stay as they are. A row can still say otherwise in its own dialog.
+          </span>
+        </span>
+      </label>
       <div className="grid gap-4 sm:grid-cols-3">
         <label className={`${fieldLabel} sm:col-span-2`}>
           Weeks and sessions per week
@@ -602,11 +619,15 @@ function CrnFiguresDialog({
  * Every class a set's course is on the Semester plan, with what each says of its own: a row with
  * no section yet is a class too, following the course in everything; a retired part is none.
  */
-function classesOf(set: CardSet): { cell: Cell; rowName: string; hours: string; duration: string; teacher: string }[] {
+function classesOf(
+  set: CardSet,
+): { cell: Cell; rowName: string; hours: string; duration: string; teacher: string; timetabled: string }[] {
   return set.rows.filter(teaches).flatMap((row) => {
     const rowName = `${set.scope.code} ${row.group.label}`;
     if (!row.section) {
-      return [{ cell: { groupId: row.group.id, courseId: row.course.id, majorId: "", part: 1 }, rowName, hours: "", duration: "", teacher: "" }];
+      return [
+        { cell: { groupId: row.group.id, courseId: row.course.id, majorId: "", part: 1 }, rowName, hours: "", duration: "", teacher: "", timetabled: "" },
+      ];
     }
     return rowsPerPart(row).flatMap((each) => {
       const part = each.section;
@@ -618,6 +639,7 @@ function classesOf(set: CardSet): { cell: Cell; rowName: string; hours: string; 
           hours: part.hours.trim(),
           duration: part.duration.trim(),
           teacher: part.teacherId || part.teacher.trim(),
+          timetabled: part.timetabled ?? "",
         },
       ];
     });
@@ -632,8 +654,8 @@ function classesOf(set: CardSet): { cell: Cell; rowName: string; hours: string; 
 function courseOnPlan(
   plan: Pick<Plan, "sections" | "classes"> | null | undefined,
   set: CardSet,
-  from: Pick<Request, "hours" | "duration" | "teacherId">,
-  to: Pick<Request, "hours" | "duration" | "teacherId">,
+  from: Pick<Request, "hours" | "duration" | "teacherId" | "timetabled">,
+  to: Pick<Request, "hours" | "duration" | "teacherId" | "timetabled">,
   nameOf: (teacherId: string) => string = () => "",
 ): PlanTouch[] {
   return whenRowsSaved(
@@ -644,6 +666,8 @@ function courseOnPlan(
       hours: each.hours ? undefined : { from: from.hours.trim(), to: to.hours.trim() },
       duration: each.duration ? undefined : { from: from.duration.trim(), to: to.duration.trim() },
       teacher: each.teacher || from.teacherId === to.teacherId ? undefined : { from: nameOf(from.teacherId), to: nameOf(to.teacherId) },
+      // A row saying its own "yes" or "no" does not follow its course.
+      untimed: each.timetabled ? undefined : { from: from.timetabled === "no", to: to.timetabled === "no" },
     })),
   );
 }

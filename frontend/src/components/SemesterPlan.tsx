@@ -161,7 +161,7 @@ const CLASS_OWN = new Set(CLASS_COLUMNS.map((each) => each.id));
 /** The languages: a set open to every cohort is taught across them all, and no cohort, major or programme filter leaves them out. */
 const acrossAll = (row: PlanRow) => row.section.places.some((place) => place.openToAll);
 
-type TrayShow = "to-place" | "placed" | "over" | "no-teacher" | "no-crn" | "clashes" | "constraints" | "wishes" | "off-plan";
+type TrayShow = "to-place" | "placed" | "over" | "no-teacher" | "no-crn" | "clashes" | "constraints" | "wishes" | "off-plan" | "untimed";
 type TraySort = "groups" | "course" | "left" | "teacher" | "cohort";
 
 const TRAY_SHOW: { value: TrayShow; label: string }[] = [
@@ -178,6 +178,8 @@ const TRAY_SHOW: { value: TrayShow; label: string }[] = [
   { value: "wishes", label: "Breaks a preference" },
   // Placed in other weeks, or for other hours a week, than its course's plan says.
   { value: "off-plan", label: "Off the course plan" },
+  // Marked on Groups & CRNs as needing no slot: an internship, a project, online (18 Dec 2026).
+  { value: "untimed", label: "Not timetabled" },
 ];
 const TRAY_SORT: { value: TraySort; label: string }[] = [
   // Groups & CRNs' own order: cohort, set, group, course.
@@ -878,7 +880,9 @@ export function SemesterPlan({
   // The hours a class is to have placed: Groups & CRNs', less what a period takes that its course needn't make up.
   const hoursAsked = (section: PlanSection) => (section.hours ? Math.max(0, section.hours - (excusedCuts.get(section.id)?.hours ?? 0)) : 0);
   const hoursLeft = (section: PlanSection) => hoursAsked(section) - (placed.get(section.id) ?? 0);
-  const stillToPlace = (section: PlanSection) => hoursLeft(section) > 0.01 || (!section.hours && !placed.get(section.id));
+  // A class marked as needing no slot is never still to place, nor counted as placed (18 Dec 2026).
+  const stillToPlace = (section: PlanSection) =>
+    !section.untimed && (hoursLeft(section) > 0.01 || (!section.hours && !placed.get(section.id)));
   const trayWords = traySearch.trim().toLowerCase();
   const trayFound = (section: PlanSection) =>
     !trayWords ||
@@ -890,7 +894,7 @@ export function SemesterPlan({
     show === "to-place"
       ? stillToPlace(section)
       : show === "placed"
-        ? !stillToPlace(section)
+        ? !section.untimed && !stillToPlace(section)
         : show === "over"
           ? hoursAsked(section) > 0 && hoursLeft(section) < -0.01
           : show === "no-teacher"
@@ -899,6 +903,8 @@ export function SemesterPlan({
             ? !section.crn
             : show === "off-plan"
               ? drift.has(section.id)
+              : show === "untimed"
+                ? Boolean(section.untimed)
               : show === "clashes"
                 ? clashWeeks.has(section.id)
                 : show === "constraints"
@@ -1425,6 +1431,12 @@ export function SemesterPlan({
                           no preferences
                         </span>
                       ) : null}
+                      {section.untimed && !doneHours ? (
+                        // No slot to find: said where its hours would be, not a bar at nought.
+                        <p className="mt-1 text-xs text-[#667085]" title="Marked on Groups & CRNs as needing no slot: an internship, a project, a course taught online. It can still be placed, should it meet after all.">
+                          Not timetabled{asked ? <> · <ClockHours hours={asked} /></> : null}
+                        </p>
+                      ) : (
                       <div className="mt-1 flex items-center gap-2">
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#eef1f5]">
                           <div className={`h-full ${over ? "bg-[#d92d20]" : share >= 1 ? "bg-[#2f6b3d]" : "bg-[#1f4e79]"}`} style={{ width: `${share * 100}%` }} />
@@ -1453,6 +1465,7 @@ export function SemesterPlan({
                           ) : null}
                         </span>
                       </div>
+                      )}
                     </div>
                     <button
                       type="button"
