@@ -515,6 +515,24 @@ def test_a_nested_group_with_no_sub_rows_is_for_the_majors_of_the_groups_it_goes
     assert majors["ALL 1"] == ["MATH", "PHYS"]
 
 
+def test_the_slots_say_each_weekly_class_once_and_how_many_start_in_each_slot(client, section):
+    """Lama's Claude found no slots in the plan, which is far too large to read whole (18 Dec 2026)."""
+    place(client, section, weeks=[1, 2, 3, 5, 6])
+    slots = client.get(f"{AT}/{TERM}/slots").json()
+    assert slots["semester"] == "Semester 2 2026-27"
+    row = dict(zip(slots["columns"], slots["slots"][0], strict=True))
+    assert row["day"] == "Tue"
+    assert (row["start"], row["end"], row["course"], row["crn"]) == ("08:30", "10:00", "MATH-002", "22229")
+    assert (row["group"], row["teacher"], row["room"], row["weeks"]) == ("CM A", "Bilal Maaz", "5.111", "1–3, 5–6")
+    assert row["cohorts"] == "FYS-S2"
+    assert slots["perSlot"] == {"Tue 08:30": 1}
+    assert slots["notYetPlaced"]["rows"] == []
+    # Narrowed: by day, as "tuesday" or "Tue"; nothing on Wednesday.
+    assert len(client.get(f"{AT}/{TERM}/slots", params={"day": "tuesday"}).json()["slots"]) == 1
+    assert client.get(f"{AT}/{TERM}/slots", params={"day": "Wed"}).json()["slots"] == []
+    assert client.get(f"{AT}/{TERM}/slots", params={"teacher": "maaz"}).json()["perDay"] == {"Tue": 1}
+
+
 def test_an_unlinked_set_is_for_everybody_whatever_its_groups_went_with(client, groups, section):
     """FYS TD-RDNS unlinked from TD kept group 4's old TD 4, and read as physics' alone (18 Dec 2026)."""
     groups.change("UPDATE student_cohorts SET major_codes = :m WHERE id = 'plan-test-FYS-S2'", m='["MATH", "PHYS"]')

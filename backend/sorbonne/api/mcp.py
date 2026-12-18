@@ -37,13 +37,23 @@ UNREADABLE = ("/api/v1/auth", "/api/v1/dev")
 INSTRUCTIONS = """\
 SCEN Coordinator Tools is the planning application of the Department of Sciences and \
 Engineering (SCEN) at Sorbonne University Abu Dhabi. It holds the department's semesters, \
-cohorts (Foundation Year and Licence 1-3), group sets and groups, the courses and CRNs \
-(sections) the registrar's portal publishes and their dated classes, teachers and their \
-hours, rooms, class changes, and timesheets.
+cohorts (Foundation Year and Licence 1-3), their group sets and groups (the Group schema), \
+the courses and CRNs (sections) of each semester with their teachers and hours (Groups & \
+CRNs), the Semester plan (the department's own timetable of a semester, made before the \
+registrar books it, with saved and automatic versions), the registrar's portal lists and \
+dated classes, teachers' timetable preferences (stored as "wishes"), course plans, \
+teaching loads and hour reductions, part-time requisitions, rooms, class changes, and \
+timesheets.
 
 Use find_endpoints to see what can be read (search with a word or two: "cohort", "crn", \
-"teacher hours", "room"), then read with the path and query it lists. Everything is \
-read-only. Students appear by ID only: the server holds no student names or e-mails."""
+"semester plan slots", "teacher hours", "preferences", "room"), then read with the path and \
+query it lists. For when classes meet on the Semester plan, read \
+/api/v1/plans/{term_code}/slots (term codes from /api/v1/plans; 262720 is Semester 2 \
+2026-27): the full plan is too large to read whole. Everything is read-only. Students \
+appear by ID only: the server holds no student names or e-mails."""
+
+#: Words people use for what the application calls otherwise: timetable preferences are wishes.
+ALSO = {"preference": "wish"}
 
 TOOLS = [
     {
@@ -91,9 +101,17 @@ def _text(text: str, *, error: bool = False) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": text}], "isError": error}
 
 
+def _matches(line: str, word: str) -> bool:
+    """A word, its singular ("slots": "slot"), or what the application calls it instead."""
+    stem = word[:-1] if len(word) > 3 and word.endswith("s") else word  # noqa: PLR2004 - "bus", not "bu"
+    return any(each in line for each in (word, stem, ALSO.get(word, word), ALSO.get(stem, stem)))
+
+
 def _endpoints(request: Request, search: str) -> str:
+    """Every readable path whose line has any of the words, those with the most first (18 Dec 2026: all
+    of them used to be needed, so "semester plan slots" found nothing)."""
     words = [word for word in search.casefold().split() if word]
-    lines = []
+    lines: list[tuple[int, str]] = []
     for path, operations in sorted(request.app.openapi().get("paths", {}).items()):
         get = operations.get("get")
         if get is None or not path.startswith("/api/v1/") or path.startswith(UNREADABLE):
@@ -105,11 +123,12 @@ def _endpoints(request: Request, search: str) -> str:
             if param.get("in") == "query"
         ]
         line = f"GET {path} — {about}" + (f" (query: {', '.join(params)})" if params else "")
-        if all(word in line.casefold() for word in words):
-            lines.append(line)
+        found = sum(_matches(line.casefold(), word) for word in words)
+        if found or not words:
+            lines.append((found, line))
     if not lines:
-        return "Nothing matches that. Try fewer or other words, or leave the search empty."
-    return "\n".join(lines)
+        return "Nothing matches that. Try other words, or leave the search empty."
+    return "\n".join(line for _, line in sorted(lines, key=lambda each: -each[0]))
 
 
 async def _read(request: Request, path: str, query: dict[str, Any]) -> dict[str, Any]:

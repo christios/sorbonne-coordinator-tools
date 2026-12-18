@@ -208,6 +208,12 @@ def test_a_coordinator_allows_claude_and_it_reads_as_them_and_changes_nothing(cl
 
     found = _mcp(client, key, "tools/call", {"name": "find_endpoints", "arguments": {"search": "rooms"}})
     assert "GET /api/v1/rooms" in found.json()["result"]["content"][0]["text"]
+    # Any of the words will do, the best match first; "preferences" finds the wishes (18 Dec 2026).
+    slots = _mcp(client, key, "tools/call", {"name": "find_endpoints", "arguments": {"search": "semester plan slots"}})
+    first_two = slots.json()["result"]["content"][0]["text"].split("\n")[:2]
+    assert any(line.startswith("GET /api/v1/plans/{term_code}/slots") for line in first_two)
+    wishes = _mcp(client, key, "tools/call", {"name": "find_endpoints", "arguments": {"search": "preferences"}})
+    assert "/wishes" in wishes.json()["result"]["content"][0]["text"]
     read = _mcp(client, key, "tools/call", {"name": "read", "arguments": {"path": "/api/v1/rooms"}}).json()
     assert read["result"]["isError"] is False, read
     # Signing in and keys are not Claude's to read.

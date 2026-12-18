@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from sorbonne.config import config
 from sorbonne.services.engine import engine_for
+from sorbonne.services.plan_slots import slots_of
 from sorbonne.services.plan_versions import NotYours, PlanVersions, VersionNotFound
 from sorbonne.services.semester_plans import InvalidPlan, PlanConflict, PlanNotFound, PlanStore
 
@@ -155,6 +156,9 @@ class ChangeInput(BaseModel):
 
 @router.get("")
 def list_plans(plans: PlanStore = Depends(get_plans)) -> dict[str, Any]:
+    """Semester plans, the department's own timetable of each semester: term codes and names.
+
+    Made before the registrar books the semester. Read a semester's slots with /plans/{term_code}/slots."""
     return {"plans": plans.plans()}
 
 
@@ -168,6 +172,9 @@ def create_plan(body: PlanInput, request: Request, plans: PlanStore = Depends(ge
 
 @router.get("/{term_code}")
 def read_plan(term_code: str, plans: PlanStore = Depends(get_plans)) -> dict[str, Any]:
+    """Semester plan in full, every dated class of every week: very large, read /plans/{term_code}/slots instead.
+
+    As its calendar draws it, with the classes still to place and the semester's settings."""
     try:
         return plans.plan(term_code)
     except PlanNotFound as exc:
@@ -277,12 +284,42 @@ def remove_class(  # noqa: PLR0913 - which class, which part of the series, its 
 # plans, or kept automatically. Viewed read-only, in the plan's own shape; never put back.
 
 
+@router.get("/{term_code}/slots")
+def read_slots(  # noqa: PLR0913 - one query parameter per way of narrowing
+    term_code: str,
+    request: Request,
+    cohort: str = "",
+    course: str = "",
+    teacher: str = "",
+    day: str = "",
+    room: str = "",
+    version: str = "",
+    plans: PlanStore = Depends(get_plans),
+    versions: PlanVersions = Depends(get_versions),
+) -> dict[str, Any]:
+    """Semester plan timetable slots: when and where each class meets, how many per slot, what is still to place.
+
+    One row per weekly class (day, start, end, course, type, group, CRN, teacher, room, weeks, moved
+    weeks). Narrow by cohort, course, teacher, day or room; `version` reads a saved or automatic
+    version of the plan instead of the live one."""
+    try:
+        plan = (
+            versions.version(term_code, version, viewer=_actor(request), admin=_admin(request))
+            if version
+            else plans.plan(term_code)
+        )
+    except (PlanNotFound, VersionNotFound) as exc:
+        raise _refused(exc) from exc
+    return slots_of(plan, cohort=cohort, course=course, teacher=teacher, day=day, room=room)
+
+
 class VersionInput(BaseModel):
     name: str = Field(max_length=200)
 
 
 @router.get("/{term_code}/versions")
 def list_versions(term_code: str, request: Request, versions: PlanVersions = Depends(get_versions)) -> dict[str, Any]:
+    """Semester plan versions, saved by name or kept automatically: when, by whom, how many classes."""
     try:
         return {"versions": versions.versions(term_code, viewer=_actor(request), admin=_admin(request))}
     except PlanNotFound as exc:
@@ -303,8 +340,10 @@ def save_version(
 def read_version(
     term_code: str, version_id: str, request: Request, versions: PlanVersions = Depends(get_versions)
 ) -> dict[str, Any]:
-    """The version as the calendar reads a plan, with `version` (what it is) and `catalogues` (its
-    Groups & CRNs as the cards read them, for the brief and the workbook)."""
+    """Semester plan version in full: very large, read /plans/{term_code}/slots?version=… for its slots.
+
+    As the calendar reads a plan, with `version` (what it is) and `catalogues` (its Groups & CRNs as
+    the cards read them, for the brief and the workbook)."""
     try:
         return versions.version(term_code, version_id, viewer=_actor(request), admin=_admin(request))
     except VersionNotFound as exc:
