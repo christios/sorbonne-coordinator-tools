@@ -904,8 +904,11 @@ export function CourseDetail({
   coursePlanTerm = "",
   coursePlanWeeks = [],
   placedFrom = null,
+  semesterPlan = null,
 }: {
   card: Card;
+  /** The card's semester's Semester plan, whichever the pills read: a row's dialog says what a change does to it. */
+  semesterPlan?: Pick<Plan, "sections" | "classes"> | null;
   /**
    * The Semester plan, when the page reads each set's hours from it rather than from the leads'
    * weeks (17 Dec 2026), against the full hours asked, with what a period took that the course
@@ -1364,6 +1367,7 @@ export function CourseDetail({
           row={editing}
           teachers={teachers}
           portal={portal}
+          semesterPlan={semesterPlan}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

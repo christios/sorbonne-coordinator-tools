@@ -13,7 +13,7 @@ import { SectionTimetable } from "@/components/SectionTimetable";
 import { TimetablesButton } from "@/components/TimetablesButton";
 import { buildCards, rowsPerPart, teaches, type Card as CourseCard, type CardSet } from "@/services/courseCards";
 import { fetchCoursePlans, type NotMadeUpCut } from "@/services/coursePlans";
-import type { Plan } from "@/services/semesterPlans";
+import { fetchPlan, type Plan } from "@/services/semesterPlans";
 import { filled } from "@/services/courseRequest";
 import {
   fetchActiveCourses,
@@ -150,7 +150,18 @@ export function CourseRecord({
   const refreshPlan = () => {
     void client.invalidateQueries({ queryKey: ["course-cards"] });
     void client.invalidateQueries({ queryKey: ["course-plans"] });
+    void client.invalidateQueries({ queryKey: ["plan"] });
   };
+  /*
+   * The semester's Semester plan, so a change to the course's hours says first what it does to the
+   * classes placed there (18 Dec 2026). A semester with none asks nothing.
+   */
+  const semesterPlan = useQuery({
+    queryKey: ["plan", planTerm],
+    queryFn: () => fetchPlan(planTerm),
+    enabled: open && Boolean(planTerm),
+    retry: false,
+  });
   const plans = useQuery({
     queryKey: ["course-plans", planTerm],
     queryFn: () => fetchCoursePlans(planTerm),
@@ -248,6 +259,7 @@ export function CourseRecord({
                       return several && card ? `${card.cohortName} · ${set.scope.code}` : set.scope.code;
                     }}
                     plan={plan}
+                    semesterPlan={semesterPlan.data ?? null}
                     onSaved={refreshPlan}
                     onAsk={(set) => {
                       const card = inSemester.find((each) => each.sets.includes(set));
@@ -286,6 +298,8 @@ export function CourseRecord({
               description={`What ${asking.card.name || code} asks of the timetable for every ${asking.set.scope.code} section of it, in ${asking.card.cohortName}, ${asking.card.termName || "this semester"}.`}
               held={asking.set.course.request}
               teachers={teachers.data ?? []}
+              courseSet={asking.set}
+              semesterPlan={semesterPlan.data ?? null}
               onClose={() => setAsking(null)}
               onSaved={() => {
                 setAsking(null);

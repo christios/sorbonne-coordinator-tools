@@ -4,10 +4,13 @@ import { useState } from "react";
 
 import { InfoTip, TipButton, TipDo, TipPill, TipPoint, TipUsage } from "@/components/InfoTip";
 import { Modal } from "@/components/Modal";
+import { usePlanCheck } from "@/components/usePlanCheck";
 import { SelectMenu } from "@/components/SelectMenu";
 import { COMPONENT_WORDS, componentOf, figure, type CoursePlan } from "@/services/coursePlans";
 import { rowsPerPart, teaches, type CardSet, type SectionRow } from "@/services/courseCards";
 import { isSilent, preferences, spread } from "@/services/courseRequest";
+import { merged, whenRowsSaved, type Cell, type PlanTouch } from "@/services/planImpact";
+import type { Plan } from "@/services/semesterPlans";
 import type { ActiveTeacher } from "@/services/portalLists";
 import { EMPTY_REQUEST, updateCourseRequest, updateSection, type Request, type SectionPart } from "@/services/studentDatabase";
 
@@ -31,6 +34,8 @@ export function CourseRequestDialog({
   description,
   held,
   teachers,
+  courseSet,
+  semesterPlan = null,
   onClose,
   onSaved,
 }: {
@@ -39,6 +44,9 @@ export function CourseRequestDialog({
   description: string;
   held: Request;
   teachers: ActiveTeacher[];
+  /** The set the course is asked for, and the semester's plan: saving says first what it changes there. */
+  courseSet?: CardSet;
+  semesterPlan?: Pick<Plan, "sections" | "classes"> | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -48,6 +56,8 @@ export function CourseRequestDialog({
     mutationFn: () => updateCourseRequest(courseId, draft),
     onSuccess: onSaved,
   });
+  const planCheck = usePlanCheck();
+  const nameOf = (teacherId: string) => teachers.find((teacher) => teacher.id === teacherId)?.fullName ?? "";
 
   return (
     <Modal
@@ -72,11 +82,18 @@ export function CourseRequestDialog({
           <button
             type="button"
             disabled={save.isPending}
-            onClick={() => save.mutate()}
+            onClick={() =>
+              planCheck.check(
+                courseSet ? courseOnPlan(semesterPlan, courseSet, held, draft, nameOf) : [],
+                { title: `Save ${title}?`, confirmLabel: "Save" },
+                () => save.mutate(),
+              )
+            }
             className="rounded-md bg-[#1f4e79] px-4 py-2 text-sm font-semibold text-white disabled:bg-[#9ba8b5]"
           >
             {save.isPending ? "Saving…" : "Save"}
           </button>
+          {planCheck.dialog}
         </div>
       }
     >
@@ -256,12 +273,15 @@ function same(one: string, other: string): boolean {
 export function CourseHours({
   sets,
   plan,
+  semesterPlan = null,
   onSaved,
   onAsk,
   labelOf = (each) => each.scope.code,
 }: {
   sets: CardSet[];
   plan: CoursePlan | null | undefined;
+  /** The semester's Semester plan: saving says first what it changes there (18 Dec 2026). */
+  semesterPlan?: Pick<Plan, "sections" | "classes"> | null;
   onSaved: () => void;
   /** What else a set asks of the timetable: its weeks, rooms and days, in the course's dialog. */
   onAsk?: (set: CardSet) => void;
@@ -289,6 +309,7 @@ export function CourseHours({
       ),
     onSuccess: onSaved,
   });
+  const planCheck = usePlanCheck();
   const small = "block w-full rounded-md border border-[#cbd5e1] px-2 py-1.5 text-sm tabular-nums";
   // Columns: the set, its hours, its session length; the buttons and the plan's reading under them.
   const grid = "grid grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] items-center gap-x-2";
@@ -395,11 +416,26 @@ export function CourseHours({
           <button
             type="button"
             disabled={!changed.length || save.isPending}
-            onClick={() => save.mutate()}
+            onClick={() =>
+              planCheck.check(
+                merged(
+                  changed.flatMap((each) =>
+                    courseOnPlan(semesterPlan, each, each.course.request, {
+                      ...each.course.request,
+                      hours: draft[each.course.id].hours.trim(),
+                      duration: draft[each.course.id].duration.trim(),
+                    }),
+                  ),
+                ),
+                { title: "Save the hours?", confirmLabel: "Save the hours" },
+                () => save.mutate(),
+              )
+            }
             className="rounded-md bg-[#1f4e79] px-3 py-1.5 text-sm font-semibold text-white disabled:bg-[#9ba8b5]"
           >
             {save.isPending ? "Saving…" : "Save the hours"}
           </button>
+          {planCheck.dialog}
         </div>
       </div>
       {showing ? (
@@ -408,6 +444,7 @@ export function CourseHours({
           name={nameOf(showing)}
           sections={sectionsOf(showing)}
           course={{ hours: showing.course.request.hours.trim(), duration: showing.course.request.duration.trim() }}
+          semesterPlan={semesterPlan}
           onClose={() => setCrnsOf("")}
           onSaved={() => {
             setCrnsOf("");
@@ -427,6 +464,7 @@ function CrnFiguresDialog({
   name,
   sections,
   course,
+  semesterPlan = null,
   onClose,
   onSaved,
 }: {
@@ -434,12 +472,14 @@ function CrnFiguresDialog({
   sections: HeldSection[];
   /** The course's own figures for the set, as saved: what an empty box follows. */
   course: Figures;
+  semesterPlan?: Pick<Plan, "sections" | "classes"> | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [draft, setDraft] = useState<Record<string, Figures>>(() =>
     Object.fromEntries(sections.map((entry) => [entry.key, { hours: entry.section.hours, duration: entry.section.duration }])),
   );
+  const planCheck = usePlanCheck();
   const changed = sections.filter(
     (entry) => draft[entry.key] && (draft[entry.key].hours.trim() !== entry.section.hours || draft[entry.key].duration.trim() !== entry.section.duration),
   );
@@ -477,11 +517,26 @@ function CrnFiguresDialog({
           <button
             type="button"
             disabled={!changed.length || save.isPending}
-            onClick={() => save.mutate()}
+            onClick={() =>
+              planCheck.check(
+                whenRowsSaved(
+                  semesterPlan,
+                  changed.map((entry) => ({
+                    cell: { groupId: entry.row.group.id, courseId: entry.row.course.id, majorId: entry.section.majorId || "", part: entry.section.part || 1 },
+                    rowName: entry.label,
+                    hours: { from: entry.section.hours.trim() || course.hours, to: draft[entry.key].hours.trim() || course.hours },
+                    duration: { from: entry.section.duration.trim() || course.duration, to: draft[entry.key].duration.trim() || course.duration },
+                  })),
+                ),
+                { title: `Save the CRNs of ${name}?`, confirmLabel: "Save the CRNs" },
+                () => save.mutate(),
+              )
+            }
             className="rounded-md bg-[#1f4e79] px-3 py-1.5 text-sm font-semibold text-white disabled:bg-[#9ba8b5]"
           >
             {save.isPending ? "Saving…" : "Save the CRNs"}
           </button>
+          {planCheck.dialog}
         </div>
       }
     >
@@ -540,5 +595,55 @@ function CrnFiguresDialog({
         })}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Every class a set's course is on the Semester plan, with what each says of its own: a row with
+ * no section yet is a class too, following the course in everything; a retired part is none.
+ */
+function classesOf(set: CardSet): { cell: Cell; rowName: string; hours: string; duration: string; teacher: string }[] {
+  return set.rows.filter(teaches).flatMap((row) => {
+    const rowName = `${set.scope.code} ${row.group.label}`;
+    if (!row.section) {
+      return [{ cell: { groupId: row.group.id, courseId: row.course.id, majorId: "", part: 1 }, rowName, hours: "", duration: "", teacher: "" }];
+    }
+    return rowsPerPart(row).flatMap((each) => {
+      const part = each.section;
+      if (!part || part.retired) return [];
+      return [
+        {
+          cell: { groupId: row.group.id, courseId: row.course.id, majorId: part.majorId || "", part: part.part || 1 },
+          rowName,
+          hours: part.hours.trim(),
+          duration: part.duration.trim(),
+          teacher: part.teacherId || part.teacher.trim(),
+        },
+      ];
+    });
+  });
+}
+
+/**
+ * What a course's own figures, changed for one set, change on the Semester plan (18 Dec 2026):
+ * the classes that say nothing of their own follow the course, so its hours, session length and
+ * teacher are theirs.
+ */
+function courseOnPlan(
+  plan: Pick<Plan, "sections" | "classes"> | null | undefined,
+  set: CardSet,
+  from: Pick<Request, "hours" | "duration" | "teacherId">,
+  to: Pick<Request, "hours" | "duration" | "teacherId">,
+  nameOf: (teacherId: string) => string = () => "",
+): PlanTouch[] {
+  return whenRowsSaved(
+    plan,
+    classesOf(set).map((each) => ({
+      cell: each.cell,
+      rowName: each.rowName,
+      hours: each.hours ? undefined : { from: from.hours.trim(), to: to.hours.trim() },
+      duration: each.duration ? undefined : { from: from.duration.trim(), to: to.duration.trim() },
+      teacher: each.teacher || from.teacherId === to.teacherId ? undefined : { from: nameOf(from.teacherId), to: nameOf(to.teacherId) },
+    })),
   );
 }

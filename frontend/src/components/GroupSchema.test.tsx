@@ -6,6 +6,7 @@ import { GroupSchema } from "@/components/GroupSchema";
 import * as portal from "@/services/portalLists";
 import { COHORT, SCHEMA_TERM } from "@/services/remembered";
 import * as roster from "@/services/rosterStore";
+import * as semesterPlans from "@/services/semesterPlans";
 import * as database from "@/services/studentDatabase";
 import * as timetables from "@/services/timetables";
 import type { TimetableTerm } from "@/services/timetables";
@@ -318,5 +319,76 @@ describe("the languages, on All cohorts", () => {
     await waitFor(() => expect(read).toHaveBeenCalledWith(database.ALL_COHORTS, "term-1"));
     expect(await screen.findByRole("button", { name: "Remove LANG" })).toBeTruthy();
     expect(screen.getByText("Open to every cohort")).toBeTruthy();
+  });
+});
+
+describe("a change that reaches classes placed on the Semester plan (18 Dec 2026)", () => {
+  const plan = {
+    termCode: "262720", semesterId: "plan:262720", name: "Semester 2", weekOne: "", weeks: 15, without: [], holidays: [],
+    updatedAt: "", updatedBy: "", series: [], skipped: [],
+    sections: [
+      {
+        id: "p1", crn: "23930", parentCrn: "", courseCode: "PHYS-118", title: "Geometric Optics", ue: "", component: "TD",
+        programmes: ["L1-S1"], groupLabel: "OPT-TD 1", teacherName: "", hours: 20, hoursSaid: "20", duration: "2",
+        places: [], cells: ["g1|c1||1"], gone: false, comments: "", position: 0, updatedAt: "", updatedBy: "",
+      },
+    ],
+    classes: [1, 2].map((week) => ({
+      seriesId: "x", sectionId: "p1", week, meetsOn: "", moved: false, weekday: 2, startsAt: "08:00", endsAt: "10:00", room: "", teacherName: "",
+    })),
+  } as unknown as semesterPlans.Plan;
+
+  beforeEach(() => {
+    window.localStorage.setItem(`scen-remembered:${SCHEMA_TERM}`, "plan:262720");
+    vi.spyOn(timetables, "fetchTimetableTerms").mockResolvedValue([{ id: "plan:262720", name: "Semester 2" } as TimetableTerm]);
+    vi.spyOn(database, "fetchCatalogue").mockResolvedValue(catalogue([]));
+  });
+
+  const ready = async () => {
+    const read = vi.spyOn(semesterPlans, "fetchPlan").mockResolvedValue(plan);
+    shown();
+    await screen.findByRole("button", { name: "Remove PHYS-118 from OPT-TD" });
+    await waitFor(() => expect(read).toHaveBeenCalledWith("262720"));
+  };
+
+  it("asks before taking a course off a set whose class is placed, and leaves it when told not to", async () => {
+    const drop = vi.spyOn(database, "deleteCourse").mockResolvedValue(undefined);
+    await ready();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove PHYS-118 from OPT-TD" }));
+    const asking = await screen.findByRole("dialog", { name: "Remove PHYS-118 from OPT-TD?" });
+    expect(asking.textContent).toContain("PHYS-118 OPT-TD 1");
+    expect(asking.textContent).toContain("2 classes on the calendar");
+    expect(asking.textContent).toContain("Stays on the calendar, marked “No longer on Groups & CRNs”, until someone takes it off the plan.");
+    fireEvent.click(within(asking).getByRole("button", { name: "Don't change it" }));
+    expect(drop).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove PHYS-118 from OPT-TD" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove PHYS-118 from OPT-TD?" })).getByRole("button", { name: "Remove it" }));
+    await waitFor(() => expect(drop).toHaveBeenCalledWith("c1", expect.anything()));
+  });
+
+  it("asks before renaming a group whose class is placed, and puts the name back when told not to", async () => {
+    const update = vi.spyOn(database, "updateGroup").mockResolvedValue(undefined);
+    await ready();
+
+    const label = screen.getByRole("textbox", { name: "Label of 1" }) as HTMLInputElement;
+    fireEvent.change(label, { target: { value: "A" } });
+    fireEvent.blur(label);
+    const asking = await screen.findByRole("dialog", { name: "Rename OPT-TD 1 to OPT-TD A?" });
+    expect(asking.textContent).toContain("Called PHYS-118 OPT-TD A on the plan.");
+    fireEvent.click(within(asking).getByRole("button", { name: "Don't change it" }));
+    expect(update).not.toHaveBeenCalled();
+    expect(label.value).toBe("1");
+  });
+
+  it("asks nothing in a semester whose classes have nothing placed", async () => {
+    const drop = vi.spyOn(database, "deleteCourse").mockResolvedValue(undefined);
+    const read = vi.spyOn(semesterPlans, "fetchPlan").mockResolvedValue({ ...plan, classes: [] });
+    shown();
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "Remove PHYS-118 from OPT-TD" }));
+    await waitFor(() => expect(drop).toHaveBeenCalledWith("c1", expect.anything()));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

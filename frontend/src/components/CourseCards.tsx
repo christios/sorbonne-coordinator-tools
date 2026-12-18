@@ -184,6 +184,8 @@ export function CourseCards({
     client.invalidateQueries({ queryKey: ["course-plans"] });
     client.invalidateQueries({ queryKey: ["active-courses"] });
     client.invalidateQueries({ queryKey: ["active-crns"] });
+    // The Semester plan follows these rows: read again, so the next change is checked against it.
+    client.invalidateQueries({ queryKey: ["plan"] });
     // And everything a change of placement changes, since Fill places students. The
     // register's verdict is in there: filling a group changes which sections those
     // students are expected to be registered in.
@@ -207,11 +209,15 @@ export function CourseCards({
     enabled: Boolean(portalTerm),
     retry: false,
   });
-  // The semester's Semester plan, for the set pills; a semester with none reads the leads' weeks.
+  /*
+   * The semester's Semester plan: for the pills, and — whichever the pills read — to say before a
+   * change what it does to the classes placed there (18 Dec 2026). A semester with none reads the
+   * leads' weeks, and asks nothing.
+   */
   const semesterPlan = useQuery({
     queryKey: ["plan", portalTerm],
     queryFn: () => fetchPlan(portalTerm),
-    enabled: Boolean(portalTerm) && laidFrom === "plan",
+    enabled: Boolean(portalTerm),
     retry: false,
   });
   // A semester with no Semester plan reads the leads' weeks, and says so on the switch.
@@ -705,6 +711,7 @@ export function CourseCards({
               coursePlanTerm={portalTerm}
               coursePlanWeeks={chosenPlans.data?.weeks ?? []}
               placedFrom={placedFrom}
+              semesterPlan={semesterPlan.data?.semesterId === chosenCard.termId ? semesterPlan.data : null}
               onChanged={refresh}
               onFilled={(reportOfFill) => {
                 setFilled(reportOfFill);

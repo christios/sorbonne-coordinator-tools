@@ -34,12 +34,14 @@ type ConfirmDialogProps = {
   tone?: "danger" | "primary";
   /** A choice that goes with the confirmation, under the description: a tick box, say. */
   children?: ReactNode;
+  /** Wider, for a list under the description: the Semester plan's classes a change reaches. */
+  wide?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 };
 
 /** Shared, accessible confirmation surface for destructive in-app actions. */
-export function ConfirmDialog({ open, title, description, confirmLabel, cancelLabel = "Cancel", confirmPhrase, busy, tone = "danger", children, onConfirm, onClose }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, description, confirmLabel, cancelLabel = "Cancel", confirmPhrase, busy, tone = "danger", children, wide = false, onConfirm, onClose }: ConfirmDialogProps) {
   const titleId = useId();
   const descriptionId = useId();
   const [typed, setTyped] = useState("");
@@ -62,7 +64,7 @@ export function ConfirmDialog({ open, title, description, confirmLabel, cancelLa
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[110] grid place-items-center bg-[#101828]/35 p-4" onMouseDown={closeOnBackdrop(onClose)}>
-      <section role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} className="w-full max-w-md rounded-lg border border-[#d9dee7] bg-white p-5 shadow-xl">
+      <section role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} className={`w-full ${wide ? "max-w-xl" : "max-w-md"} rounded-lg border border-[#d9dee7] bg-white p-5 shadow-xl`}>
         <h2 id={titleId} className="text-lg font-semibold text-[#171717]">{title}</h2>
         <p id={descriptionId} className="mt-2 text-sm leading-6 text-[#667085]">{description}</p>
         {children}

@@ -836,6 +836,42 @@ describe("each row's pill reads the Semester plan, or the course leads' weeks on
     expect(pillOf("2").textContent).toBe("Not placed yet");
   });
 
+  it("asks before a save that changes a class placed on the Semester plan, and saves once told to (18 Dec 2026)", async () => {
+    const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
+    showPlan(planWith(weeks("p1", 15)));
+    await screen.findAllByRole("link", { name: /Placed/ });
+    fireEvent.click(rowOf("1"));
+    fireEvent.change(await screen.findByLabelText("Hours for TD 1 MATH001"), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const asking = await screen.findByRole("dialog", { name: "Save TD 1 MATH001?" });
+    expect(asking.textContent).toContain("A class already placed on the Semester plan changes with it.");
+    expect(asking.textContent).toContain("MATH001 TD 1");
+    expect(asking.textContent).toContain("15 classes on the calendar");
+    expect(asking.textContent).toContain("Hours to place: 20h, not 30h.");
+    expect(saveDetails).not.toHaveBeenCalled();
+
+    // Kept as it was: nothing written, the row's dialog still open.
+    fireEvent.click(within(asking).getByRole("button", { name: "Don't change it" }));
+    expect(screen.queryByRole("dialog", { name: "Save TD 1 MATH001?" })).toBeNull();
+    expect(saveDetails).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Save TD 1 MATH001?" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saveDetails).toHaveBeenCalledWith("td-1", "td-math", expect.objectContaining({ hours: "20" })));
+  });
+
+  it("saves without asking when the row's class has nothing placed", async () => {
+    const saveDetails = vi.spyOn(database, "updateSection").mockResolvedValue();
+    showPlan(planWith(weeks("p1", 15)));
+    await screen.findAllByRole("link", { name: /Placed/ });
+    fireEvent.click(rowOf("2"));
+    fireEvent.change(await screen.findByLabelText("Hours for TD 2 MATH001"), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saveDetails).toHaveBeenCalledWith("td-2", "td-math", expect.objectContaining({ hours: "20" })));
+    expect(screen.queryByRole("dialog", { name: /^Save TD 2/ })).toBeNull();
+  });
+
   it("switches to the course leads' weeks, under Preferences", async () => {
     showPlan(planWith([]));
     await screen.findAllByRole("link", { name: /Not placed yet/ });

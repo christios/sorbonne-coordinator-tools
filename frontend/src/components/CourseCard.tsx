@@ -6,14 +6,19 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { FillBlock, type FillReport } from "@/components/FillBlock";
 import { InfoTip } from "@/components/InfoTip";
 import { Modal } from "@/components/Modal";
+import { PlanChanges } from "@/components/PlanChanges";
+import { usePlanCheck } from "@/components/usePlanCheck";
 import { SelectMenu, type SelectOption } from "@/components/SelectMenu";
 import { anticipatedOf, cardSubRows, type Card, type CardSet, type SectionRow } from "@/services/courseCards";
 import { MUTUALIZED_WORDS, type ActiveTeacher, type TermCrns } from "@/services/portalLists";
 import type { CrnVerdict, GroupClash } from "@/services/publication";
 import { toneOf, verdictFor, type VerdictTone } from "@/services/publicationView";
+import { whenRegrouped, whenRowSaved, type Cell, type PlanTouch } from "@/services/planImpact";
+import type { Plan } from "@/services/semesterPlans";
 import {
   type Cohort,
   EMPTY_PART,
+  EMPTY_REQUEST,
   parentsOf,
   partsOf,
   type SectionPart,
@@ -366,6 +371,7 @@ export function SectionDialog({
   row,
   teachers,
   portal,
+  semesterPlan = null,
   onClose,
   onSaved,
 }: {
@@ -373,6 +379,8 @@ export function SectionDialog({
   row: SectionRow;
   teachers: ActiveTeacher[];
   portal: TermCrns | null;
+  /** The semester's plan, to say before saving what a change does to classes placed on it. */
+  semesterPlan?: Pick<Plan, "sections" | "classes"> | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -566,6 +574,42 @@ export function SectionDialog({
 
   const save = useMutation({ mutationFn: () => write(), onSuccess: onSaved });
 
+  /*
+   * What saving does to the Semester plan, asked first when it reaches classes placed there
+   * (user, 18 Dec 2026): the row's own class, and one whose CRN it takes or shares. Nothing
+   * placed, nothing asked.
+   */
+  const planCheck = usePlanCheck();
+  const rowName = `${row.scope.code} ${row.group.label}`;
+  const cellNow: Cell = { groupId: row.group.id, courseId: row.course.id, majorId: held.majorId || "", part };
+  const changeOnPlan = (handedOver: boolean): PlanTouch[] => {
+    if (!semesterPlan) return [];
+    if (row.major && whose === "not-taught" && !row.notTaught) {
+      return held.majorId === row.major.id
+        ? whenRowSaved(semesterPlan, { cell: cellNow, rowName, removed: true })
+        : whenRegrouped(
+            semesterPlan,
+            (cell) => cell.groupId === row.group.id && cell.courseId === row.course.id && !cell.majorId,
+            `${shortProgram(row.major.program)} is no longer taught ${card.code} in ${rowName}.`,
+          );
+    }
+    const course = row.course.request ?? EMPTY_REQUEST;
+    const crn = draft.crn.trim();
+    const teacherTo = teachers.find((teacher) => teacher.id === draft.teacherId)?.fullName || draft.teacher.trim();
+    return whenRowSaved(semesterPlan, {
+      cell: cellNow,
+      rowName,
+      removed: (draft.retired && !held.retired) || (divided && Boolean(held.crn) && !crn),
+      crn: { from: held.crn, to: crn },
+      teacher: { from: heldTeacher || "", to: teacherTo },
+      hours: { from: held.hours || course.hours, to: draft.hours.trim() || course.hours },
+      duration: { from: held.duration || course.duration, to: draft.duration.trim() || course.duration },
+      regrouped: majorId !== (held.majorId || ""),
+      handedOver,
+    });
+  };
+  const partOff = removing ? whenRowSaved(semesterPlan, { cell: cellNow, rowName, removed: true }) : [];
+
   return (
     <Modal
       open
@@ -595,7 +639,13 @@ export function SectionDialog({
             <button
               type="button"
               disabled={save.isPending || split.isPending}
-              onClick={() => (handover ? split.mutate() : save.mutate())}
+              onClick={() =>
+                planCheck.check(
+                  changeOnPlan(handover),
+                  { title: `Save ${label}?`, confirmLabel: handover ? `Save and add part ${lastPart + 1}` : "Save" },
+                  () => (handover ? split.mutate() : save.mutate()),
+                )
+              }
               className="rounded-md bg-[#1f4e79] px-4 py-2 text-sm font-semibold text-white disabled:bg-[#9ba8b5]"
             >
               {save.isPending || split.isPending ? "Saving…" : handover ? `Save and add part ${lastPart + 1}` : "Save"}
@@ -810,9 +860,14 @@ export function SectionDialog({
         description={`The part of ${label} with ${partWords} comes off. The other ${siblings > 2 ? `${siblings - 1} parts stay as they are` : "part stays as it is"}.`}
         confirmLabel="Remove the part"
         busy={remove.isPending}
+        wide={partOff.length > 0}
         onConfirm={() => remove.mutate()}
         onClose={() => setRemoving(false)}
-      />
+      >
+        {/* What it leaves on the Semester plan, when the part has classes placed there (18 Dec 2026). */}
+        {partOff.length ? <PlanChanges touches={partOff} /> : null}
+      </ConfirmDialog>
+      {planCheck.dialog}
     </Modal>
   );
 }

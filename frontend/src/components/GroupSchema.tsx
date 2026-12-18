@@ -5,6 +5,8 @@ import { useMemo, useState } from "react";
 import { CohortMenu } from "@/components/CohortMenu";
 import { CarrySet } from "@/components/CarrySet";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { PlanChanges } from "@/components/PlanChanges";
+import { usePlanCheck } from "@/components/usePlanCheck";
 import { LabelledPicker } from "@/components/LabelledPicker";
 import { ScreenLoading } from "@/components/ScreenLoading";
 import { InfoTip, TipButton, TipDo, TipHeading, TipPage, TipPill, TipPoint, TipUsage, TipWarn } from "@/components/InfoTip";
@@ -40,6 +42,11 @@ import {
   ALL_COHORTS,
 } from "@/services/studentDatabase";
 import { fetchTimetableTerms, type TimetableTerm } from "@/services/timetables";
+import { merged, whenRegrouped, whenRemoved, whenRenamed, type PlanTouch } from "@/services/planImpact";
+import { fetchPlan, type Plan } from "@/services/semesterPlans";
+
+type PlanRead = Pick<Plan, "sections" | "classes"> | null;
+type AskPlan = ReturnType<typeof usePlanCheck>["check"];
 import { REQUISITION_LEVELS } from "@/services/requisitionDrafts";
 
 
@@ -202,6 +209,17 @@ export function GroupSchema({
     queryFn: () => fetchCatalogue(cohortId, termId),
     enabled: Boolean(cohortId && termId),
   });
+  /*
+   * The semester's Semester plan, when the semester is one (a planned semester is "plan:262720"):
+   * every change here says first what it does to the classes placed there (18 Dec 2026).
+   */
+  const planCode = termId.startsWith("plan:") ? termId.slice("plan:".length) : "";
+  const semesterPlan = useQuery({
+    queryKey: ["plan", planCode],
+    queryFn: () => fetchPlan(planCode),
+    enabled: Boolean(planCode),
+    retry: false,
+  });
 
   /*
    * The order the sets are read in, which is the order every page downstream draws them.
@@ -219,6 +237,8 @@ export function GroupSchema({
     client.invalidateQueries({ queryKey: ["course-cards"] });
     client.invalidateQueries({ queryKey: ["publication"] });
     client.invalidateQueries({ queryKey: ["cohorts"] });
+    // The Semester plan follows the sets: read again, so the next change is checked against it.
+    client.invalidateQueries({ queryKey: ["plan"] });
   };
 
   const scopes = useMemo(() => catalogue.data?.scopes ?? [], [catalogue.data]);
@@ -495,6 +515,7 @@ export function GroupSchema({
                 programmes={vocabulary}
                 pulled={pulled}
                 semesters={terms.data ?? []}
+                semesterPlan={semesterPlan.data ?? null}
                 onCarried={(semesterId, scopeId) => {
                   refresh();
                   setTermId(semesterId);
@@ -647,11 +668,14 @@ function SetEditor({
   programmes,
   pulled,
   semesters,
+  semesterPlan = null,
   onCarried,
   onChanged,
   onRemoved,
 }: {
   reading: SetReading;
+  /** The semester's Semester plan, when it has one: a change says first what it does to the classes placed there. */
+  semesterPlan?: PlanRead;
   scopes: CatalogueScope[];
   activeCourses: { code: string; title: string }[];
   /**
@@ -710,6 +734,35 @@ function SetEditor({
   });
   const dropGroup = useMutation({ mutationFn: deleteGroup, onSuccess: onChanged });
   const remove = useMutation({ mutationFn: () => deleteScope(scope.id), onSuccess: onRemoved });
+
+  /*
+   * What a change here does to the Semester plan, asked first when it reaches classes placed
+   * there (user, 18 Dec 2026). Nothing placed, nothing asked.
+   */
+  const planCheck = usePlanCheck();
+  const inSet = (groupId: string) => scope.groups.some((group) => group.id === groupId);
+  const codeOf = (scopeId: string) => scopes.find((candidate) => candidate.id === scopeId)?.code ?? "another set";
+  const setGoes: PlanTouch[] = removing
+    ? merged([
+        ...whenRemoved(semesterPlan, (cell) => inSet(cell.groupId), scope.code),
+        ...whenRegrouped(
+          semesterPlan,
+          (cell, section) => !inSet(cell.groupId) && section.places.some((place) => place.parentSetId === scope.id),
+          `${scope.code}, the set it is linked to, goes.`,
+        ),
+      ])
+    : [];
+  const groupGoes: PlanTouch[] = removingGroup
+    ? merged([
+        ...whenRemoved(semesterPlan, (cell) => cell.groupId === removingGroup.id, `${scope.code} ${removingGroup.label}`),
+        ...whenRegrouped(
+          semesterPlan,
+          (cell, section) =>
+            cell.groupId !== removingGroup.id && section.places.some((place) => place.parentGroupIds.includes(removingGroup.id)),
+          `${scope.code} ${removingGroup.label}, which it goes with, goes.`,
+        ),
+      ])
+    : [];
 
   // A set is linked only to one of the same row's: a cohort's to its own, All cohorts' to theirs.
   const parents = scopes.filter(
@@ -780,7 +833,19 @@ function SetEditor({
               aria-label="Set code"
               value={code}
               onChange={(event) => setCode(event.target.value)}
-              onBlur={() => code.trim() && code !== scope.code && save.mutate({ code: code.trim() })}
+              onBlur={() => {
+                const next = code.trim();
+                if (!next || next === scope.code) return;
+                planCheck.check(
+                  whenRenamed(
+                    semesterPlan,
+                    (cell) => inSet(cell.groupId),
+                    (label) => (label === scope.code || label.startsWith(`${scope.code} `) ? `${next}${label.slice(scope.code.length)}` : label),
+                  ),
+                  { title: `Rename ${scope.code} to ${next}?`, confirmLabel: "Rename it", onCancel: () => setCode(scope.code) },
+                  () => save.mutate({ code: next }),
+                );
+              }}
               className={field}
             />
           </div>
@@ -823,9 +888,23 @@ function SetEditor({
                 label="The set this one is linked to"
                 value={kind === "nested" ? parentScopeId : ""}
                 onChange={(value) => {
-                  setKind(value ? "nested" : "shared");
-                  setParentScopeId(value);
-                  save.mutate(value ? { kind: "nested", parentScopeId: value } : { kind: "shared" });
+                  const was = kind === "nested" ? parentScopeId : "";
+                  if (value === was) return;
+                  planCheck.check(
+                    whenRegrouped(
+                      semesterPlan,
+                      (cell) => inSet(cell.groupId),
+                      value
+                        ? `${scope.code} is linked to ${codeOf(value)}${was ? `, not ${codeOf(was)}` : ""}.`
+                        : `${scope.code} is no longer linked to ${codeOf(was)}.`,
+                    ),
+                    { title: value ? `Link ${scope.code} to ${codeOf(value)}?` : `Unlink ${scope.code}?`, confirmLabel: value ? "Link it" : "Unlink it" },
+                    () => {
+                      setKind(value ? "nested" : "shared");
+                      setParentScopeId(value);
+                      save.mutate(value ? { kind: "nested", parentScopeId: value } : { kind: "shared" });
+                    },
+                  );
                 }}
                 options={[
                   { value: "", label: "Not linked" },
@@ -867,7 +946,13 @@ function SetEditor({
               <button
                 type="button"
                 aria-label={`Remove ${course.code} from ${scope.code}`}
-                onClick={() => dropCourse.mutate(course.id)}
+                onClick={() =>
+                  planCheck.check(
+                    whenRemoved(semesterPlan, (cell) => cell.courseId === course.id, scope.code),
+                    { title: `Remove ${course.code} from ${scope.code}?`, confirmLabel: "Remove it" },
+                    () => dropCourse.mutate(course.id),
+                  )
+                }
                 className="rounded-full p-0.5 text-[#98a2b3] hover:bg-[#fdf3f3] hover:text-[#a6292f]"
               >
                 <Trash2 size={12} aria-hidden="true" />
@@ -1076,6 +1161,9 @@ function SetEditor({
                     pulled={pulled}
                     parentGroups={parentGroups}
                     siblings={siblings}
+                    setCode={scope.code}
+                    semesterPlan={semesterPlan}
+                    askPlan={planCheck.check}
                     onChanged={onChanged}
                     onRemove={() => setRemovingGroup(group)}
                   />
@@ -1141,12 +1229,16 @@ function SetEditor({
         description={`${scope.code} and its ${reading.groups} group(s) go, and the ${reading.placed} student placement(s) in them go with it. The CRNs on Groups & CRNs for this set go too. Nothing brings them back.`}
         confirmLabel="Remove the set"
         confirmPhrase={reading.placed || reading.groups ? scope.code : undefined}
+        wide={setGoes.length > 0}
         onConfirm={() => {
           setRemoving(false);
           remove.mutate();
         }}
         onClose={() => setRemoving(false)}
-      />
+      >
+        {/* What it leaves on the Semester plan, when its classes have something placed there (18 Dec 2026). */}
+        {setGoes.length ? <PlanChanges touches={setGoes} /> : null}
+      </ConfirmDialog>
       <ConfirmDialog
         open={removingGroup !== null}
         title={removingGroup ? `Remove ${scope.code} ${removingGroup.label}?` : ""}
@@ -1157,12 +1249,16 @@ function SetEditor({
         }
         confirmLabel="Remove the group"
         confirmPhrase={removingGroup?.assigned ? removingGroup.label : undefined}
+        wide={groupGoes.length > 0}
         onConfirm={() => {
           if (removingGroup) dropGroup.mutate(removingGroup.id);
           setRemovingGroup(null);
         }}
         onClose={() => setRemovingGroup(null)}
-      />
+      >
+        {groupGoes.length ? <PlanChanges touches={groupGoes} /> : null}
+      </ConfirmDialog>
+      {planCheck.dialog}
       </div>
     </section>
   );
@@ -1177,10 +1273,18 @@ function GroupRow({
   pulled,
   parentGroups,
   siblings,
+  setCode,
+  semesterPlan = null,
+  askPlan = (_touches, _ask, act) => act(),
   onChanged,
   onRemove,
 }: {
   group: CatalogueGroup;
+  /** The set's code, which the plan's name for the group starts with: "TD-OPT A". */
+  setCode: string;
+  semesterPlan?: PlanRead;
+  /** Ask first when a change reaches classes placed on the Semester plan. */
+  askPlan?: AskPlan;
   /** A set every cohort shares: its groups say their own level for requisitions. */
   shared?: boolean;
   nested: boolean;
@@ -1210,6 +1314,10 @@ function GroupRow({
     onSuccess: onChanged,
   });
   const majors = group.majors ?? [];
+  const named = `${setCode} ${group.label}`;
+  const inGroup = (groupId: string) => groupId === group.id;
+  const labelsOf = (ids: string[], among: { id: string; label: string }[]) =>
+    ids.map((id) => among.find((each) => each.id === id)?.label ?? "a group").join(", ");
 
   return (
     <tr className="border-t border-[#f2f4f7]">
@@ -1218,7 +1326,19 @@ function GroupRow({
           aria-label={`Label of ${group.label}`}
           value={label}
           onChange={(event) => setLabel(event.target.value)}
-          onBlur={() => label.trim() && label !== group.label && save.mutate({ label: label.trim() })}
+          onBlur={() => {
+            const next = label.trim();
+            if (!next || next === group.label) return;
+            askPlan(
+              whenRenamed(
+                semesterPlan,
+                (cell) => inGroup(cell.groupId),
+                (held) => (held === named || held.startsWith(`${named} `) ? `${setCode} ${next}${held.slice(named.length)}` : held),
+              ),
+              { title: `Rename ${named} to ${setCode} ${next}?`, confirmLabel: "Rename it", onCancel: () => setLabel(group.label) },
+              () => save.mutate({ label: next }),
+            );
+          }}
           // As wide as the name it holds: "1 Mathematics" was cut to "1 Mat".
           style={{ width: `${Math.max(5, label.length + 3)}ch` }}
           className="rounded-md border border-transparent px-2 py-1 text-sm font-medium hover:border-[#cbd5e1] focus:border-[#cbd5e1]"
@@ -1248,7 +1368,21 @@ function GroupRow({
             searchable={siblings.length > 12}
             placeholder="—"
             value={(group.parallelWith ?? []).filter((id) => siblings.some((sibling) => sibling.id === id)).join("\n")}
-            onChange={(next) => save.mutate({ parallelWith: next.split("\n").filter(Boolean) })}
+            onChange={(next) => {
+              const ids = next.split("\n").filter(Boolean);
+              const was = group.parallelWith ?? [];
+              const added = ids.filter((id) => !was.includes(id));
+              const dropped = was.filter((id) => !ids.includes(id));
+              const why = [
+                added.length ? `${named} runs in parallel with ${labelsOf(added, siblings)}.` : "",
+                dropped.length ? `${named} no longer runs in parallel with ${labelsOf(dropped, siblings)}.` : "",
+              ].filter(Boolean).join(" ");
+              askPlan(
+                whenRegrouped(semesterPlan, (cell) => inGroup(cell.groupId) || added.includes(cell.groupId) || dropped.includes(cell.groupId), why),
+                { title: `Change what ${named} runs in parallel with?`, confirmLabel: "Change it" },
+                () => save.mutate({ parallelWith: ids }),
+              );
+            }}
             options={siblings.filter((sibling) => sibling.id !== group.id).map((sibling) => ({ value: sibling.id, label: sibling.label }))}
           />
         </div>
@@ -1259,7 +1393,15 @@ function GroupRow({
         * student on their own, and a course may be one sub-row's and not another's.
         */}
       <td className="py-1.5 pr-2">
-        <MajorsEditor group={group} programmes={programmes} pulled={pulled} onChanged={onChanged} />
+        <MajorsEditor
+          group={group}
+          named={named}
+          programmes={programmes}
+          pulled={pulled}
+          semesterPlan={semesterPlan}
+          askPlan={askPlan}
+          onChanged={onChanged}
+        />
       </td>
       {nested ? (
         <td className="py-1.5 pr-2">
@@ -1270,7 +1412,15 @@ function GroupRow({
               multiple
               itemNoun="group"
               value={parentsOf(group).filter((id) => parentGroups.some((candidate) => candidate.id === id)).join("\n")}
-              onChange={(value) => save.mutate({ parentGroupIds: value.split("\n").filter(Boolean) })}
+              onChange={(value) => {
+                const ids = value.split("\n").filter(Boolean);
+                const said = (list: string[]) => labelsOf(list, parentGroups) || "none";
+                askPlan(
+                  whenRegrouped(semesterPlan, (cell) => inGroup(cell.groupId), `${named} goes with ${said(ids)}, not ${said(parentsOf(group))}.`),
+                  { title: `Change what ${named} goes with?`, confirmLabel: "Change it" },
+                  () => save.mutate({ parentGroupIds: ids }),
+                );
+              }}
               placeholder="None yet"
               options={parentGroups.map((candidate) => ({ value: candidate.id, label: candidate.label }))}
             />
@@ -1342,11 +1492,18 @@ function GroupRow({
  */
 function MajorsEditor({
   group,
+  named,
   programmes,
   pulled,
+  semesterPlan = null,
+  askPlan = (_touches, _ask, act) => act(),
   onChanged,
 }: {
   group: CatalogueGroup;
+  /** "TD 3": the group as the plan names it. */
+  named: string;
+  semesterPlan?: PlanRead;
+  askPlan?: AskPlan;
   programmes: string[];
   /** True when `programmes` are the synced students' majors: then the list is the whole of it. */
   pulled: boolean;
@@ -1365,6 +1522,29 @@ function MajorsEditor({
     },
   });
   const remove = useMutation({ mutationFn: (major: CatalogueMajor) => removeMajor(major.id), onSuccess: onChanged });
+  /*
+   * A sub-row added or taken off changes whose majors the group's classes are for, which the
+   * Semester plan's clash checks read; one taken off takes its own sections with it (18 Dec 2026).
+   */
+  const askAdd = (program: string) =>
+    askPlan(
+      whenRegrouped(semesterPlan, (cell) => cell.groupId === group.id && !cell.majorId, `${named} gets a ${shortProgram(program)} sub-row.`),
+      { title: `Add a ${shortProgram(program)} sub-row to ${named}?`, confirmLabel: "Add it" },
+      () => add.mutate(program),
+    );
+  const askRemove = (major: CatalogueMajor) =>
+    askPlan(
+      merged([
+        ...whenRemoved(semesterPlan, (cell) => cell.groupId === group.id && cell.majorId === major.id, `its ${shortProgram(major.program)} sub-row`),
+        ...whenRegrouped(
+          semesterPlan,
+          (cell) => cell.groupId === group.id && !cell.majorId,
+          `${named} loses its ${shortProgram(major.program)} sub-row.`,
+        ),
+      ]),
+      { title: `Take the ${shortProgram(major.program)} sub-row off ${named}?`, confirmLabel: "Take it off" },
+      () => remove.mutate(major),
+    );
   const offered = programmes.filter((program) => !majors.some((major) => major.program === program));
   const error = add.error ?? remove.error;
   // A value no programme can have, for the option that opens the box.
@@ -1387,7 +1567,7 @@ function MajorsEditor({
           <button
             type="button"
             aria-label={`Remove the ${shortProgram(major.program)} sub-row from ${group.label}`}
-            onClick={() => remove.mutate(major)}
+            onClick={() => askRemove(major)}
             className="absolute right-0 rounded bg-white p-0.5 text-[#98a2b3] opacity-0 shadow-sm hover:bg-[#fdf3f3] hover:text-[#a6292f] focus:opacity-100 group-hover:opacity-100"
           >
             <X size={12} aria-hidden="true" />
@@ -1410,7 +1590,7 @@ function MajorsEditor({
             }
             if (event.key !== "Enter" || !adding.trim()) return;
             event.preventDefault();
-            add.mutate(adding.trim());
+            askAdd(adding.trim());
           }}
           onBlur={() => {
             if (!adding.trim()) setTyping(false);
@@ -1428,7 +1608,7 @@ function MajorsEditor({
           placeholder={majors.length ? "+ major" : "Everybody"}
           onChange={(value) => {
             if (value === ANOTHER) setTyping(true);
-            else if (value) add.mutate(value);
+            else if (value) askAdd(value);
           }}
           options={[
             ...offered.map((program) => ({ value: program, label: program })),
