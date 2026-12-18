@@ -515,6 +515,21 @@ def test_a_nested_group_with_no_sub_rows_is_for_the_majors_of_the_groups_it_goes
     assert majors["ALL 1"] == ["MATH", "PHYS"]
 
 
+def test_an_unlinked_set_is_for_everybody_whatever_its_groups_went_with(client, groups, section):
+    """FYS TD-RDNS unlinked from TD kept group 4's old TD 4, and read as physics' alone (18 Dec 2026)."""
+    groups.change("UPDATE student_cohorts SET major_codes = :m WHERE id = 'plan-test-FYS-S2'", m='["MATH", "PHYS"]')
+    tutorials = groups.set("plan-test-FYS-S2", "TD")
+    four = groups.group(tutorials, "4")
+    groups.major(four, "PHYS - Physics")
+    groups.course(tutorials, "MATH-002", "Calculus", "TD")
+    readiness = groups.set("plan-test-FYS-S2", "TD-RDNS")
+    groups.group(readiness, "4", parent_group_ids=json.dumps([four]))
+    groups.course(readiness, "SCEN-102", "Readiness", "TD")
+    sections = client.get(f"{AT}/{TERM}").json()["sections"]
+    majors = {each["groupLabel"]: each["places"][0]["majors"] for each in sections}
+    assert majors["TD-RDNS 4"] == ["MATH", "PHYS"]
+
+
 def test_the_semester_cannot_end_before_a_week_classes_are_planned_in(client, section):
     place(client, section, weeks=[12])
     shorter = client.put(f"{AT}/{TERM}/settings", json={"name": "S2", "weekOne": "2027-01-13", "weeks": 10})

@@ -51,7 +51,7 @@ import {
   fetchDiscrepancyRules,
   fetchExemptions,
   fetchStudentHistory,
-  parentsOf,
+  goesWith,
   setApproval,
   setExemption,
 } from "@/services/studentDatabase";
@@ -244,7 +244,7 @@ export function StudentRecord({
     if (scope.kind !== "nested") return "";
     const parent = (catalogue.data?.scopes ?? []).find((candidate) => candidate.id === scope.parentScopeId);
     const theirs = parent ? held[parent.id] : "";
-    if (!parent || !theirs || parentsOf(group).includes(theirs)) return "";
+    if (!parent || !theirs || goesWith(group, theirs)) return "";
     return `doesn't go with ${parent.code} ${parent.groups.find((candidate) => candidate.id === theirs)?.label ?? "?"}`;
   };
   // Their groups, set by set, and the CRNs each comes to — see services/personTimetable.

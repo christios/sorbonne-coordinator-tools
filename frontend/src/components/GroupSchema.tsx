@@ -890,7 +890,10 @@ function SetEditor({
               Linked to
               <InfoTip label="What linking a set does" title="Linking a set">
                 <TipDo>Link it when its groups only work alongside another set&apos;s groups.</TipDo>
-                <TipPoint>Each group then says, under <b>Goes with</b>, which groups of that set it goes with.</TipPoint>
+                <TipPoint>
+                  Each group then says, under <b>Goes with</b>, which groups of that set it goes with. One left empty goes with any of
+                  them, so some can follow a group and others take anybody.
+                </TipPoint>
                 <TipPoint>Placing a student offers only the groups that go with theirs.</TipPoint>
                 <TipPoint>A linked set can be picked too: TD-RDNS in TD, and TD in CM. Not a set linked to this one, which would make a loop.</TipPoint>
                 <TipPoint>Leave it <b>Not linked</b> when any group will do.</TipPoint>
@@ -1005,7 +1008,8 @@ function SetEditor({
           <InfoTip label="What the set's groups are" title="The set's groups">
             <TipDo>Add one group per class of this set, then fill in its row.</TipDo>
             <TipPoint>
-              A student sits in one group of each set{scope.kind === "nested" ? `: here, one that goes with their ${parentCode} group` : ""}.
+              A student sits in one group of each set
+              {scope.kind === "nested" ? `: here, one that goes with their ${parentCode} group, or one that goes with none` : ""}.
             </TipPoint>
             <TipPoint>Seats are set on <TipPage name="Groups & CRNs" />; the row shows them.</TipPoint>
             <TipUsage
@@ -1113,7 +1117,10 @@ function SetEditor({
                           <TipDo>Pick the {parentCode} groups whose students can be in this group.</TipDo>
                           <TipPoint>Placing a student offers only the groups that go with theirs.</TipPoint>
                           <TipPoint>Pick several when it isn&apos;t one-to-one.</TipPoint>
-                          <TipWarn>Left empty, nobody can be placed in the group.</TipWarn>
+                          <TipPoint>
+                            Left empty, it goes with any {parentCode} group: anybody may be placed in it, and the{" "}
+                            <TipPage name="Semester plan" /> counts it as maybe sharing students with every one.
+                          </TipPoint>
                           <HowPlacing setCode={scope.code} />
                           <TipUsage
                             when={<>Philosophy TD 2 takes the mathematicians of both TD 2 and TD 3.</>}
@@ -1501,20 +1508,21 @@ function GroupRow({
               value={parentsOf(group).filter((id) => parentGroups.some((candidate) => candidate.id === id)).join("\n")}
               onChange={(value) => {
                 const ids = value.split("\n").filter(Boolean);
-                const said = (list: string[]) => labelsOf(list, parentGroups) || "none";
+                const said = (list: string[]) => labelsOf(list, parentGroups) || "any group";
                 askPlan(
                   whenRegrouped(semesterPlan, (cell) => inGroup(cell.groupId), `${named} goes with ${said(ids)}, not ${said(parentsOf(group))}.`),
                   { title: `Change what ${named} goes with?`, confirmLabel: "Change it" },
                   () => save.mutate({ parentGroupIds: ids }),
                 );
               }}
-              placeholder="None yet"
+              placeholder="Any group"
               options={parentGroups.map((candidate) => ({ value: candidate.id, label: candidate.label }))}
             />
           </div>
-          {!parentsOf(group).some((id) => parentGroups.some((candidate) => candidate.id === id)) ? (
+          {/* Empty is open to anybody (18 Dec 2026); groups that are gone from the linked set leave it to nobody. */}
+          {parentsOf(group).length > 0 && !parentsOf(group).some((id) => parentGroups.some((candidate) => candidate.id === id)) ? (
             <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[#a6292f]">
-              <AlertTriangle size={10} aria-hidden="true" /> nobody can be placed here
+              <AlertTriangle size={10} aria-hidden="true" /> its groups are gone: nobody can be placed here
             </span>
           ) : null}
         </td>

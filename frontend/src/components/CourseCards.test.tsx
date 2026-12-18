@@ -1006,8 +1006,8 @@ describe("what the Group schema says of a row's group (18 Dec 2026)", () => {
     expect(within(one).getByText("First for Physics")).toBeTruthy();
     expect(within(one).getByText("Not at the same time as OPT-TD B")).toBeTruthy();
     expect(within(screen.getByRole("button", { name: "Edit OPT-TD A MATH001" })).getByText("Goes with TD 1, TD 2")).toBeTruthy();
-    // A group of a linked set that goes with nothing: nobody can be placed in it.
-    expect(within(screen.getByRole("button", { name: "Edit OPT-TD B MATH001" })).getByText("Goes with no group")).toBeTruthy();
+    // A group of a linked set that goes with none goes with any (18 Dec 2026): nothing to say.
+    expect(within(screen.getByRole("button", { name: "Edit OPT-TD B MATH001" })).queryByText(/Goes with/)).toBeNull();
     expect(screen.getByText("Linked to TD")).toBeTruthy();
     // A group the schema says nothing more of has no pill.
     expect(within(screen.getByRole("button", { name: "Edit TD 2 MATH001" })).queryByText(/Goes with|In parallel|First for/)).toBeNull();

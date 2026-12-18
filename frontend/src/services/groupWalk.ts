@@ -223,15 +223,18 @@ export function goesWithAll(
     const holding = set.groups.find((group) => group.id === set.held);
     let parents: string[];
     if (holding) {
+      // Holding a group open to anybody there: it asks nothing of this set (18 Dec 2026).
+      if (!parentsOf(holding).length) continue;
       parents = parentsOf(holding);
     } else {
       if (!takes(set.groups, program)) continue;
-      parents = set.groups
-        .filter((group) => {
-          const majors = group.majors ?? [];
-          return majors.length === 0 || majors.length >= 2 || majors.some((major) => sameProgram(major.program, program));
-        })
-        .flatMap((group) => parentsOf(group));
+      const theirs = set.groups.filter((group) => {
+        const majors = group.majors ?? [];
+        return majors.length === 0 || majors.length >= 2 || majors.some((major) => sameProgram(major.program, program));
+      });
+      // One of them open to anybody (TD-RDNS 1–3) takes them whatever group they get here.
+      if (theirs.some((group) => !parentsOf(group).length)) continue;
+      parents = theirs.flatMap((group) => parentsOf(group));
     }
     const these: string[] = allowed === null ? parents : allowed.filter((id: string) => parents.includes(id));
     allowed = these;

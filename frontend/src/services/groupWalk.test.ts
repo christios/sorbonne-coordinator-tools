@@ -39,6 +39,24 @@ const student = (studentId: string, held: Record<string, string> = {}) => ({
 const walk = (scopes: CatalogueScope[], candidates: ReturnType<typeof student>[], clashes = new Set<string>()) =>
   walkSets({ scopes, candidates, clashes, order: "id", policy: "balanced", seed: 1 });
 
+describe("a linked set whose groups go with some and none (18 Dec 2026)", () => {
+  it("keeps nobody out of a TD group for a set that has a group open to anybody", () => {
+    const td = set("td", "TD", [group("td-1", "1", { capacity: 1 }), group("td-3", "3", { capacity: 5 })]);
+    const rdns = set(
+      "rdns",
+      "TD-RDNS",
+      [group("rdns-4", "4", { parentGroupIds: ["td-1"] }), group("rdns-1", "1")],
+      { kind: "nested", parentScopeId: "td" },
+    );
+    const result = walk([td, rdns], [student("A1"), student("A2"), student("A3")]);
+    const tdStep = result.steps.find((step) => step.scopeCode === "TD");
+
+    // Before, group 4 going with TD 1 only kept everybody in TD 1, over its one seat.
+    expect(tdStep?.plan.placements.filter((placement) => placement.groupId === "td-3").length).toBeGreaterThan(0);
+    expect(tdStep?.plan.placements.some((placement) => placement.over)).toBe(false);
+  });
+});
+
 describe("walking a student through every set of a semester", () => {
   it("proposes one group per set, and says which set each belongs to", () => {
     const result = walk([set("cm", "CM", [group("cm-a", "A")]), set("td", "TD", [group("td-1", "1")])], [student("A1")]);

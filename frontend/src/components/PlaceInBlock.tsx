@@ -21,8 +21,8 @@ import {
   assignStudents,
   fetchAssignments,
   fetchCatalogue,
+  goesWith,
   groupIsRetired,
-  parentsOf,
   placeStudents,
 } from "@/services/studentDatabase";
 import { fetchTimetableTerms } from "@/services/timetables";
@@ -263,11 +263,11 @@ export function PlaceInBlock({
         : studentIds.map((studentId) => assignments.data?.[studentId]?.[child.id] ?? "").filter(Boolean);
       const misfit = holding.some((groupId) => {
         const group = child.groups.find((candidate) => candidate.id === groupId);
-        return group && groupId !== OUT && !parentsOf(group).includes(changed.groupId);
+        return group && groupId !== OUT && !goesWith(group, changed.groupId);
       });
       if (!misfit) continue;
       const fits = child.groups
-        .filter((group) => !groupIsRetired(group) && parentsOf(group).includes(changed.groupId))
+        .filter((group) => !groupIsRetired(group) && goesWith(group, changed.groupId))
         .filter((group) => opensTo(group))
         .sort((one, other) => one.assigned - other.assigned);
       const because = `${child.code} changed to go with ${parent.code} ${parentLabel}`;
@@ -298,7 +298,7 @@ export function PlaceInBlock({
     const theirs = chosen
       ? [chosen.groupId]
       : [...new Set(studentIds.map((studentId) => assignments.data?.[studentId]?.[parent.id] ?? "").filter(Boolean))];
-    const misfits = theirs.filter((groupId) => !parentsOf(group).includes(groupId));
+    const misfits = theirs.filter((groupId) => !goesWith(group, groupId));
     if (!misfits.length) return "";
     const labels = misfits.map((groupId) => parent.groups.find((candidate) => candidate.id === groupId)?.label ?? "?");
     return `doesn't go with ${parent.code} ${labels.join(", ")}`;

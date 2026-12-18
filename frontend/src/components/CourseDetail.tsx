@@ -528,21 +528,15 @@ function GroupLinks({ row, names }: { row: SectionRow; names: SchemaNames }) {
   const apart = list(group.notWith ?? []);
   const first = group.firstFor ? shortProgram(group.firstFor) : "";
   const level = row.scope.openToAll ? (group.level ?? "") : "";
-  if (!nested && !parallel && !apart && !first && !level) return null;
+  if (!goes && !parallel && !apart && !first && !level) return null;
   return (
     <>
-      {nested ? (
-        goes ? (
-          <span className={`${PILL} ${TONE.plain}`} title={`On the Group schema: its students come from ${goes}, in ${parent}, the set ${row.scope.code} is linked to.`}>
-            <Link2 size={11} aria-hidden="true" className="shrink-0" />
-            <span className="min-w-0 truncate">Goes with {goes}</span>
-          </span>
-        ) : (
-          <span className={`${PILL} ${TONE.warn}`} title={`On the Group schema it goes with no group of ${parent}, so nobody can be placed in it.`}>
-            <Link2 size={11} aria-hidden="true" className="shrink-0" />
-            Goes with no group
-          </span>
-        )
+      {/* Going with none of them is open to anybody (18 Dec 2026): nothing to say. */}
+      {goes ? (
+        <span className={`${PILL} ${TONE.plain}`} title={`On the Group schema: its students come from ${goes}, in ${parent}, the set ${row.scope.code} is linked to.`}>
+          <Link2 size={11} aria-hidden="true" className="shrink-0" />
+          <span className="min-w-0 truncate">Goes with {goes}</span>
+        </span>
       ) : null}
       {parallel ? (
         <span className={`${PILL} ${TONE.plain}`} title="On the Group schema: timetabled at the same hour as these groups, so they share no students.">

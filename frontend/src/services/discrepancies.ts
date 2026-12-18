@@ -22,7 +22,7 @@
 
 import { sameProgram } from "@/services/programmes";
 import { rowText } from "@/services/copyCells";
-import { type CatalogueScope, type TeamsCheck, parentsOf, partsOf } from "@/services/studentDatabase";
+import { type CatalogueScope, type TeamsCheck, goesWith, partsOf } from "@/services/studentDatabase";
 
 export type RuleKind = "changed" | "changed_to" | "is" | "is_not" | "differs" | "belongs";
 
@@ -669,7 +669,7 @@ export function linkWarnings(
     for (const [studentId, held] of Object.entries(assignments)) {
       const group = scope.groups.find((candidate) => candidate.id === held[scope.id]);
       const theirs = parent.groups.find((candidate) => candidate.id === held[parent.id]);
-      if (!group || !theirs || parentsOf(group).includes(theirs.id)) continue;
+      if (!group || !theirs || goesWith(group, theirs.id)) continue;
       found.push({
         key: `link|${studentId}|${scope.id}|${group.id}|${theirs.id}`,
         studentId,

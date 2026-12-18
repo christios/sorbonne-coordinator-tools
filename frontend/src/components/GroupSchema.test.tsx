@@ -155,7 +155,9 @@ describe("linking a set to another", () => {
     const update = vi.spyOn(database, "updateGroup").mockResolvedValue(undefined);
     shown();
 
-    expect(await screen.findByText("nobody can be placed here")).toBeTruthy();
+    // Going with none is going with any (18 Dec 2026): no warning.
+    expect((await screen.findByRole("combobox", { name: "The groups 2 goes with" })).textContent).toContain("Any group");
+    expect(screen.queryByText(/nobody can be placed here/)).toBeNull();
     fireEvent.click(await screen.findByRole("combobox", { name: "The groups 2 goes with" }));
     fireEvent.click(await screen.findByRole("option", { name: "2" }));
 

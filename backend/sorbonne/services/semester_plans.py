@@ -335,11 +335,14 @@ def classes_from_groups(  # noqa: PLR0913 - one argument per table Groups & CRNs
         held.setdefault((cell["group_id"], cell["course_id"], cell["major_id"] or ""), []).append(cell)
 
     group_by_id = {group["id"]: group for group in groups}
+    scope_by_id = {scope["id"]: scope for scope in scopes}
 
     def reach(group: Any, everyone: list[str], depth: int = 0) -> list[str]:
         """Whose majors a group with no sub-rows of its own holds: those of the groups its nested set
-        goes with (FYS TP inside physics' TD-P 1 is physics'), else the cohort's (16 Dec 2026)."""
-        parents = _group_ids(group["parent_group_ids"]) or [each for each in [group["parent_group_id"]] if each]
+        goes with (FYS TP inside physics' TD-P 1 is physics'), else the cohort's (16 Dec 2026). Only
+        while its set is linked: an unlinked set's groups keep what they went with, which no longer
+        says anything — FYS TD-RDNS 4 read as physics' alone once unlinked (18 Dec 2026)."""
+        parents = _linked_parents(group, scope_by_id)
         if not parents or depth > 5:  # noqa: PLR2004 - sets nested five deep: none exist
             return everyone
         held: set[str] = set()
@@ -350,8 +353,6 @@ def classes_from_groups(  # noqa: PLR0913 - one argument per table Groups & CRNs
             own = [str(major["program"]) for major in majors_of.get(parent_id, [])]
             held.update(own or reach(parent, everyone, depth + 1))
         return sorted(held)
-
-    scope_by_id = {scope["id"]: scope for scope in scopes}
 
     found: list[dict[str, Any]] = []
     by_crn: dict[str, dict[str, Any]] = {}
@@ -406,6 +407,15 @@ def classes_from_groups(  # noqa: PLR0913 - one argument per table Groups & CRNs
                         one["programmes"] = cohorts_of_semester if scope["open_to_all"] else [scope["cohort_name"]]
                         add(one)
     return found
+
+
+def _linked_parents(group: Any, scope_by_id: dict[str, Any]) -> list[str]:
+    """The groups a group goes with, while its set is linked: unlinking clears the set's link and
+    leaves its groups' choices, which then say nothing (18 Dec 2026)."""
+    scope = scope_by_id.get(group["scope_id"])
+    if scope is None or not scope["parent_scope_id"]:
+        return []
+    return _group_ids(group["parent_group_ids"]) or [each for each in [group["parent_group_id"]] if each]
 
 
 def _ancestors(group: Any, group_by_id: dict[str, Any], scope_by_id: dict[str, Any]) -> dict[str, list[str]]:

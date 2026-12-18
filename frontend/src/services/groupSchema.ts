@@ -89,7 +89,8 @@ export function troubleWith(
     if (!parent) trouble.push("no parent set");
     else {
       const seats = new Set(parent.groups.map((group) => group.id));
-      if (scope.groups.some((group) => !parentsOf(group).some((id) => seats.has(id)))) {
+      // Going with groups no longer there. One that goes with none is open to anybody (18 Dec 2026).
+      if (scope.groups.some((group) => parentsOf(group).length > 0 && !parentsOf(group).some((id) => seats.has(id)))) {
         trouble.push("groups adrift");
       }
     }

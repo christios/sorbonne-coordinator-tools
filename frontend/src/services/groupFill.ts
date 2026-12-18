@@ -123,8 +123,9 @@ export function planFill({
   seed?: number;
   /**
    * For a nested set: the set it sits inside. A student may only go into a group that
-   * nests in the parent group they already hold — a TP half of their own TD group —
-   * and one not yet in a parent group waits.
+   * nests in the parent group they already hold — a TP half of their own TD group — or
+   * one that goes with no group there, which takes anybody; one not yet in a parent group
+   * waits, unless such a group can take them.
    */
   parentScopeId?: string;
 }): FillPlan {
@@ -173,7 +174,8 @@ export function planFill({
   const permitted = (candidate: FillCandidate) =>
     groups.filter((group) => {
       if (!seated(group)) return false;
-      if (parentScopeId && !parentsOf(group).includes(candidate.held[parentScopeId])) return false;
+      // A group that goes with none of the linked set's groups takes anybody (18 Dec 2026).
+      if (parentScopeId && parentsOf(group).length && !parentsOf(group).includes(candidate.held[parentScopeId])) return false;
       if (candidate.within && !candidate.within.includes(group.id)) return false;
       if (seatIn(group, candidate, true) === undefined) return false;
       return !Object.values(candidate.held).some((held) => clashes.has(clashKey(held, group.id)));
@@ -215,7 +217,8 @@ export function planFill({
     const ordinary = allowed.filter((group) => !firstForOthers(group, candidate));
     if (groups.length === 0) {
       unplaced.push({ studentId: candidate.studentId, why: "the block has no groups" });
-    } else if (parentScopeId && !candidate.held[parentScopeId]) {
+    } else if (parentScopeId && !candidate.held[parentScopeId] && allowed.length === 0) {
+      // Only groups open to anybody can take them before their group there is decided.
       unplaced.push({ studentId: candidate.studentId, why: "not yet in a group of the set this one goes with" });
     } else if (allowed.length === 0) {
       unplaced.push({
@@ -226,7 +229,7 @@ export function planFill({
           ? groups.some((group) => ownMajor(group, candidate))
             ? "their sub-row has no seats yet — set them on Groups & CRNs"
             : "no group of this set holds a sub-row for their programme"
-          : parentScopeId && !groups.some((group) => parentsOf(group).includes(candidate.held[parentScopeId]))
+          : parentScopeId && !groups.some((group) => !parentsOf(group).length || parentsOf(group).includes(candidate.held[parentScopeId]))
             ? "no group of this set goes with their group in the set it follows"
             : candidate.within && !groups.some((group) => candidate.within?.includes(group.id))
               ? "no group of this set goes with the groups they need in the sets that follow it"

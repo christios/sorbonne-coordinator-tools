@@ -211,6 +211,25 @@ describe("a set nested inside another", () => {
 
     expect(result.unplaced[0].why).toMatch(/goes with their group/);
   });
+
+  it("puts anybody in a group that goes with none, beside groups that go with some (18 Dec 2026)", () => {
+    // FYS TD-RDNS: 4 goes with TD 1, 2 and 4; 1 goes with none, so it takes anybody.
+    const readiness = [group("rdns-4", { capacity: 1, parentGroupIds: ["td-1", "td-2", "td-4"] }), group("rdns-1")];
+    const result = plan({
+      groups: readiness,
+      parentScopeId: "scope-td",
+      candidates: [
+        student("A1", { held: { "scope-td": "td-3" } }),
+        student("A2", { held: { "scope-td": "td-1" } }),
+        student("A3"),
+      ],
+    });
+
+    // TD 3 is not among group 4's, so group 1; somebody in no TD group yet, likewise.
+    expect(where(result)).toMatchObject({ A1: "rdns-1", A3: "rdns-1" });
+    expect(["rdns-1", "rdns-4"]).toContain(where(result).A2);
+    expect(result.unplaced).toEqual([]);
+  });
 });
 
 describe("a set linked to another, where a group goes with several", () => {

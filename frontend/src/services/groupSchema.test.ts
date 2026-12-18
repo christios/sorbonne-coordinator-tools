@@ -54,6 +54,9 @@ describe("the shape of a semester", () => {
     expect(troubleWith(scope({ kind: "nested", parentScopeId: "" }), byId)).toContain("no parent set");
     const adrift = scope({ kind: "nested", parentScopeId: "p", groups: [group("g", "1A", 0, "gone")], courses: [{ id: "c", code: "X", name: "", component: "", request: EMPTY_REQUEST }] });
     expect(troubleWith(adrift, byId)).toEqual(["groups adrift"]);
+    // A group that goes with none goes with any (18 Dec 2026): not adrift.
+    const open = scope({ kind: "nested", parentScopeId: "p", groups: [group("g", "1A")], courses: [{ id: "c", code: "X", name: "", component: "", request: EMPTY_REQUEST }] });
+    expect(troubleWith(open, byId)).toEqual([]);
 
     // Idle rather than broken: nothing to teach, or nobody to teach it to.
     expect(troubleWith(scope({ groups: [group("g", "1")] }), byId)).toEqual(["no course"]);

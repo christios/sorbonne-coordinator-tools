@@ -670,6 +670,16 @@ export function parentsOf(group: Pick<CatalogueGroup, "parentGroupId" | "parentG
   return group.parentGroupId ? [group.parentGroupId] : [];
 }
 
+/**
+ * Whether a student holding `theirs` in the set a group's set is linked to may sit in it: one of
+ * the groups it goes with, or any at all when it goes with none (user, 18 Dec 2026: TD-RDNS 4 goes
+ * with TD 1, 2 and 4, while TD-RDNS 1–3 take anybody). Left empty used to mean nobody.
+ */
+export function goesWith(group: Pick<CatalogueGroup, "parentGroupId" | "parentGroupIds">, theirs: string | undefined): boolean {
+  const parents = parentsOf(group);
+  return parents.length === 0 || (Boolean(theirs) && parents.includes(theirs ?? ""));
+}
+
 export function addGroup(
   scopeId: string,
   input: { label: string; capacity?: number; note?: string; parentGroupId?: string; parentGroupIds?: string[]; firstFor?: string },
