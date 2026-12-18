@@ -530,7 +530,12 @@ export function PlanClassDialog({
               <WeekPicker count={plan.weeks} value={draft.weeks} onChange={(weeks) => set({ weeks })} dateOf={dateOf} planned={coursePlan?.weeks} />
               {coursePlan ? <CoursePlanNote plan={coursePlan} weeks={draft.weeks} minutes={length} /> : null}
               {editing && editing.seriesWeeks > 1 ? (
-                <span className="text-xs text-[#667085]">Changing the weeks or the note changes every class of the series.</span>
+                // The weeks it meets, not the weeks a change is for: a time changed with only this
+                // week left ticked took every other week off the plan (18 Dec 2026).
+                <span className="text-xs text-[#667085]">
+                  The weeks this class meets, for its whole series: untick a week and that week&rsquo;s class comes off the plan. The note is the
+                  series&rsquo; too.
+                </span>
               ) : null}
             </Small>
           </div>
@@ -675,6 +680,87 @@ export function ScopeDialog({
           </button>
         ))}
       </div>
+    </Modal>
+  );
+}
+
+/**
+ * Saving a class with weeks unticked that have classes placed in them (user, 18 Dec 2026, after
+ * three weekly classes were cut to one week each by a save from the class window): which classes
+ * come off, by week and date, asked before they go. The ticked weeks are the weeks the class
+ * meets, not the weeks a change is for, so when only the week the window was opened from is left
+ * ticked and something else changed, the change can go to that one class instead.
+ */
+export function DropWeeksDialog({
+  open,
+  name,
+  weeks,
+  kept,
+  going,
+  onlyThis,
+  busy,
+  onKeepEditing,
+  onOnlyThis,
+  onTakeOff,
+}: {
+  open: boolean;
+  /** "PHYS-006 ALL 1". */
+  name: string;
+  /** The weeks the class meets now, and those it would meet in. */
+  weeks: number[];
+  kept: number[];
+  /** The classes on the calendar that would come off, with their week and "Mon 25 Jan". */
+  going: { week: number; when: string }[];
+  /** The week the window was opened from and its day, when the change could be that class's alone. */
+  onlyThis?: { week: number; when: string };
+  busy: boolean;
+  onKeepEditing: () => void;
+  onOnlyThis: () => void;
+  onTakeOff: () => void;
+}) {
+  const count = going.length;
+  const unticked = weeks.filter((week) => !kept.includes(week));
+  const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+  return (
+    <Modal
+      open={open}
+      onClose={onKeepEditing}
+      title={`Take ${count} class${count === 1 ? "" : "es"} off the plan?`}
+      description={`${name} meets in ${lower(weeksSaid(weeks))}. Saved with ${lower(weeksSaid(kept))} ticked, it no longer meets in ${lower(weeksSaid(unticked))}.`}
+      footer={
+        <div className="flex flex-wrap justify-end gap-3">
+          <button type="button" onClick={onKeepEditing} className={SECONDARY}>
+            Keep editing
+          </button>
+          {onlyThis ? (
+            <button type="button" disabled={busy} onClick={onOnlyThis} className={PRIMARY}>
+              {busy ? "Working…" : `Change only week ${onlyThis.week}`}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onTakeOff}
+            className="rounded-md bg-[#a6292f] px-3 py-2 text-sm font-semibold text-white hover:bg-[#8f1f25] disabled:bg-[#d6a5a8]"
+          >
+            {busy ? "Working…" : `Take ${count === 1 ? "it" : `the ${count}`} off`}
+          </button>
+        </div>
+      }
+    >
+      <ul aria-label="Classes that come off" className="flex flex-wrap gap-1.5">
+        {going.map((each) => (
+          <li key={`${each.week}:${each.when}`} className="rounded-full border border-[#f0c9cb] bg-[#fdf3f3] px-2 py-0.5 text-xs tabular-nums text-[#a6292f]">
+            <span className="font-semibold">W{each.week}</span> {each.when}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-sm text-[#475467]">
+        The weeks ticked are the weeks this class meets, not the weeks a change is for.
+        {onlyThis
+          ? ` To change only week ${onlyThis.week}’s class (${onlyThis.when}) and keep every other week as it is, choose “Change only week ${onlyThis.week}”.`
+          : ""}
+      </p>
     </Modal>
   );
 }

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { PlanClassDialog, ScopeDialog, WeekPicker } from "@/components/PlanDialogs";
+import { DropWeeksDialog, PlanClassDialog, ScopeDialog, WeekPicker } from "@/components/PlanDialogs";
 import type { Plan } from "@/services/semesterPlans";
 import type { WishTeacher } from "@/services/teacherWishes";
 
@@ -194,5 +194,53 @@ describe("a class beside its teacher's wishes", () => {
   it("says when the teacher hasn't answered", () => {
     open(bilal(null), 2);
     expect(screen.getByText(/Bilal Maaz hasn.t given their preferences/)).toBeTruthy();
+  });
+});
+
+describe("unticking weeks that have classes placed (18 Dec 2026)", () => {
+  const going = [1, 2, 3, 4, 5, 7].map((week) => ({ week, when: `Mon ${week + 24} Jan` }));
+  const asked = (onlyThis?: { week: number; when: string }) => {
+    const handlers = { onKeepEditing: vi.fn(), onOnlyThis: vi.fn(), onTakeOff: vi.fn() };
+    render(
+      <DropWeeksDialog
+        open
+        name="PHYS-006 ALL 1"
+        weeks={[1, 2, 3, 4, 5, 6, 7]}
+        kept={[6]}
+        going={going}
+        onlyThis={onlyThis}
+        busy={false}
+        {...handlers}
+      />,
+    );
+    return handlers;
+  };
+
+  it("says how many classes come off, which weeks and which days, before they go", () => {
+    const { onTakeOff, onKeepEditing } = asked();
+    const dialog = screen.getByRole("dialog", { name: "Take 6 classes off the plan?" });
+    expect(dialog.textContent).toContain("PHYS-006 ALL 1 meets in weeks 1–7. Saved with week 6 ticked, it no longer meets in weeks 1–5, 7.");
+    expect(within(screen.getByRole("list", { name: "Classes that come off" })).getAllByRole("listitem").map((each) => each.textContent)).toEqual([
+      "W1 Mon 25 Jan",
+      "W2 Mon 26 Jan",
+      "W3 Mon 27 Jan",
+      "W4 Mon 28 Jan",
+      "W5 Mon 29 Jan",
+      "W7 Mon 31 Jan",
+    ]);
+    expect(dialog.textContent).toContain("The weeks ticked are the weeks this class meets, not the weeks a change is for.");
+    expect(screen.queryByRole("button", { name: /Change only/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(onKeepEditing).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Take the 6 off" }));
+    expect(onTakeOff).toHaveBeenCalled();
+  });
+
+  it("offers the change for the one class the window was opened from, keeping every week", () => {
+    const { onOnlyThis, onTakeOff } = asked({ week: 6, when: "Mon 30 Jan" });
+    expect(screen.getByRole("dialog").textContent).toContain("To change only week 6’s class (Mon 30 Jan) and keep every other week as it is, choose “Change only week 6”.");
+    fireEvent.click(screen.getByRole("button", { name: "Change only week 6" }));
+    expect(onOnlyThis).toHaveBeenCalled();
+    expect(onTakeOff).not.toHaveBeenCalled();
   });
 });

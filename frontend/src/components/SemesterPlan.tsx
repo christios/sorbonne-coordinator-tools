@@ -3,7 +3,7 @@ import { AlertTriangle, CalendarCheck, ChevronLeft, ChevronRight, ChevronsLeft, 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { PlanClassDialog, ScopeDialog, type ClassDraft } from "@/components/PlanDialogs";
+import { DropWeeksDialog, PlanClassDialog, ScopeDialog, type ClassDraft } from "@/components/PlanDialogs";
 import { FilterMenu, FilterPills } from "@/components/PanelFilter";
 import { PeriodMark } from "@/components/PeriodMark";
 import { PlanPreferencesCard } from "@/components/PlanPreferencesCard";
@@ -273,6 +273,16 @@ export function SemesterPlan({
   const [dialog, setDialog] = useState<{ draft: ClassDraft; entry?: PlanClass; series?: PlanSeries } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ entry: PlanClass; series: PlanSeries } | null>(null);
+  // A save from the class window that takes placed classes off by unticking their weeks, asked first (18 Dec 2026).
+  const [dropping, setDropping] = useState<{
+    entry: PlanClass;
+    series: PlanSeries;
+    weeks: number[];
+    going: PlanClass[];
+    changes: SeriesChanges;
+    /** The change without the weeks, for the one class the window was opened from. */
+    alone: SeriesChanges | null;
+  } | null>(null);
   const [takingOff, setTakingOff] = useState<PlanSection | null>(null);
   const [error, setError] = useState("");
 
@@ -405,6 +415,7 @@ export function SemesterPlan({
     setDialog(null);
     setPending(null);
     setConfirmDelete(null);
+    setDropping(null);
     setTakingOff(null);
     setError("");
   };
@@ -421,6 +432,7 @@ export function SemesterPlan({
     onSuccess: done,
     onError: (exc: Error) => {
       setPending(null);
+      setDropping(null);
       failed(exc);
     },
   });
@@ -827,11 +839,23 @@ export function SemesterPlan({
     // Moved, a class a period shortens goes at its usual length, as the window shows it (9 Dec 2026).
     const moved = withUsualEnd(entry, own, draft.endsAt);
     if (weeksChanged || noteChanged) {
-      change.mutate({
-        series,
-        scope: "all",
-        changes: { ...moved, ...(weeksChanged ? { weeks: draft.weeks } : {}), ...(noteChanged ? { note: draft.note } : {}) },
-      });
+      const changes: SeriesChanges = { ...moved, ...(weeksChanged ? { weeks: draft.weeks } : {}), ...(noteChanged ? { note: draft.note } : {}) };
+      /*
+       * Weeks unticked that have classes on the calendar take those classes off, and the window
+       * read as "the weeks this change is for" took a weekly class down to the one week it was
+       * opened from (live, 18 Dec 2026). Asked first; adding weeks is not.
+       */
+      const going = weeksChanged
+        ? (data?.classes ?? []).filter((each) => each.seriesId === series.id && !draft.weeks.includes(each.week)).sort((a, b) => a.week - b.week)
+        : [];
+      if (going.length) {
+        const alone = draft.weeks.length === 1 && draft.weeks[0] === entry.week && Object.keys(moved).length
+          ? { ...moved, ...(noteChanged ? { note: draft.note } : {}) }
+          : null;
+        setDropping({ entry, series, weeks: draft.weeks, going, changes, alone });
+        return;
+      }
+      change.mutate({ series, scope: "all", changes });
     } else if (Object.keys(moved).length) {
       changeOne(entry, series, moved);
     } else {
@@ -1540,6 +1564,26 @@ export function SemesterPlan({
             else remove.mutate({ series: pending.series, scope, week: at });
           }}
           onClose={() => setPending(null)}
+        />
+      ) : null}
+      {dropping ? (
+        <DropWeeksDialog
+          open
+          name={sectionLabel(sectionsById.get(dropping.entry.sectionId))}
+          weeks={dropping.series.weeks}
+          kept={dropping.weeks}
+          going={dropping.going.map((each) => ({ week: each.week, when: `${WEEKDAY_NAMES[each.weekday - 1].slice(0, 3)} ${formatDayAndMonth(each.meetsOn)}` }))}
+          onlyThis={
+            dropping.alone
+              ? { week: dropping.entry.week, when: `${WEEKDAY_NAMES[dropping.entry.weekday - 1].slice(0, 3)} ${formatDayAndMonth(dropping.entry.meetsOn)}` }
+              : undefined
+          }
+          busy={change.isPending}
+          onKeepEditing={() => setDropping(null)}
+          onOnlyThis={() =>
+            dropping.alone && change.mutate({ series: dropping.series, scope: "one", week: dropping.entry.week, changes: dropping.alone })
+          }
+          onTakeOff={() => change.mutate({ series: dropping.series, scope: "all", changes: dropping.changes })}
         />
       ) : null}
       <ConfirmDialog
