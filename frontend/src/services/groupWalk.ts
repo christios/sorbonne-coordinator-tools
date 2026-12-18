@@ -76,15 +76,25 @@ export type Walk = {
  * Parent sets first, then by the order they are shown in, so a nested set is never planned
  * before the one it nests in.
  *
- * Not a general topological sort: sets nest one deep — a set names a parent or does not —
- * and inventing depth here would be inventing a shape the rest of the platform does not
- * have.
+ * By how deep each is linked, not only whether it is (18 Dec 2026): Foundation Year's TD was
+ * linked to CM while TD-RDNS and TD-M were linked to TD, and two linked sets sorted as equals
+ * could put TD-RDNS before TD, its students not yet in the TD group it goes with. A chain that
+ * loops back on itself, which the Group schema no longer offers, stops counting where it repeats.
  */
 export function parentsFirst(scopes: CatalogueScope[]): CatalogueScope[] {
-  return [...scopes].sort((one, other) => {
-    const nested = Number(Boolean(one.parentScopeId)) - Number(Boolean(other.parentScopeId));
-    return nested !== 0 ? nested : 0;
-  });
+  const byId = new Map(scopes.map((scope) => [scope.id, scope]));
+  const depth = (scope: CatalogueScope): number => {
+    const seen = new Set<string>();
+    let count = 0;
+    let at: CatalogueScope | undefined = scope;
+    while (at?.parentScopeId && !seen.has(at.id)) {
+      seen.add(at.id);
+      count += 1;
+      at = byId.get(at.parentScopeId);
+    }
+    return count;
+  };
+  return [...scopes].sort((one, other) => depth(one) - depth(other));
 }
 
 /** A group that meets at the same hour as itself teaches nobody, whoever is put in it. */

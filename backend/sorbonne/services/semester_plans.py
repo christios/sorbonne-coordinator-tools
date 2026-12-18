@@ -350,6 +350,8 @@ def classes_from_groups(  # noqa: PLR0913 - one argument per table Groups & CRNs
             held.update(own or reach(parent, everyone, depth + 1))
         return sorted(held)
 
+    scope_by_id = {scope["id"]: scope for scope in scopes}
+
     found: list[dict[str, Any]] = []
     by_crn: dict[str, dict[str, Any]] = {}
 
@@ -398,9 +400,33 @@ def classes_from_groups(  # noqa: PLR0913 - one argument per table Groups & CRNs
                     for cell in sorted(live, key=lambda row: row["part"]) or [None]:
                         one = _class_of(scope, group, course, major, cell, teachers, len(siblings))
                         one["places"][0]["majors"] = programs
+                        one["places"][0]["ancestors"] = _ancestors(group, group_by_id, scope_by_id)
                         # A set open to every cohort is every cohort's: the languages.
                         one["programmes"] = cohorts_of_semester if scope["open_to_all"] else [scope["cohort_name"]]
                         add(one)
+    return found
+
+
+def _ancestors(group: Any, group_by_id: dict[str, Any], scope_by_id: dict[str, Any]) -> dict[str, list[str]]:
+    """The groups a group goes with in every set its set is linked to, at any depth: Foundation
+    Year's TD-RDNS 4 goes with TD 4, which goes with CM A, once TD is linked to CM (18 Dec 2026).
+    How the plan tells which classes share students two links apart, not only one."""
+    found: dict[str, list[str]] = {}
+    seen = {group["id"]}
+    waiting = [group]
+    while waiting:
+        at = waiting.pop()
+        scope = scope_by_id.get(at["scope_id"])
+        if scope is None or scope["kind"] != "nested" or not scope["parent_scope_id"]:
+            continue
+        parents = _group_ids(at["parent_group_ids"]) or [each for each in [at["parent_group_id"]] if each]
+        for parent_id in parents:
+            parent = group_by_id.get(parent_id)
+            if parent is None or parent_id in seen or parent["scope_id"] != scope["parent_scope_id"]:
+                continue
+            seen.add(parent_id)
+            found.setdefault(parent["scope_id"], []).append(parent_id)
+            waiting.append(parent)
     return found
 
 

@@ -312,6 +312,21 @@ def test_one_crn_carried_by_two_cohorts_is_one_class_taught_to_both(client, grou
     assert [place["cohort"] for place in shared[0]["places"]] == ["FYS-S2", "L1-S2"]
 
 
+def test_a_class_says_the_groups_it_goes_with_two_links_up(client, groups, section):
+    # Foundation Year (18 Dec 2026): TD linked to CM, TD-RDNS linked to TD.
+    fys = groups.cohort("FYS-deep")
+    cm = groups.set(fys, "CM")
+    cm_a, cm_b = groups.group(cm, "A"), groups.group(cm, "B")
+    td = groups.set(fys, "TD", kind="nested", parent_scope_id=cm)
+    td_4 = groups.group(td, "4", parent_group_ids=json.dumps([cm_a]))
+    groups.group(td, "3", parent_group_ids=json.dumps([cm_b]))
+    rdns = groups.set(fys, "TD-RDNS", kind="nested", parent_scope_id=td)
+    calculus = groups.course(rdns, "math-002", "Calculus", "TD")
+    groups.cell(groups.group(rdns, "4", parent_group_ids=json.dumps([td_4])), calculus, "24600")
+    place = next(each for each in client.get(f"{AT}/{TERM}").json()["sections"] if each["crn"] == "24600")["places"][0]
+    assert place["ancestors"] == {td: [td_4], cm: [cm_a]}
+
+
 def internship_classes(client: TestClient) -> list[dict]:
     return [each for each in client.get(f"{AT}/{TERM}").json()["sections"] if each["courseCode"] == "SCEN-301"]
 

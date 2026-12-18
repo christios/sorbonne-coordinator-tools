@@ -764,13 +764,33 @@ function SetEditor({
       ])
     : [];
 
-  // A set is linked only to one of the same row's: a cohort's to its own, All cohorts' to theirs.
+  /*
+   * The sets this one can be linked to: one of the same row's (a cohort's to its own, All
+   * cohorts' to theirs), itself linked or not, but never one linked under this set, which would
+   * make a loop. A linked set used to be left out, and a set linked to one that was linked later
+   * — Foundation Year's TD-RDNS in TD, once TD was linked to CM (18 Dec 2026) — showed a blank
+   * menu, inviting a pick that would really unlink it. Its link is always offered, and says it.
+   */
+  const linkedUnder = (candidate: CatalogueScope): boolean => {
+    const seen = new Set<string>();
+    let at: CatalogueScope | undefined = candidate;
+    while (at?.parentScopeId && !seen.has(at.id)) {
+      if (at.parentScopeId === scope.id) return true;
+      seen.add(at.id);
+      at = scopes.find((each) => each.id === at?.parentScopeId);
+    }
+    return false;
+  };
   const parents = scopes.filter(
     (candidate) =>
       candidate.id !== scope.id &&
-      candidate.kind !== "nested" &&
-      (candidate.cohortId ?? "") === (scope.cohortId ?? ""),
+      (candidate.cohortId ?? "") === (scope.cohortId ?? "") &&
+      (candidate.id === scope.parentScopeId || !linkedUnder(candidate)),
   );
+  const parentLabel = (candidate: CatalogueScope) =>
+    candidate.kind === "nested" && candidate.parentScopeId
+      ? `${candidate.code} · linked to ${scopes.find((each) => each.id === candidate.parentScopeId)?.code ?? "another set"}`
+      : candidate.code;
   const parentGroups = scopes.find((candidate) => candidate.id === parentScopeId)?.groups ?? [];
   const parentCode = scopes.find((candidate) => candidate.id === scope.parentScopeId)?.code ?? "linked";
   // Every group of the same semester, any set, that one of these could run in parallel with.
@@ -872,7 +892,7 @@ function SetEditor({
                 <TipDo>Link it when its groups only work alongside another set&apos;s groups.</TipDo>
                 <TipPoint>Each group then says, under <b>Goes with</b>, which groups of that set it goes with.</TipPoint>
                 <TipPoint>Placing a student offers only the groups that go with theirs.</TipPoint>
-                <TipPoint>Only a set that isn&apos;t linked itself can be picked.</TipPoint>
+                <TipPoint>A linked set can be picked too: TD-RDNS in TD, and TD in CM. Not a set linked to this one, which would make a loop.</TipPoint>
                 <TipPoint>Leave it <b>Not linked</b> when any group will do.</TipPoint>
                 <HowPlacing setCode={scope.code} />
                 <TipUsage
@@ -908,7 +928,7 @@ function SetEditor({
                 }}
                 options={[
                   { value: "", label: "Not linked" },
-                  ...parents.map((candidate) => ({ value: candidate.id, label: candidate.code })),
+                  ...parents.map((candidate) => ({ value: candidate.id, label: parentLabel(candidate) })),
                 ]}
               />
             </div>

@@ -142,6 +142,30 @@ describe("whose students two groups of Groups & CRNs are", () => {
     expect(studentsOf(at("L1-S2", "CM", "1", { onlyGroup: true }), td2)).toBe("same");
   });
 
+  it("follows links two deep: TD-RDNS in TD, TD in CM (18 Dec 2026)", () => {
+    const cmA = at("FYS", "CM", "A");
+    const cmB = at("FYS", "CM", "B");
+    const td4 = at("FYS", "TD", "4", { parentSetId: cmA.setId, parentGroupIds: [cmA.groupId], ancestors: { [cmA.setId]: [cmA.groupId] } });
+    const td3 = at("FYS", "TD", "3", { parentSetId: cmB.setId, parentGroupIds: [cmB.groupId], ancestors: { [cmB.setId]: [cmB.groupId] } });
+    const rdns4 = at("FYS", "TD-RDNS", "4", {
+      parentSetId: td4.setId,
+      parentGroupIds: [td4.groupId],
+      ancestors: { [td4.setId]: [td4.groupId], [cmA.setId]: [cmA.groupId] },
+    });
+    const tdm3 = at("FYS", "TD-M", "3", {
+      parentSetId: td3.setId,
+      parentGroupIds: [td3.groupId],
+      ancestors: { [td3.setId]: [td3.groupId], [cmB.setId]: [cmB.groupId] },
+    });
+    // Against the set two links up: CM A's students, none of CM B's. It used to be "maybe" both ways.
+    expect(studentsOf(rdns4, cmA)).toBe("same");
+    expect(studentsOf(cmB, rdns4)).toBe("none");
+    // One link up, as before.
+    expect(studentsOf(rdns4, td3)).toBe("none");
+    // Two sets each linked under TD, and under CM through it: different CM groups, no student in common.
+    expect(studentsOf(rdns4, tdm3)).toBe("none");
+  });
+
   it("cannot say for a language group or two sets that cut the cohort differently", () => {
     expect(studentsOf(td1, at("FYS-S2", "LANG", "A0-F1", { openToAll: true }))).toBe("maybe");
     expect(studentsOf(td1, at("L1-S2", "MTP", "2A"))).toBe("maybe");

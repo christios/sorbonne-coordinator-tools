@@ -111,6 +111,11 @@ export type Place = {
   majorId: string;
   /** Whose majors it is for: the sub-rows it teaches, or the cohort's for a group with none. */
   majors: string[];
+  /**
+   * The groups it goes with in every set its set is linked to, at any depth, by set (18 Dec 2026):
+   * TD-RDNS 4 goes with TD 4, which goes with CM A. Absent from a server older than this.
+   */
+  ancestors?: Record<string, string[]>;
 };
 
 /**
@@ -425,13 +430,19 @@ export function studentsOf(a: Place, b: Place): "same" | "none" | "maybe" {
   if (a.openToAll || b.openToAll) return "maybe";
   if (a.cohortId !== b.cohortId) return "none";
   if (!majorsMeet(a, b)) return "none";
+  // One linked under the other's set, at any depth: by the groups of it that it goes with (18 Dec 2026).
   for (const [inner, outer] of [
     [a, b],
     [b, a],
   ]) {
-    if (inner.parentSetId === outer.setId && inner.parentGroupIds.length) {
-      return inner.parentGroupIds.includes(outer.groupId) ? "same" : "none";
-    }
+    const held = inner.ancestors?.[outer.setId] ?? (inner.parentSetId === outer.setId ? inner.parentGroupIds : undefined);
+    if (held?.length) return held.includes(outer.groupId) ? "same" : "none";
+  }
+  // Both linked under one set, however deep: none in common when they go with different groups of it.
+  const above = a.ancestors ?? {};
+  const theirs = b.ancestors ?? {};
+  if (Object.keys(above).some((set) => above[set].length && theirs[set]?.length && !above[set].some((group) => theirs[set].includes(group)))) {
+    return "none";
   }
   if (
     a.parentSetId &&

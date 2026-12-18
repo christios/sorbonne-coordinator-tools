@@ -69,6 +69,18 @@ describe("walking a student through every set of a semester", () => {
     expect(result.steps[1].plan.placements).toEqual([{ studentId: "A1", groupId: "tp-a", majorId: "", why: "least full" }]);
   });
 
+  it("plans a set linked two deep after the linked set it goes with (18 Dec 2026)", () => {
+    // Foundation Year: TD linked to CM, TD-RDNS linked to TD. Handed over deepest first.
+    const cm = set("cm", "CM", [group("cm-a", "A")]);
+    const td = set("td", "TD", [group("td-4", "4", { parentGroupIds: ["cm-a"] })], { kind: "nested", parentScopeId: "cm" });
+    const rdns = set("rdns", "TD-RDNS", [group("rdns-4", "4", { parentGroupIds: ["td-4"] })], { kind: "nested", parentScopeId: "td" });
+
+    const result = walk([rdns, td, cm], [student("A1")]);
+
+    expect(result.steps.map((step) => step.scopeCode)).toEqual(["CM", "TD", "TD-RDNS"]);
+    expect(result.steps[2].plan.placements.map((each) => each.groupId)).toEqual(["rdns-4"]);
+  });
+
   it("folds each set's choice into what the student holds, so the next cannot be at the same hour", () => {
     // The load-bearing case. Without the fold the walk seats A1 in TD 1 and then in RDNS 8,
     // which meet at the same hour — the clash rule defeated by the loop wrapped around it.

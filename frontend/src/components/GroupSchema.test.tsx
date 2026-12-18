@@ -164,6 +164,28 @@ describe("linking a set to another", () => {
     );
   });
 
+  it("shows a set's link when the set it is linked to is itself linked, and never offers a loop (18 Dec 2026)", async () => {
+    // Foundation Year: PHIL-TD in TD, then TD linked to CM. The menu showed nothing.
+    const cm = { ...td, id: "s-cm", code: "CM", groups: [{ ...td.groups[0], id: "cm-a", label: "A" }] };
+    const tdInCm = { ...td, kind: "nested", parentScopeId: "s-cm" };
+    vi.spyOn(database, "fetchCatalogue").mockResolvedValue(
+      { scopes: [philosophy(true), tdInCm, cm] } as unknown as { scopes: database.CatalogueScope[] },
+    );
+    shown();
+
+    const menu = await screen.findByRole("combobox", { name: "The set this one is linked to" });
+    expect(menu.textContent).toContain("TD · linked to CM");
+    fireEvent.click(menu);
+    const offered = within(await screen.findByRole("listbox")).getAllByRole("option").map((option) => option.textContent);
+    expect(offered).toEqual(["Not linked", "TD · linked to CM", "CM"]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
+    // TD's own menu leaves out PHIL-TD, which is linked under it.
+    fireEvent.click(screen.getByRole("button", { name: /^TD\b/ }));
+    fireEvent.click(await screen.findByRole("combobox", { name: "The set this one is linked to" }));
+    expect(within(await screen.findByRole("listbox")).getAllByRole("option").map((option) => option.textContent)).toEqual(["Not linked", "CM"]);
+  });
+
   it("says which major a group takes first", async () => {
     vi.spyOn(database, "fetchCatalogue").mockResolvedValue(withSets(true));
     const update = vi.spyOn(database, "updateGroup").mockResolvedValue(undefined);
